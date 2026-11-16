@@ -1,13 +1,17 @@
 import { useForm } from '@inertiajs/react';
 import { FormEvent } from 'react';
+import QuestionStimulus, { QuestionStimulusData } from '@/Components/QuestionStimulus';
+import StimulusText, { isRichStimulusText } from '@/Components/StimulusText';
+import { Link } from '@inertiajs/react';
+import McmaOptionControls from '@/Components/McmaOptionControls';
 
 type Option = { id: number; label: string; content: string; is_correct: boolean };
 type MatchingPair = { left_id: string; left: string; right_id: string; right: string };
 type MatchingDistractor = { id: string; content: string };
 type MatrixColumn = { id: string; label: string };
-type MatrixRow = { id: string; statement: string; correct_column_id: string };
+type MatrixRow = { id: string; statement: string; correct_column_id: string; illustration?: { alt?: string } };
 
-export type InlineEditableQuestion = {
+export type InlineEditableQuestion = QuestionStimulusData & {
     id: number;
     type: 'single_choice' | 'multiple_choice' | 'short_answer' | 'matching' | 'category_matrix';
     difficulty: number;
@@ -16,7 +20,10 @@ export type InlineEditableQuestion = {
     explanation?: string;
     question_blueprint?: { id: number; code: string; name: string } | null;
     options: Option[];
+    option_image_urls?: (string | null)[];
+    matrix_row_image_urls?: Record<string, string>;
     metadata?: {
+        bundle_answer_format?: string;
         accepted_answers?: string[];
         matching_pairs?: MatchingPair[];
         matching_distractors?: MatchingDistractor[];
@@ -30,7 +37,7 @@ type EditorData = {
     stimulus: string;
     prompt: string;
     explanation: string;
-    options: Option[];
+    options: (Omit<Option, 'id'> & { id?: number | null })[];
     accepted_answers: string[];
     matching_pairs: MatchingPair[];
     matching_distractors: MatchingDistractor[];
@@ -81,6 +88,17 @@ export default function InlineQuestionEditor({
         setData('options', options);
     };
 
+    const controls = (label: string, count: number, min: number, max: number, remove: () => void, add: () => void) => (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+            <span>{label}: {count} · minimal {min}, maksimal {max}</span>
+            <div className="flex gap-2">
+                <button type="button" aria-label={`Kurangi ${label}`} disabled={processing || count <= min} onClick={remove} className="rounded-lg border border-slate-300 bg-white px-3 py-1 text-lg disabled:opacity-30">−</button>
+                <button type="button" aria-label={`Tambah ${label}`} disabled={processing || count >= max} onClick={add} className="rounded-lg border border-slate-300 bg-white px-3 py-1 text-lg disabled:opacity-30">+</button>
+            </div>
+        </div>
+    );
+
+    const bundleTrueFalse = question.metadata?.bundle_answer_format === 'true_false';
     const firstError = Object.values(errors)[0];
 
     return (
@@ -93,12 +111,14 @@ export default function InlineQuestionEditor({
                 <button type="button" onClick={onCancel} className="rounded-lg border border-indigo-200 bg-white px-3 py-1.5 text-sm font-semibold text-indigo-700">Tutup</button>
             </div>
 
-            {showStimulus && (
-                <label className="block text-sm font-medium text-slate-700">
-                    Stimulus <span className="font-normal text-slate-500">(opsional)</span>
-                    <textarea value={data.stimulus} onChange={(event) => setData('stimulus', event.target.value)} rows={3} className="mt-1 block w-full rounded-lg border-slate-300 bg-white focus:border-indigo-500 focus:ring-indigo-500" />
-                </label>
-            )}
+            {showStimulus && <div>
+                <p className="text-sm font-medium text-slate-700">Stimulus</p>
+                {isRichStimulusText(data.stimulus)
+                    ? <StimulusText text={data.stimulus} style={question.metadata?.stimulus_text_style} className="mt-2 rounded-lg bg-white p-3" />
+                    : <textarea aria-label="Teks stimulus" value={data.stimulus} onChange={(event) => setData('stimulus', event.target.value)} rows={3} className="mt-1 block w-full rounded-lg border-slate-300 bg-white" />}
+                <QuestionStimulus question={{ ...question, stimulus: undefined }} className="mt-3" />
+                <Link href={route('questions.edit', { question: question.id, return_generation_id: generationId })} className="mt-2 inline-block text-xs font-semibold text-indigo-700">Edit format teks, gambar, dan tata letak stimulus</Link>
+            </div>}
             {question.question_blueprint && (
                 <div className="flex items-center justify-between rounded-xl border border-indigo-200 bg-white/80 p-3.5 shadow-sm">
                     <div>
@@ -149,6 +169,7 @@ export default function InlineQuestionEditor({
                     </div>
                 ) : question.type === 'matching' ? (
                     <div className="mt-3 space-y-3">
+                        {controls('pasangan', data.matching_pairs.length, 2, 8, () => setData('matching_pairs', data.matching_pairs.slice(0, -1)), () => setData('matching_pairs', [...data.matching_pairs, { left_id: crypto.randomUUID(), right_id: crypto.randomUUID(), left: '', right: '' }]))}
                         {data.matching_pairs.map((pair, index) => (
                             <div key={pair.left_id} className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_28px_minmax(0,1fr)] sm:items-center">
                                 <textarea value={pair.left} onChange={(event) => setData('matching_pairs', data.matching_pairs.map((item, pairIndex) => pairIndex === index ? { ...item, left: event.target.value } : item))} rows={2} className="rounded-lg border-slate-300 bg-white text-sm focus:border-indigo-500 focus:ring-indigo-500" />
@@ -156,6 +177,7 @@ export default function InlineQuestionEditor({
                                 <textarea value={pair.right} onChange={(event) => setData('matching_pairs', data.matching_pairs.map((item, pairIndex) => pairIndex === index ? { ...item, right: event.target.value } : item))} rows={2} className="rounded-lg border-slate-300 bg-white text-sm focus:border-indigo-500 focus:ring-indigo-500" />
                             </div>
                         ))}
+                        {controls('distraktor', data.matching_distractors.length, 0, 4, () => setData('matching_distractors', data.matching_distractors.slice(0, -1)), () => setData('matching_distractors', [...data.matching_distractors, { id: crypto.randomUUID(), content: '' }]))}
                         {data.matching_distractors.map((item, index) => (
                             <label key={item.id} className="block text-xs font-medium text-slate-600">
                                 Distraktor {index + 1}
@@ -165,6 +187,10 @@ export default function InlineQuestionEditor({
                     </div>
                 ) : question.type === 'category_matrix' ? (
                     <div className="mt-3 space-y-4">
+                        {controls('kategori', data.matrix_columns.length, 2, bundleTrueFalse ? 2 : 4, () => {
+                            const columns = data.matrix_columns.slice(0, -1);
+                            setData({ ...data, matrix_columns: columns, matrix_rows: data.matrix_rows.map((row) => ({ ...row, correct_column_id: columns.some((column) => column.id === row.correct_column_id) ? row.correct_column_id : columns[0].id })) });
+                        }, () => setData('matrix_columns', [...data.matrix_columns, { id: crypto.randomUUID(), label: '' }]))}
                         <div className="grid gap-2 sm:grid-cols-2">
                             {data.matrix_columns.map((column, index) => (
                                 <label key={column.id} className="text-xs font-medium text-slate-600">
@@ -173,9 +199,11 @@ export default function InlineQuestionEditor({
                                 </label>
                             ))}
                         </div>
+                        {controls('pernyataan', data.matrix_rows.length, bundleTrueFalse ? 3 : 2, bundleTrueFalse ? 3 : 10, () => setData('matrix_rows', data.matrix_rows.slice(0, -1)), () => setData('matrix_rows', [...data.matrix_rows, { id: crypto.randomUUID(), statement: '', correct_column_id: data.matrix_columns[0]?.id || '' }]))}
                         {data.matrix_rows.map((row, index) => (
                             <div key={row.id} className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_220px]">
                                 <textarea value={row.statement} onChange={(event) => setData('matrix_rows', data.matrix_rows.map((item, rowIndex) => rowIndex === index ? { ...item, statement: event.target.value } : item))} rows={2} className="rounded-lg border-slate-300 bg-white text-sm focus:border-indigo-500 focus:ring-indigo-500" />
+                                {question.matrix_row_image_urls?.[row.id] && <img src={question.matrix_row_image_urls[row.id]} alt="Gambar pernyataan" className="max-h-40 rounded-lg object-contain" />}
                                 <select value={row.correct_column_id} onChange={(event) => setData('matrix_rows', data.matrix_rows.map((item, rowIndex) => rowIndex === index ? { ...item, correct_column_id: event.target.value } : item))} className="rounded-lg border-slate-300 bg-white text-sm focus:border-indigo-500 focus:ring-indigo-500">
                                     {data.matrix_columns.map((column) => <option key={column.id} value={column.id}>{column.label}</option>)}
                                 </select>
@@ -184,11 +212,23 @@ export default function InlineQuestionEditor({
                     </div>
                 ) : (
                     <div className="mt-3 space-y-2">
+                        {question.type === 'multiple_choice' && <p className="text-xs text-slate-600">Pilih minimal 2 jawaban benar.</p>}
+                        {question.type === 'multiple_choice' && (
+                            <McmaOptionControls
+                                count={data.options.length}
+                                disabled={processing}
+                                onRemove={() => setData('options', data.options.slice(0, -1))}
+                                onAdd={() => setData('options', [...data.options, { id: null, label: String.fromCharCode(65 + data.options.length), content: '', is_correct: false }])}
+                            />
+                        )}
                         {data.options.map((option, index) => (
                             <div key={index} className="flex items-center gap-3">
                                 <input type={question.type === 'single_choice' ? 'radio' : 'checkbox'} name={`correct-option-${question.id}`} checked={option.is_correct} onChange={(event) => updateOption(index, 'is_correct', event.target.checked)} className="border-slate-300 text-indigo-600 focus:ring-indigo-500" />
                                 {question.type === 'single_choice' && <span className="w-5 text-sm font-semibold text-slate-500">{String.fromCharCode(65 + index)}</span>}
-                                <input value={option.content} onChange={(event) => updateOption(index, 'content', event.target.value)} className="min-w-0 flex-1 rounded-lg border-slate-300 bg-white focus:border-indigo-500 focus:ring-indigo-500" />
+                                <div className="min-w-0 flex-1">
+                                    <input aria-label={`Pilihan ${index + 1}`} value={option.content} onChange={(event) => updateOption(index, 'content', event.target.value)} className="w-full rounded-lg border-slate-300 bg-white focus:border-indigo-500 focus:ring-indigo-500" />
+                                    {option.id && question.option_image_urls?.[question.options.findIndex((saved) => saved.id === option.id)] && <img src={question.option_image_urls[question.options.findIndex((saved) => saved.id === option.id)] || undefined} alt={`Gambar pilihan ${index + 1}`} className="mt-2 max-h-40 rounded-lg object-contain" />}
+                                </div>
                             </div>
                         ))}
                     </div>

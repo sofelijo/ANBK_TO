@@ -157,7 +157,7 @@ class GenerateStoryQuestions implements ShouldQueue
                 'questions.*.explanation' => ['required', 'string', 'max:10000'],
                 'questions.*.difficulty' => ['required', 'integer', 'between:1,3'],
                 'questions.*.cognitive_level' => ['nullable', 'string', 'max:100'],
-                'questions.*.options' => ['array', 'max:6'],
+                'questions.*.options' => ['array', 'max:10'],
                 'questions.*.options.*.content' => ['required', 'string', 'max:3000'],
                 'questions.*.options.*.is_correct' => ['required', 'boolean'],
                 'questions.*.accepted_answers' => ['array'],
@@ -410,7 +410,7 @@ class GenerateStoryQuestions implements ShouldQueue
         foreach ($questions as $index => $question) {
             $type = QuestionType::from($question['type']);
             $options = $question['options'] ?? [];
-            $acceptedAnswers = array_values(array_filter($question['accepted_answers'] ?? []));
+            $acceptedAnswers = array_values(array_filter($question['accepted_answers'] ?? [], fn ($answer): bool => is_string($answer) && trim($answer) !== ''));
             $correctCount = collect($options)->where('is_correct', true)->count();
 
             if ($type === QuestionType::ShortAnswer && $acceptedAnswers === []) {
@@ -425,9 +425,9 @@ class GenerateStoryQuestions implements ShouldQueue
                 ]);
             }
 
-            if ($type === QuestionType::MultipleChoice && (count($options) < 2 || $correctCount < 1)) {
+            if ($type === QuestionType::MultipleChoice && (count($options) < 2 || $correctCount < 2)) {
                 throw ValidationException::withMessages([
-                    "questions.{$index}.options" => 'Pilihan kompleks membutuhkan minimal dua opsi dan satu jawaban benar.',
+                    "questions.{$index}.options" => 'Pilihan kompleks membutuhkan minimal dua opsi dan dua jawaban benar.',
                 ]);
             }
 
@@ -557,7 +557,7 @@ Anda membantu guru membuat paket soal cerita Try Out Adaptif berbahasa Indonesia
 {$themeDirection}
 Buat satu cerita dengan tepat {$paragraphCount} paragraf dan maksimal {$maxWords} kata untuk keseluruhan cerita, lalu buat tepat {$questionCount} soal yang semuanya hanya menggunakan cerita tersebut sebagai stimulus. Kembalikan setiap paragraf sebagai satu elemen story_paragraphs tanpa nomor paragraf. Gunakan hanya kompetensi atau subkompetensi yang diberikan untuk seluruh soal dan jangan menggantinya dengan klasifikasi lain. Semua soal harus berada pada satu jenjang kelas yang sama. Cerita harus sesuai usia jenjang tersebut, faktual, aman untuk anak, tidak bias, dan memuat seluruh informasi yang diperlukan untuk menjawab soal.
 
-Gunakan variasi tingkat kesulitan dan proses kognitif. Soal boleh berbentuk single_choice, multiple_choice, short_answer, matching, atau category_matrix. Untuk single_choice berikan 4 opsi dengan tepat satu jawaban benar. Untuk multiple_choice berikan 4 opsi dan minimal satu jawaban benar. Untuk short_answer kosongkan options dan isi accepted_answers. Untuk matching kosongkan options dan accepted_answers, lalu isi matching_pairs dengan 2–5 objek left/right serta matching_distractors dengan 0–2 pilihan kanan pengecoh. Untuk category_matrix kosongkan options, isi matrix_columns dengan 2–4 label kategori, lalu isi matrix_rows dengan 2–6 pernyataan dan correct_column_index berbasis indeks mulai dari 0. Sertakan pembahasan yang merujuk isi cerita. Jangan membuat pertanyaan yang membutuhkan pengetahuan di luar cerita.
+Gunakan variasi tingkat kesulitan dan proses kognitif. Soal boleh berbentuk single_choice, multiple_choice, short_answer, matching, atau category_matrix. Untuk single_choice berikan 4 opsi dengan tepat satu jawaban benar. Untuk multiple_choice berikan 4 opsi dan minimal dua jawaban benar. Untuk short_answer kosongkan options dan isi accepted_answers. Untuk matching kosongkan options dan accepted_answers, lalu isi matching_pairs dengan 2–5 objek left/right serta matching_distractors dengan 0–2 pilihan kanan pengecoh. Untuk category_matrix kosongkan options, isi matrix_columns dengan 2–4 label kategori, lalu isi matrix_rows dengan 2–6 pernyataan dan correct_column_index berbasis indeks mulai dari 0. Sertakan pembahasan yang merujuk isi cerita. Jangan membuat pertanyaan yang membutuhkan pengetahuan di luar cerita.
 
 {$blueprintDirection}
 
@@ -632,7 +632,7 @@ Buat tepat {$questionCount} variasi soal. Soal harus mengukur kompetensi yang di
 
 {$duplicateDirection}
 
-Gunakan variasi tingkat kesulitan dan proses kognitif. Soal boleh berbentuk single_choice, multiple_choice, short_answer, matching, atau category_matrix. Untuk single_choice berikan 4 opsi dengan tepat satu jawaban benar. Untuk multiple_choice berikan 4 opsi dan minimal satu jawaban benar. Untuk short_answer kosongkan options dan isi accepted_answers. Untuk matching kosongkan options dan accepted_answers, lalu isi matching_pairs dengan 2–5 objek left/right serta matching_distractors dengan 0–2 pilihan kanan pengecoh. Untuk category_matrix kosongkan options, isi matrix_columns dengan 2–4 label kategori, lalu isi matrix_rows dengan 2–6 pernyataan dan correct_column_index berbasis indeks mulai dari 0.
+Gunakan variasi tingkat kesulitan dan proses kognitif. Soal boleh berbentuk single_choice, multiple_choice, short_answer, matching, atau category_matrix. Untuk single_choice berikan 4 opsi dengan tepat satu jawaban benar. Untuk multiple_choice berikan 4 opsi dan minimal dua jawaban benar. Untuk short_answer kosongkan options dan isi accepted_answers. Untuk matching kosongkan options dan accepted_answers, lalu isi matching_pairs dengan 2–5 objek left/right serta matching_distractors dengan 0–2 pilihan kanan pengecoh. Untuk category_matrix kosongkan options, isi matrix_columns dengan 2–4 label kategori, lalu isi matrix_rows dengan 2–6 pernyataan dan correct_column_index berbasis indeks mulai dari 0.
 
 Kembalikan JSON saja dengan struktur:
 {"title":"Judul paket","visual_description":"Deskripsi ilustrasi atau string kosong","visual_spec":{"type":"geometry_2d","shape":"trapezoid","unit":"cm","dimensions":{"top_base":10,"bottom_base":20,"height":8}},"story_paragraphs":[],"questions":[{"competency_code":"KODE_DARI_DAFTAR","type":"single_choice","title":"Judul internal soal","stimulus":"Stimulus singkat atau kosong","prompt":"Pertanyaan","explanation":"Pembahasan langkah demi langkah","difficulty":1,"cognitive_level":"penerapan","options":[{"content":"Pilihan","is_correct":true}],"accepted_answers":[],"matching_pairs":[],"matching_distractors":[],"matrix_columns":[],"matrix_rows":[]}]}

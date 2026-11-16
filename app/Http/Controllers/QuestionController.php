@@ -330,6 +330,7 @@ class QuestionController extends Controller
                 && $question->status === QuestionStatus::Review,
             'packageUsage' => $packageUsage,
             'availablePackages' => $availablePackages,
+            'canAddToPackage' => $question->superseded_by_id === null && ($question->status === QuestionStatus::Published || ($request->user()->hasRole(UserRole::Admin) && in_array($question->status, [QuestionStatus::Draft, QuestionStatus::Review], true))),
             'stimulusSvgTemplates' => $this->stimulusSvgTemplates(),
             'verification' => $this->verificationSummary($question, $request->user()),
             'latestGeneration' => ($latestGeneration = AiGeneration::query()
@@ -387,7 +388,10 @@ class QuestionController extends Controller
         $matrixRowIllustrations = [];
         $optionIllustrations = [];
         $createRevision = $question->status === QuestionStatus::Published
-            || $question->assessments()->exists();
+            || $question->assessments()->where(fn ($assessment) => $assessment
+                ->where('assessments.status', AssessmentStatus::Published)
+                ->orWhereHas('attempts')
+                ->orWhereNotNull('assessment_question.snapshot'))->exists();
 
         try {
             $illustration = $this->storeStimulusImage($request, $data, $imageService);
@@ -398,8 +402,10 @@ class QuestionController extends Controller
             $matrixRowIllustrations = $this->storeMatrixRowImages($request, $data, $imageService);
             $data = $this->withMatrixRowImages($data, $question->metadata['matrix_rows'] ?? [], $matrixRowIllustrations);
             $optionIllustrations = $this->storeOptionImages($request, $data, $imageService);
+            $optionMetadata = $question->metadata ?? [];
+            $optionMetadata['option_illustrations'] = $this->optionIllustrationsForData($question, $data['options'] ?? []);
             $metadata = $this->withOptionImages($this->withExplanationImage(
-                $this->withAdditionalStimulusImages($this->withSecondaryStimulusImage($this->withStimulusImage($question->metadata ?? [], $data, $illustration), $data, $secondaryIllustration), $data, $additionalIllustrations),
+                $this->withAdditionalStimulusImages($this->withSecondaryStimulusImage($this->withStimulusImage($optionMetadata, $data, $illustration), $data, $secondaryIllustration), $data, $additionalIllustrations),
                 $data,
                 $explanationIllustration,
             ), $data, $optionIllustrations);
@@ -517,11 +523,36 @@ class QuestionController extends Controller
             'grade_level' => $question->grade_level,
             'cognitive_level' => $question->cognitive_level,
         ]);
-        $data = $this->validatedData($request, $question);
+        if ($question->type === QuestionType::CategoryMatrix) {
+            $columns = collect($request->input('matrix_columns', []))->pluck('id')->all();
+            $request->merge(['matrix_rows' => collect($request->input('matrix_rows', []))->map(function ($row) use ($columns) {
+                if (! is_array($row)) {
+                    return $row;
+                }
+                if (! array_key_exists('correct_column_index', $row)) {
+                    $index = array_search($row['correct_column_id'] ?? null, $columns, true);
+                    $row['correct_column_index'] = $index === false ? -1 : $index;
+                }
 
-        DB::transaction(function () use ($question, $data): void {
+                return $row;
+            })->all()]);
+        }
+        $data = $this->validatedData($request, $question);
+        $data = $this->withMatrixRowImages($data, $question->metadata['matrix_rows'] ?? [], []);
+        $metadata = $question->metadata ?? [];
+        $metadata['option_illustrations'] = $this->optionIllustrationsForData($question, $data['options'] ?? []);
+        $metadata = $this->withOptionImages($metadata, $data, []);
+        $attributes = $this->attributes($data, $metadata);
+        // Inline editing does not expose the visual editor. Preserve its saved content.
+        foreach (['stimulus_visual', 'stimulus_visuals'] as $key) {
+            if (array_key_exists($key, $metadata)) {
+                $attributes['metadata'][$key] = $metadata[$key];
+            }
+        }
+
+        DB::transaction(function () use ($question, $data, $attributes): void {
             $question->update([
-                ...$this->attributes($data, $question->metadata ?? []),
+                ...$attributes,
                 'status' => QuestionStatus::Draft,
                 'approved_by' => null,
                 'approved_at' => null,
@@ -963,7 +994,8 @@ class QuestionController extends Controller
             'difficulty' => ['required', 'integer', 'between:1,3'],
             'grade_level' => ['required', 'integer', Rule::in([6, 9, 12])],
             'cognitive_level' => ['nullable', 'string', 'max:100'],
-            'options' => ['exclude_unless:type,single_choice,multiple_choice', 'array'],
+            'options' => ['exclude_unless:type,single_choice,multiple_choice', 'array', 'max:10'],
+            'options.*.id' => ['nullable', 'integer', Rule::in($existingQuestion?->options()->pluck('id')->all() ?? [])],
             'options.*.content' => ['nullable', 'string', 'max:3000'],
             'options.*.is_correct' => ['required_with:options', 'boolean'],
             'options.*.image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:10240', 'dimensions:max_width=5000,max_height=5000'],
@@ -1319,11 +1351,24 @@ class QuestionController extends Controller
         }
 
         $type = QuestionType::from($data['type']);
-        $data['accepted_answers'] = array_values(array_filter($data['accepted_answers'] ?? []));
+        $data['accepted_answers'] = array_values(array_filter($data['accepted_answers'] ?? [], fn ($answer): bool => is_string($answer) && trim($answer) !== ''));
         $correctCount = collect($data['options'] ?? [])->where('is_correct', true)->count();
+        $bundleFormat = data_get($existingQuestion?->metadata, 'bundle_answer_format');
+        if ($bundleFormat !== null) {
+            $expectedType = $bundleFormat === 'true_false' ? QuestionType::CategoryMatrix->value : $bundleFormat;
+            if ($data['type'] !== $expectedType) {
+                throw ValidationException::withMessages(['type' => 'Bentuk soal harus mengikuti komposisi bundle.']);
+            }
+            if ($bundleFormat === 'true_false' && (count($data['matrix_rows'] ?? []) !== 3 || count($data['matrix_columns'] ?? []) !== 2)) {
+                throw ValidationException::withMessages(['matrix_rows' => 'Benar/Salah pada bundle wajib memiliki tepat tiga pernyataan dan dua kategori.']);
+            }
+            if ($bundleFormat === 'single_choice' && count($data['options'] ?? []) !== 4) {
+                throw ValidationException::withMessages(['options' => 'Pilihan Ganda pada bundle wajib memiliki tepat empat pilihan jawaban.']);
+            }
+        }
 
         if (in_array($type, [QuestionType::SingleChoice, QuestionType::MultipleChoice], true)) {
-            $existingOptionIllustrations = data_get($existingQuestion?->metadata, 'option_illustrations', []);
+            $existingOptionIllustrations = $this->optionIllustrationsForData($existingQuestion, $data['options'] ?? []);
             $emptyOptionIndex = collect($data['options'] ?? [])->search(function (array $option, int $index) use ($request, $existingOptionIllustrations): bool {
                 $hasText = trim((string) ($option['content'] ?? '')) !== '';
                 $hasUpload = $request->hasFile("options.{$index}.image");
@@ -1345,9 +1390,9 @@ class QuestionController extends Controller
             ]);
         }
 
-        if ($type === QuestionType::MultipleChoice && (count($data['options'] ?? []) < 2 || $correctCount < 1)) {
+        if ($type === QuestionType::MultipleChoice && (count($data['options'] ?? []) < 2 || $correctCount < 2)) {
             throw ValidationException::withMessages([
-                'options' => 'Pilihan kompleks membutuhkan minimal dua opsi dan satu jawaban benar.',
+                'options' => 'Pilihan kompleks membutuhkan minimal dua opsi dan dua jawaban benar.',
             ]);
         }
 
@@ -1929,6 +1974,23 @@ class QuestionController extends Controller
                 "options.{$index}.image",
                 'question-options',
             )];
+        })->all();
+    }
+
+    private function optionIllustrationsForData(?Question $question, array $options): array
+    {
+        $existing = data_get($question?->metadata, 'option_illustrations', []);
+        $ids = $question?->options()->orderBy('position')->pluck('id')->all() ?? [];
+
+        return collect($options)->map(function (array $option, int $index) use ($existing, $ids): ?array {
+            if (array_key_exists('id', $option)) {
+                $index = $option['id'] === null ? false : array_search((int) $option['id'], $ids, true);
+                if ($index === false) {
+                    return null;
+                }
+            }
+
+            return $existing[$index] ?? null;
         })->all();
     }
 

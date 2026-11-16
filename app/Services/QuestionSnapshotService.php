@@ -16,6 +16,8 @@ class QuestionSnapshotService
             'schema_version' => 1,
             'question_id' => $question->id,
             'question_version' => $question->version,
+            'story_generation_id' => $question->story_generation_id,
+            'generation_format' => data_get($question->metadata, 'generation_format'),
             'competency_id' => $question->competency_id,
             'question_blueprint_id' => $question->question_blueprint_id,
             'type' => $question->type->value,

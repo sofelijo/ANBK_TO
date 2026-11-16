@@ -130,8 +130,8 @@ class GenerateQuestionVariants implements ShouldQueue
         $requiredCount = $source->type === QuestionType::SingleChoice ? 1 : null;
 
         Validator::make(['correct_count' => $correctCount, 'option_count' => count($variant['options'] ?? [])], [
-            'option_count' => ['integer', 'min:2'],
-            'correct_count' => $requiredCount === 1 ? ['integer', 'in:1'] : ['integer', 'min:1'],
+            'option_count' => ['integer', 'between:2,10'],
+            'correct_count' => $requiredCount === 1 ? ['integer', 'in:1'] : ['integer', 'min:2'],
         ])->validate();
     }
 
@@ -147,7 +147,7 @@ Pertahankan kompetensi, bentuk soal, jenjang kelas {$question->grade_level}, dan
 Kembalikan JSON saja dengan struktur:
 {"variants":[{"title":null,"stimulus":null,"prompt":"...","explanation":"...","difficulty":1,"cognitive_level":null,"options":[{"content":"...","is_correct":true}],"accepted_answers":[]}]}
 
-Untuk isian singkat isi accepted_answers dan kosongkan options. Untuk pilihan tunggal harus tepat satu opsi benar. Untuk pilihan kompleks boleh lebih dari satu opsi benar.
+Untuk isian singkat isi accepted_answers dan kosongkan options. Untuk pilihan tunggal harus tepat satu opsi benar. Untuk pilihan kompleks wajib minimal dua opsi benar.
 
 Soal sumber:
 {$sourceJson}

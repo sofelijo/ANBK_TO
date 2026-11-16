@@ -296,7 +296,7 @@ class AiStoryQuestionController extends Controller
             'questions.*.explanation' => ['required', 'string', 'max:10000'],
             'questions.*.difficulty' => ['required', 'integer', 'between:1,3'],
             'questions.*.cognitive_level' => ['nullable', 'string', 'max:100'],
-            'questions.*.options' => ['present', 'array', 'max:6'],
+            'questions.*.options' => ['present', 'array', 'max:10'],
             'questions.*.options.*.content' => ['required', 'string', 'max:3000'],
             'questions.*.options.*.is_correct' => ['required', 'boolean'],
             'questions.*.accepted_answers' => ['present', 'array'],
@@ -963,7 +963,7 @@ class AiStoryQuestionController extends Controller
             'explanation' => ['required', 'string', 'max:10000'],
             'difficulty' => ['required', 'integer', 'between:1,3'],
             'cognitive_level' => ['nullable', 'string', 'max:100'],
-            'options' => ['array'],
+            'options' => ['array', 'max:10'],
             'options.*.content' => ['required', 'string', 'max:3000'],
             'options.*.is_correct' => ['required', 'boolean'],
             'accepted_answers' => ['array'],
@@ -982,6 +982,14 @@ class AiStoryQuestionController extends Controller
 
         $competency = Competency::findOrFail($validated['competency_id']);
         $type = QuestionType::from($validated['type']);
+        $options = collect($validated['options'] ?? []);
+        $correctCount = $options->where('is_correct', true)->count();
+        if ($type === QuestionType::MultipleChoice && ($options->count() < 2 || $correctCount < 2)) {
+            throw ValidationException::withMessages(['options' => 'MCMA membutuhkan minimal dua opsi dan dua jawaban benar.']);
+        }
+        if ($type === QuestionType::SingleChoice && ($options->count() < 2 || $correctCount !== 1)) {
+            throw ValidationException::withMessages(['options' => 'Pilihan tunggal membutuhkan minimal dua opsi dan tepat satu jawaban benar.']);
+        }
         $story = $generation->result_payload['story'] ?? null;
 
         $metadata = [
@@ -990,6 +998,21 @@ class AiStoryQuestionController extends Controller
             'generation_format' => data_get($generation->request_payload, 'format', 'story'),
             'story_theme' => data_get($generation->request_payload, 'theme', ''),
         ];
+
+        // Manual story bundles share the same stimulus, including its saved layout.
+        if (data_get($generation->request_payload, 'source') === 'manual'
+            && data_get($generation->request_payload, 'format', 'story') === 'story') {
+            $sourceQuestion = Question::query()
+                ->where('story_generation_id', $generation->id)
+                ->whereIn('id', data_get($generation->result_payload, 'question_ids', []))
+                ->orderBy('id')
+                ->first();
+            foreach (['illustration', 'secondary_illustration', 'additional_illustrations', 'stimulus_text_style', 'stimulus_visual', 'stimulus_visuals'] as $key) {
+                if (array_key_exists($key, $sourceQuestion?->metadata ?? [])) {
+                    $metadata[$key] = $sourceQuestion->metadata[$key];
+                }
+            }
+        }
 
         if ($type === QuestionType::ShortAnswer) {
             $metadata['accepted_answers'] = array_values($validated['accepted_answers'] ?? []);

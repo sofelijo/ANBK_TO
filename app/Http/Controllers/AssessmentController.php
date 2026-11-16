@@ -14,7 +14,9 @@ use App\Models\Subject;
 use App\Models\User;
 use App\Notifications\ActionNotification;
 use App\Services\NotificationAudience;
+use App\Services\QuestionOrderService;
 use App\Services\QuestionSnapshotService;
+use App\Services\QuestionVerificationService;
 use App\Support\StorageUrl;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -223,12 +225,13 @@ class AssessmentController extends Controller
 
     public function show(Request $request, Assessment $assessment): Response
     {
+        $this->ensureDraftsAccessible($request, $assessment);
         $canManage = $request->user()->hasRole(UserRole::Admin, UserRole::Teacher);
 
         $assessment->load([
             'subject:id,code,name',
             'questions' => function ($q) {
-                $q->with(['competency:id,parent_id,code,name,grade_level', 'competency.parent:id,name']);
+                $q->with(['competency:id,parent_id,code,name,grade_level', 'competency.parent:id,name', 'options', 'author:id,name'])->withCount('verifications');
             },
         ]);
 
@@ -267,7 +270,8 @@ class AssessmentController extends Controller
         if ($canManage) {
             $availableBankQuestions = Question::query()
                 ->where('grade_level', $assessment->grade_level)
-                ->where('status', QuestionStatus::Published)
+                ->whereIn('status', $this->attachableQuestionStatuses($request))
+                ->whereNull('superseded_by_id')
                 ->when($assessment->subject_id, function ($q) use ($assessment) {
                     $q->whereHas('competency', fn ($c) => $c->where('subject_id', $assessment->subject_id));
                 })
@@ -275,9 +279,12 @@ class AssessmentController extends Controller
                 ->with([
                     'competency:id,parent_id,code,name',
                     'competency.parent:id,name',
+                    'author:id,name',
                     'options',
                     'storyGeneration:id,request_payload,result_payload',
                     'bundleQuestions' => fn ($bundleQuestions) => $bundleQuestions
+                        ->whereIn('status', $this->attachableQuestionStatuses($request))
+                        ->withCount('verifications')
                         ->with([
                             'competency:id,parent_id,code,name',
                             'competency.parent:id,name',
@@ -285,7 +292,7 @@ class AssessmentController extends Controller
                         ])
                         ->orderBy('id'),
                 ])
-                ->withCount('bundleQuestions as bundle_question_count')
+                ->withCount(['verifications', 'bundleQuestions as bundle_question_count'])
                 ->latest()
                 ->limit(100)
                 ->get()
@@ -301,6 +308,9 @@ class AssessmentController extends Controller
                     return [
                         'id' => $q->id,
                         'prompt' => $q->prompt,
+                        'status' => $q->status,
+                        'verification_count' => $q->verifications_count,
+                        'author_name' => $q->author?->name,
                         'stimulus' => $q->stimulus,
                         'explanation' => $q->explanation,
                         'type' => $q->type,
@@ -318,6 +328,8 @@ class AssessmentController extends Controller
                         'bundle_questions' => $includeBundleQuestions
                             ? $q->bundleQuestions->map(fn (Question $bundleQuestion): array => [
                                 'id' => $bundleQuestion->id,
+                                'status' => $bundleQuestion->status,
+                                'verification_count' => $bundleQuestion->verifications_count,
                                 'prompt' => $bundleQuestion->prompt,
                                 'explanation' => $bundleQuestion->explanation,
                                 'type' => $bundleQuestion->type,
@@ -366,6 +378,9 @@ class AssessmentController extends Controller
                 'id' => $q->id,
                 'title' => $q->title,
                 'prompt' => $q->prompt,
+                'status' => $q->status,
+                'verification_count' => $q->verifications_count,
+                'author_name' => $q->author?->name,
                 'stimulus' => $q->stimulus,
                 'explanation' => $q->explanation,
                 'type' => $q->type,
@@ -386,6 +401,7 @@ class AssessmentController extends Controller
             ]),
             'subCompetencies' => $subCompetencies,
             'availableBankQuestions' => $availableBankQuestions,
+            'requiredVerifications' => QuestionVerificationService::requiredGlobally(),
             'canManage' => $canManage,
             'canPreview' => $questions->isNotEmpty(),
         ]);
@@ -395,7 +411,9 @@ class AssessmentController extends Controller
         Request $request,
         Assessment $assessment,
         QuestionSnapshotService $snapshotService,
+        QuestionOrderService $questionOrder,
     ): Response {
+        $this->ensureDraftsAccessible($request, $assessment);
         $assessment->load(['questions.options']);
         abort_if($assessment->questions->isEmpty(), 409, 'Tambahkan soal sebelum membuka pratinjau siswa.');
 
@@ -406,9 +424,7 @@ class AssessmentController extends Controller
         $questions = $assessment->questions;
 
         if ($shuffleQuestions) {
-            $questions = $questions->sortBy(
-                fn (Question $question): string => hash('sha256', "{$previewKey}:question:{$question->id}"),
-            )->values();
+            $questions = $questionOrder->shuffle($questions, $previewKey);
         }
 
         return Inertia::render('Attempts/Show', [
@@ -547,6 +563,7 @@ class AssessmentController extends Controller
 
     public function removeQuestion(Request $request, Assessment $assessment, Question $question): RedirectResponse
     {
+        $this->ensureDraftsAccessible($request, $assessment);
         $this->ensureManageable($request);
 
         $assessment->questions()->detach($question->id);
@@ -563,6 +580,7 @@ class AssessmentController extends Controller
 
     public function swapQuestion(Request $request, Assessment $assessment): RedirectResponse
     {
+        $this->ensureDraftsAccessible($request, $assessment);
         $this->ensureManageable($request);
 
         $data = $request->validate([
@@ -575,19 +593,30 @@ class AssessmentController extends Controller
             ->where('question_id', $data['old_question_id'])
             ->first();
 
-        $position = $pivot?->position ?? 1;
+        abort_unless($pivot, 422, 'Soal yang diganti tidak ditemukan dalam paket.');
+        $replacement = Question::findOrFail($data['new_question_id']);
+        abort_unless($this->questionCanBeAttached($request, $assessment, $replacement), 422, 'Soal pengganti tidak sesuai dengan paket.');
 
-        $assessment->questions()->detach($data['old_question_id']);
-        $assessment->questions()->attach($data['new_question_id'], [
-            'position' => $position,
-            'points' => 1,
-        ]);
+        if ((int) $data['old_question_id'] === $replacement->id) {
+            return back()->with('success', 'Soal tetap digunakan dalam paket.');
+        }
+        abort_if($assessment->questions()->where('questions.id', $replacement->id)->exists(), 422, 'Soal pengganti sudah ada dalam paket.');
+
+        DB::transaction(function () use ($assessment, $data, $pivot, $replacement): void {
+            $assessment->questions()->detach($data['old_question_id']);
+            $assessment->questions()->attach($replacement->id, [
+                'position' => $pivot->position,
+                'points' => $pivot->points,
+            ]);
+            $this->keepUnverifiedPackageInDraft($assessment, collect([$replacement]));
+        });
 
         return back()->with('success', 'Soal berhasil diganti.');
     }
 
     public function attachQuestion(Request $request, Assessment $assessment): RedirectResponse
     {
+        $this->ensureDraftsAccessible($request, $assessment);
         $this->ensureManageable($request);
 
         $data = $request->validate([
@@ -606,9 +635,9 @@ class AssessmentController extends Controller
             abort_unless(
                 data_get($generation->request_payload, 'format') !== 'direct'
                 && $questions->isNotEmpty()
-                && $questions->every(fn (Question $question): bool => $this->questionCanBeAttached($assessment, $question)),
+                && $questions->every(fn (Question $question): bool => $this->questionCanBeAttached($request, $assessment, $question)),
                 422,
-                'Seluruh soal dalam bundel harus sudah terbit dan sesuai dengan paket.',
+                $request->user()->hasRole(UserRole::Admin) ? 'Bundel memuat soal yang diarsipkan, digantikan, atau tidak sesuai dengan paket.' : 'Seluruh soal dalam bundel harus sudah terbit dan sesuai dengan paket.',
             );
 
             $attachedIds = $assessment->questions()->pluck('questions.id');
@@ -625,11 +654,13 @@ class AssessmentController extends Controller
                 }
             });
 
+            $this->keepUnverifiedPackageInDraft($assessment, $questions);
+
             return back()->with('success', $questions->count().' soal dalam bundel berhasil ditambahkan ke paket.');
         }
 
         $question = Question::findOrFail($data['question_id']);
-        abort_unless($this->questionCanBeAttached($assessment, $question), 422, 'Soal tidak sesuai dengan paket.');
+        abort_unless($this->questionCanBeAttached($request, $assessment, $question), 422, 'Soal tidak sesuai dengan paket.');
 
         if (! $assessment->questions()->where('question_id', $question->id)->exists()) {
             $nextPosition = ((int) $assessment->questions()->max('assessment_question.position')) + 1;
@@ -639,13 +670,31 @@ class AssessmentController extends Controller
             ]);
         }
 
+        $this->keepUnverifiedPackageInDraft($assessment, collect([$question]));
+
         return back()->with('success', 'Soal berhasil ditambahkan ke paket.');
     }
 
-    private function questionCanBeAttached(Assessment $assessment, Question $question): bool
+    private function keepUnverifiedPackageInDraft(Assessment $assessment, \Illuminate\Support\Collection $questions): void
+    {
+        if ($assessment->status === AssessmentStatus::Published
+            && $questions->contains(fn (Question $question): bool => $question->status !== QuestionStatus::Published)) {
+            $assessment->update(['status' => AssessmentStatus::Draft]);
+        }
+    }
+
+    private function attachableQuestionStatuses(Request $request): array
+    {
+        return $request->user()->hasRole(UserRole::Admin)
+            ? [QuestionStatus::Draft, QuestionStatus::Review, QuestionStatus::Published]
+            : [QuestionStatus::Published];
+    }
+
+    private function questionCanBeAttached(Request $request, Assessment $assessment, Question $question): bool
     {
         return $question->grade_level === $assessment->grade_level
-            && $question->status === QuestionStatus::Published
+            && in_array($question->status, $this->attachableQuestionStatuses($request), true)
+            && $question->superseded_by_id === null
             && ($assessment->subject_id === null || $question->competency()->where('subject_id', $assessment->subject_id)->exists());
     }
 
@@ -727,6 +776,7 @@ class AssessmentController extends Controller
         Assessment $assessment,
         QuestionSnapshotService $snapshotService,
     ): RedirectResponse {
+        $this->ensureDraftsAccessible($request, $assessment);
         $this->ensureManageable($request);
         abort_if($assessment->questions()->count() === 0, 422, 'Paket belum memiliki soal.');
         $assessment->load('questions.options');
@@ -878,10 +928,15 @@ class AssessmentController extends Controller
             $existingQuestionIds = $assessment?->questions()->pluck('questions.id') ?? collect();
             $questions = $questionQuery
                 ->where(fn ($query) => $query
-                    ->where('status', QuestionStatus::Published)
+                    ->whereIn('status', $this->attachableQuestionStatuses($request))
                     ->when($existingQuestionIds->isNotEmpty(), fn ($nested) => $nested->orWhereIn('questions.id', $existingQuestionIds)))
                 ->whereIn('questions.id', $data['question_ids'])
+                ->where(fn ($query) => $query->whereNull('superseded_by_id')
+                    ->when($existingQuestionIds->isNotEmpty(), fn ($existing) => $existing->orWhereIn('questions.id', $existingQuestionIds)))
                 ->get();
+            if ($questions->count() !== count($data['question_ids'])) {
+                throw ValidationException::withMessages(['question_ids' => 'Ada soal yang tidak tersedia atau tidak sesuai dengan paket.']);
+            }
         } elseif ($data['selection_mode'] === 'competency') {
             $existingComposition = data_get($assessment?->settings, 'competency_rows', []);
             if ($assessment
@@ -1078,12 +1133,14 @@ class AssessmentController extends Controller
                 ->get(['id', 'parent_id', 'code', 'name', 'grade_level', 'subject_id']),
             'questions' => Question::query()
                 ->where(fn ($query) => $query
-                    ->where('status', QuestionStatus::Published)
+                    ->whereIn('status', $this->attachableQuestionStatuses($request))
                     ->when($includedQuestionIds !== [], fn ($nested) => $nested->orWhereIn('id', $includedQuestionIds)))
+                ->where(fn ($query) => $query->whereNull('superseded_by_id')
+                    ->when($includedQuestionIds !== [], fn ($existing) => $existing->orWhereIn('id', $includedQuestionIds)))
                 ->with('competency:id,code,name,subject_id,parent_id')
                 ->orderBy('grade_level')
                 ->latest()
-                ->get(['id', 'competency_id', 'type', 'title', 'prompt', 'grade_level', 'difficulty']),
+                ->get(['id', 'competency_id', 'type', 'title', 'prompt', 'grade_level', 'difficulty', 'status']),
         ];
     }
 
@@ -1092,8 +1149,21 @@ class AssessmentController extends Controller
         abort_unless($request->user()->hasRole(UserRole::Admin, UserRole::Teacher), 403);
     }
 
+    private function ensureDraftsAccessible(Request $request, Assessment $assessment): void
+    {
+        if ($request->user()->hasRole(UserRole::Admin)) {
+            return;
+        }
+
+        abort_if($assessment->questions()
+            ->where('questions.status', QuestionStatus::Draft)
+            ->where('questions.author_id', '!=', $request->user()->id)
+            ->exists(), 404);
+    }
+
     private function ensureEditable(Request $request, Assessment $assessment): void
     {
         $this->ensureManageable($request);
+        $this->ensureDraftsAccessible($request, $assessment);
     }
 }

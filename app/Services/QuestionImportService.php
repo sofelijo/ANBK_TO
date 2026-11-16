@@ -97,8 +97,8 @@ class QuestionImportService
         if ($type === QuestionType::SingleChoice && ($options->count() < 2 || count($correctLabels) !== 1)) {
             throw new \RuntimeException('pilihan tunggal membutuhkan minimal dua opsi dan satu label jawaban benar.');
         }
-        if ($type === QuestionType::MultipleChoice && ($options->count() < 2 || count($correctLabels) < 1)) {
-            throw new \RuntimeException('pilihan kompleks membutuhkan minimal dua opsi dan jawaban benar.');
+        if ($type === QuestionType::MultipleChoice && ($options->count() < 2 || $options->where('is_correct', true)->count() < 2)) {
+            throw new \RuntimeException('pilihan kompleks membutuhkan minimal dua opsi dan dua jawaban benar.');
         }
         if ($type === QuestionType::ShortAnswer && count($acceptedAnswers) < 1) {
             throw new \RuntimeException('isian singkat membutuhkan accepted_answers.');

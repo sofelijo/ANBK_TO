@@ -1,6 +1,6 @@
+import QuestionStimulus, { QuestionStimulusData } from '@/Components/QuestionStimulus';
 import InlineQuestionEditor, { InlineEditableQuestion } from '@/Components/InlineQuestionEditor';
 import FormattedText from '@/Components/FormattedText';
-import StimulusText from '@/Components/StimulusText';
 import Modal from '@/Components/Modal';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link, router } from '@inertiajs/react';
@@ -15,7 +15,7 @@ type Generation = {
     error?: string;
 };
 
-type Question = InlineEditableQuestion & {
+type Question = InlineEditableQuestion & QuestionStimulusData & {
     id: number;
     title?: string;
     prompt: string;
@@ -25,13 +25,17 @@ type Question = InlineEditableQuestion & {
     grade_level: number;
     explanation?: string;
     illustration_url?: string;
+    option_image_urls?: (string | null)[];
+    matrix_row_image_urls?: Record<string, string>;
+    explanation_image_url?: string;
     metadata?: {
         accepted_answers?: string[];
         illustration?: { alt?: string };
         matching_pairs?: { left_id: string; left: string; right_id: string; right: string }[];
         matching_distractors?: { id: string; content: string }[];
         matrix_columns?: { id: string; label: string }[];
-        matrix_rows?: { id: string; statement: string; correct_column_id: string }[];
+        matrix_rows?: { id: string; statement: string; correct_column_id: string; illustration?: { alt?: string } }[];
+        option_illustrations?: ({ alt?: string } | null)[];
     };
     competency: { code: string; name: string; grade_level: number };
     question_blueprint?: { id: number; code: string; name: string };
@@ -115,7 +119,7 @@ function QuestionInteraction({
                         {question.metadata.matrix_rows.map((row, rowIndex) => (
                             <tr key={row.id} className="border-t border-slate-200">
                                 <td className="p-3 text-center font-semibold text-slate-600">{String.fromCharCode(65 + rowIndex)}.</td>
-                                <td className="p-3 leading-6">{row.statement}</td>
+                                <td className="p-3 leading-6"><FormattedText text={row.statement} />{question.matrix_row_image_urls?.[row.id] && <img src={question.matrix_row_image_urls[row.id]} alt={row.illustration?.alt || "Gambar pernyataan"} className="mt-2 max-h-48 rounded-lg object-contain" />}</td>
                                 {question.metadata?.matrix_columns?.map((column) => {
                                     const selected = previewMatrixAnswers[question.id]?.[row.id] === column.id;
                                     return (
@@ -141,10 +145,35 @@ function QuestionInteraction({
         );
     }
 
+    if (question.type === 'matching' && question.metadata?.matching_pairs) {
+        const choices = [
+            ...question.metadata.matching_pairs.map((pair) => ({ id: pair.right_id, content: pair.right })),
+            ...(question.metadata.matching_distractors || []).map((item) => ({ id: item.id, content: item.content })),
+        ];
+        return (
+            <div className="mt-5 space-y-3">
+                {question.metadata.matching_pairs.map((pair, index) => (
+                    <label key={pair.left_id} className="grid gap-2 rounded-xl border border-slate-200 p-3 text-sm sm:grid-cols-2 sm:items-center">
+                        <span><strong className="mr-2 text-slate-500">{index + 1}.</strong><FormattedText text={pair.left} /></span>
+                        <select
+                            aria-label={`Pasangan untuk ${pair.left}`}
+                            value={previewMatrixAnswers[question.id]?.[pair.left_id] || ''}
+                            onChange={(event) => choosePreviewMatrix(question.id, pair.left_id, event.target.value)}
+                            className="w-full rounded-lg border-slate-300 text-sm focus:border-indigo-500 focus:ring-indigo-500"
+                        >
+                            <option value="">Pilih pasangan</option>
+                            {choices.map((choice) => <option key={choice.id} value={choice.id}>{choice.content}</option>)}
+                        </select>
+                    </label>
+                ))}
+            </div>
+        );
+    }
+
     if (question.options.length > 0) {
         return (
             <div className="mt-5 space-y-3">
-                {question.options.map((option) => {
+                {question.options.map((option, optionIndex) => {
                     const selected = (previewOptionAnswers[question.id] || []).includes(option.id);
                     return (
                         <button
@@ -166,7 +195,7 @@ function QuestionInteraction({
                                     {option.label}
                                 </span>
                             )}
-                            <FormattedText text={option.content} className="text-sm leading-6 text-slate-800" />
+                            <span className="min-w-0 text-left"><FormattedText text={option.content} className="text-sm leading-6 text-slate-800" />{question.option_image_urls?.[optionIndex] && <img src={question.option_image_urls[optionIndex] || undefined} alt={question.metadata?.option_illustrations?.[optionIndex]?.alt || `Gambar pilihan ${option.label}`} className="mt-2 max-h-48 rounded-lg object-contain" />}</span>
                         </button>
                     );
                 })}
@@ -548,14 +577,15 @@ export default function StoryShow({
             return;
         }
 
-        if (!validOptions.some((o) => o.is_correct)) {
-            window.alert('Harap pilih minimal satu kunci jawaban yang benar.');
+        const correctCount = validOptions.filter((option) => option.is_correct).length;
+        if (manualForm.type === 'multiple_choice' ? correctCount < 2 : correctCount !== 1) {
+            window.alert(manualForm.type === 'multiple_choice' ? 'MCMA membutuhkan minimal 2 jawaban benar.' : 'Pilihan tunggal membutuhkan tepat 1 jawaban benar.');
             return;
         }
 
         router.post(
             route(`${routePrefix}.questions.store`, generation.id),
-            manualForm,
+            { ...manualForm, options: validOptions },
             {
                 preserveScroll: true,
                 onStart: () => setAddingManualQuestion(true),
@@ -818,34 +848,14 @@ export default function StoryShow({
                                             Stimulus Teks
                                         </div>
                                         <h2 className="mt-3 text-xl font-bold text-slate-900">{generation.result_payload?.title}</h2>
-                                        <div className="mt-4 whitespace-pre-wrap text-sm leading-8 text-slate-700">
-                                            {generation.result_payload?.story}
-                                        </div>
-                                        {manualBundle && previewQuestion.illustration_url && (
-                                            <img
-                                                src={previewQuestion.illustration_url}
-                                                alt={previewQuestion.metadata?.illustration?.alt || 'Gambar stimulus'}
-                                                className="mt-6 max-h-96 w-full rounded-xl border border-slate-200 bg-white object-contain"
-                                            />
-                                        )}
+                                        <QuestionStimulus question={{ ...previewQuestion, stimulus: previewQuestion.stimulus || generation.result_payload?.story }} className="mt-4" />
                                     </div>
                                 </aside>
                             )}
 
                             <section className="lg:h-full lg:overflow-y-auto p-6 lg:p-8 flex flex-col justify-between">
                                 <div style={{ zoom: textScale / 100 }}>
-                                    {!storyMode && previewQuestion.stimulus && (
-                                        <div className="mb-5 whitespace-pre-wrap rounded-xl bg-slate-50 p-5 text-sm leading-7 text-slate-700">
-                                            <StimulusText text={previewQuestion.stimulus} />
-                                        </div>
-                                    )}
-                                    {previewQuestion.illustration_url && (!storyMode || !manualBundle) && (
-                                        <img
-                                            src={previewQuestion.illustration_url}
-                                            alt={previewQuestion.metadata?.illustration?.alt || 'Ilustrasi soal'}
-                                            className="mb-5 max-h-80 w-full rounded-xl border border-slate-200 object-contain"
-                                        />
-                                    )}
+                                    {!storyMode && <QuestionStimulus question={previewQuestion} className="mb-5 rounded-xl bg-slate-50 p-5" />}
                                     <div className="flex items-center gap-2">
                                         <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-800">
                                             Soal {studentPreviewIndex + 1} dari {questions.length}
@@ -854,7 +864,8 @@ export default function StoryShow({
                                             {previewQuestion.type === 'single_choice' ? 'Pilihan Ganda (1 jawaban)' :
                                              previewQuestion.type === 'multiple_choice' ? 'Pilihan Ganda Kompleks (bisa >1 jawaban)' :
                                              previewQuestion.type === 'category_matrix' ? 'Matriks Kategori' :
-                                             previewQuestion.type === 'short_answer' ? 'Isian Singkat' : 'Soal'}
+                                             previewQuestion.type === 'short_answer' ? 'Isian Singkat' :
+                                             previewQuestion.type === 'matching' ? 'Menjodohkan' : 'Soal'}
                                         </span>
                                     </div>
                                     <h3 className="mt-3 text-lg font-semibold leading-8 text-slate-900">
@@ -1059,21 +1070,13 @@ export default function StoryShow({
                                     <div style={{ zoom: textScale / 100 }}>
                                         <p className="text-xs font-bold uppercase tracking-wider text-indigo-600">Stimulus</p>
                                         <h3 className="mt-2 text-xl font-bold text-slate-900">{generation.result_payload?.title}</h3>
-                                        <div className="mt-4 whitespace-pre-wrap text-sm leading-7 text-slate-700">{generation.result_payload?.story}</div>
-                                        {manualBundle && previewQuestion.illustration_url && (
-                                            <img src={previewQuestion.illustration_url} alt={previewQuestion.metadata?.illustration?.alt || 'Gambar stimulus'} className="mt-4 max-h-72 w-full rounded-xl border border-slate-200 bg-white object-contain" />
-                                        )}
+                                        <QuestionStimulus question={{ ...previewQuestion, stimulus: previewQuestion.stimulus || generation.result_payload?.story }} className="mt-4" />
                                     </div>
                                 </aside>
                             )}
                             <section className="min-w-0 p-5 lg:p-7 flex flex-col justify-between">
                                 <div style={{ zoom: textScale / 100 }}>
-                                    {!storyMode && previewQuestion.stimulus && (
-                                        <StimulusText text={previewQuestion.stimulus} className="mb-5 block whitespace-pre-wrap rounded-xl bg-slate-50 p-4 text-sm leading-7 text-slate-700" />
-                                    )}
-                                    {previewQuestion.illustration_url && (!storyMode || !manualBundle) && (
-                                        <img src={previewQuestion.illustration_url} alt={previewQuestion.metadata?.illustration?.alt || 'Ilustrasi soal'} className="mb-5 max-h-72 w-full rounded-xl border border-slate-200 object-contain" />
-                                    )}
+                                    {!storyMode && <QuestionStimulus question={previewQuestion} className="mb-5 rounded-xl bg-slate-50 p-5" />}
                                     <p className="text-sm font-semibold text-emerald-600">Soal {studentPreviewIndex + 1}</p>
                                     <h3 className="mt-3 text-lg font-semibold leading-8 text-slate-900"><FormattedText text={previewQuestion.prompt} /></h3>
 
@@ -1243,8 +1246,7 @@ export default function StoryShow({
                                 </form>
                             ) : (
                                 <>
-                                    {storyMode && <div className="mt-5 whitespace-pre-wrap rounded-xl bg-slate-50 p-5 leading-7 text-slate-700">{generation.result_payload.story}</div>}
-                                    {storyMode && manualBundle && questions[0]?.illustration_url && <img src={questions[0].illustration_url} alt={questions[0].metadata?.illustration?.alt || 'Gambar stimulus'} className="mt-5 max-h-[520px] w-full rounded-xl border border-slate-200 bg-slate-50 object-contain" />}
+                                    {storyMode && <QuestionStimulus question={{ ...questions[0], stimulus: questions[0]?.stimulus || generation.result_payload.story }} className="mt-5 rounded-xl bg-slate-50 p-5" />}
                                 </>
                             )}
                         </article>
@@ -1445,7 +1447,7 @@ export default function StoryShow({
                                                 </span>
                                             </div>
                                             <p className="mt-2 text-xs text-slate-500">Kelas {question.grade_level} · Kesulitan {question.difficulty} · {question.verification.count}/{question.verification.required} verifikasi</p>
-                                            {!storyMode && question.stimulus && <StimulusText text={question.stimulus} className="mt-2 block whitespace-pre-wrap rounded-lg bg-slate-50 px-3 py-2 text-sm leading-6 text-slate-700" />}
+                                            {!storyMode && <QuestionStimulus question={question} className="mt-2 rounded-lg bg-slate-50 px-3 py-2" />}
                                             <h3 className="mt-2 text-base font-semibold leading-7 text-slate-900"><FormattedText text={question.prompt} /></h3>
                                         </div>
                                         {question.status === 'published' ? (
@@ -1589,26 +1591,11 @@ export default function StoryShow({
                                         </div>
                                     )}
 
-                                    {question.illustration_url && (!storyMode || !manualBundle) && (
-                                        <a
-                                            href={question.illustration_url}
-                                            target="_blank"
-                                            rel="noreferrer"
-                                            className="mt-5 block overflow-hidden rounded-xl border border-slate-200 bg-slate-50 p-3"
-                                            title={`Buka ilustrasi soal ${index + 1} ukuran penuh`}
-                                        >
-                                            <img
-                                                src={question.illustration_url}
-                                                alt={question.metadata?.illustration?.alt || `Ilustrasi soal ${index + 1}`}
-                                                className="mx-auto aspect-video max-h-[520px] w-full object-contain"
-                                            />
-                                            <span className="mt-2 block text-center text-xs font-medium text-slate-500">Ilustrasi soal {index + 1} · klik untuk ukuran penuh</span>
-                                        </a>
-                                    )}
+                                    {storyMode && !manualBundle && <QuestionStimulus question={{ ...question, stimulus: undefined }} className="mt-5" />}
 
                                     {question.type === 'category_matrix' && question.metadata?.matrix_columns && question.metadata?.matrix_rows ? (
                                         <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200">
-                                            <table className="w-full min-w-[520px] text-sm"><thead className="bg-slate-100"><tr><th className="p-3 text-left">Pernyataan</th>{question.metadata.matrix_columns.map((column) => <th key={column.id} className="p-3 text-center">{column.label}</th>)}</tr></thead><tbody>{question.metadata.matrix_rows.map((row) => <tr key={row.id} className="border-t border-slate-200"><td className="p-3">{row.statement}</td>{question.metadata?.matrix_columns?.map((column) => <td key={column.id} className="p-3 text-center">{row.correct_column_id === column.id ? '✓' : '○'}</td>)}</tr>)}</tbody></table>
+                                            <table className="w-full min-w-[520px] text-sm"><thead className="bg-slate-100"><tr><th className="p-3 text-left">Pernyataan</th>{question.metadata.matrix_columns.map((column) => <th key={column.id} className="p-3 text-center">{column.label}</th>)}</tr></thead><tbody>{question.metadata.matrix_rows.map((row) => <tr key={row.id} className="border-t border-slate-200"><td className="p-3"><FormattedText text={row.statement} />{question.matrix_row_image_urls?.[row.id] && <img src={question.matrix_row_image_urls[row.id]} alt={row.illustration?.alt || "Gambar pernyataan"} className="mt-2 max-h-48 rounded-lg object-contain" />}</td>{question.metadata?.matrix_columns?.map((column) => <td key={column.id} className="p-3 text-center">{row.correct_column_id === column.id ? '✓' : '○'}</td>)}</tr>)}</tbody></table>
                                         </div>
                                     ) : question.type === 'matching' && question.metadata?.matching_pairs ? (
                                         <div className="mt-4 overflow-hidden rounded-xl border border-slate-200">
@@ -1621,9 +1608,9 @@ export default function StoryShow({
                                         </div>
                                     ) : question.options.length > 0 ? (
                                         <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                                            {question.options.map((option) => (
+                                            {question.options.map((option, optionIndex) => (
                                                 <div key={option.id} className={`rounded-lg border px-3 py-2.5 text-sm ${option.is_correct ? 'border-emerald-300 bg-emerald-50 text-emerald-900' : 'border-slate-200 text-slate-700'}`}>
-                                                    {question.type === 'multiple_choice' ? <span className={`mr-2 inline-flex h-5 w-5 items-center justify-center rounded border text-xs ${option.is_correct ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-300 text-transparent'}`}>✓</span> : <span className="mr-2 font-semibold">{option.label}.</span>}<FormattedText text={option.content} />
+                                                    {question.type === 'multiple_choice' ? <span className={`mr-2 inline-flex h-5 w-5 items-center justify-center rounded border text-xs ${option.is_correct ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-300 text-transparent'}`}>✓</span> : <span className="mr-2 font-semibold">{option.label}.</span>}<FormattedText text={option.content} />{question.option_image_urls?.[optionIndex] && <img src={question.option_image_urls[optionIndex] || undefined} alt={question.metadata?.option_illustrations?.[optionIndex]?.alt || `Gambar pilihan ${option.label}`} className="mt-2 max-h-48 rounded-lg object-contain" />}
                                                 </div>
                                             ))}
                                         </div>
@@ -1632,6 +1619,7 @@ export default function StoryShow({
                                     )}
 
                                     {question.explanation && <p className="mt-3 border-t border-slate-100 pt-3 text-sm leading-6 text-slate-600"><span className="font-semibold text-slate-800">Pembahasan:</span> <FormattedText text={question.explanation} /></p>}
+                                    {question.explanation_image_url && <img src={question.explanation_image_url} alt="Gambar pembahasan" className="mt-3 max-h-56 rounded-lg object-contain" />}
                                     <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs text-slate-500">
                                         <span>Pembuat: <strong className="text-slate-700">{question.author.name}</strong></span>
                                         <span>Verifikasi: <strong className="text-slate-700">{question.verification.count}/{question.verification.required}</strong>{question.verification.verifiers.length > 0 ? ` · ${question.verification.verifiers.map((item) => item.name).join(', ')}` : ''}</span>
@@ -1904,9 +1892,9 @@ export default function StoryShow({
                                 <div>
                                     <div className="flex items-center justify-between mb-1">
                                         <label className="block text-xs font-bold uppercase tracking-wider text-slate-700">
-                                            Pilihan Jawaban (Tandai Jawaban yang Benar)
+                                            Pilihan Jawaban ({manualForm.type === 'multiple_choice' ? 'minimal 2 jawaban benar' : 'tepat 1 jawaban benar'})
                                         </label>
-                                        {manualForm.options.length < 5 && (
+                                        {manualForm.options.length < 10 && (
                                             <button
                                                 type="button"
                                                 onClick={() => {

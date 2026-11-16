@@ -10,6 +10,7 @@ use App\Notifications\ActionNotification;
 use App\Services\AuditLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -17,6 +18,29 @@ use Inertia\Response;
 
 class UserController extends Controller
 {
+    public function resetPassword(Request $request, User $user, AuditLogger $auditLogger): RedirectResponse
+    {
+        if ($user->is($request->user())) {
+            throw ValidationException::withMessages([
+                'password' => 'Gunakan menu Profil untuk mengganti password akun sendiri.',
+            ]);
+        }
+
+        $data = $request->validate([
+            'password_mode' => ['required', Rule::in(['default', 'custom'])],
+            'password' => ['exclude_unless:password_mode,custom', 'required', 'string', 'min:8', 'confirmed'],
+        ]);
+
+        $user->forceFill([
+            'password' => $data['password_mode'] === 'default' ? '12345678' : $data['password'],
+            'remember_token' => Str::random(60),
+        ])->save();
+
+        $auditLogger->log($request, 'user.password_reset', $user);
+
+        return back()->with('success', "Password {$user->name} berhasil direset. Pengguna dapat login dan mengganti password melalui Profil.");
+    }
+
     public function index(Request $request): Response
     {
         $users = User::query()

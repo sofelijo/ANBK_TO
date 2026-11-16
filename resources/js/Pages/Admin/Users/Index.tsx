@@ -1,6 +1,9 @@
 import InputError from '@/Components/InputError';
+import Modal from '@/Components/Modal';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
-import { Head, router, useForm } from '@inertiajs/react';
+import { PageProps } from '@/types';
+import { DialogTitle } from '@headlessui/react';
+import { Head, router, useForm, usePage } from '@inertiajs/react';
 import { FormEvent, useState } from 'react';
 
 type User = {
@@ -34,6 +37,33 @@ export default function Index({ users, filters, schools, pendingCount }: Props) 
     const [search, setSearch] = useState(filters.search || '');
     const [roleFilter, setRoleFilter] = useState(filters.role || '');
     const [statusFilter, setStatusFilter] = useState(filters.status || '');
+    const { auth } = usePage<PageProps>().props;
+    const [resetUser, setResetUser] = useState<User | null>(null);
+    const passwordForm = useForm({
+        password_mode: 'default',
+        password: '',
+        password_confirmation: '',
+    });
+
+    const closePasswordReset = () => {
+        if (passwordForm.processing) return;
+        setResetUser(null);
+        passwordForm.reset();
+        passwordForm.clearErrors();
+    };
+
+    const submitPasswordReset = (event: FormEvent) => {
+        event.preventDefault();
+        if (!resetUser) return;
+        passwordForm.patch(route('admin.users.reset-password', resetUser.id), {
+            preserveScroll: true,
+            onSuccess: () => {
+                setResetUser(null);
+                passwordForm.reset();
+                passwordForm.clearErrors();
+            },
+        });
+    };
     const { data, setData, post, processing, errors, reset } = useForm({
         name: '',
         email: '',
@@ -86,13 +116,46 @@ export default function Index({ users, filters, schools, pendingCount }: Props) 
                             {users.data.map((user) => {
                                 const pending = (user.role === 'teacher' || user.role === 'operator') && !user.is_active && !user.approved_at;
 
-                                return <div key={user.id} className={`flex flex-col justify-between gap-3 p-5 xl:flex-row xl:items-center ${pending ? 'bg-amber-50/60' : ''}`}><div><div className="flex flex-wrap items-center gap-2"><p className="font-semibold text-slate-900">{user.name}</p><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${pending ? 'bg-amber-100 text-amber-800' : user.is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>{pending ? 'menunggu persetujuan' : user.is_active ? 'aktif' : 'nonaktif'}</span></div><p className="mt-1 text-sm text-slate-500">{user.email} · {roleLabels[user.role]}{user.grade_level ? ` · kelas ${user.grade_level}` : ''}{user.school ? ` · ${user.school.name} (${user.school.npsn})` : ''}</p></div>{pending ? <button onClick={() => router.patch(route('admin.users.approve', user.id), {}, { preserveScroll: true })} className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500">Setujui {roleLabels[user.role]}</button> : <button onClick={() => router.patch(route('admin.users.toggle-active', user.id), {}, { preserveScroll: true })} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700">{user.is_active ? 'Nonaktifkan' : 'Aktifkan'}</button>}</div>;
+                                return <div key={user.id} className={`flex flex-col justify-between gap-3 p-5 xl:flex-row xl:items-center ${pending ? 'bg-amber-50/60' : ''}`}><div><div className="flex flex-wrap items-center gap-2"><p className="font-semibold text-slate-900">{user.name}</p><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${pending ? 'bg-amber-100 text-amber-800' : user.is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>{pending ? 'menunggu persetujuan' : user.is_active ? 'aktif' : 'nonaktif'}</span></div><p className="mt-1 text-sm text-slate-500">{user.email} · {roleLabels[user.role]}{user.grade_level ? ` · kelas ${user.grade_level}` : ''}{user.school ? ` · ${user.school.name} (${user.school.npsn})` : ''}</p></div><div className="flex shrink-0 flex-wrap items-center gap-2">{user.id !== auth.user.id && <button type="button" onClick={() => { passwordForm.reset(); passwordForm.clearErrors(); setResetUser(user); }} className="rounded-lg border border-amber-300 px-3 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-50">Reset Password</button>}{pending ? <button onClick={() => router.patch(route('admin.users.approve', user.id), {}, { preserveScroll: true })} className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500">Setujui {roleLabels[user.role]}</button> : <button onClick={() => router.patch(route('admin.users.toggle-active', user.id), {}, { preserveScroll: true })} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700">{user.is_active ? 'Nonaktifkan' : 'Aktifkan'}</button>}</div></div>;
                             })}
                         </div>
                     </div>
                     <div className="mt-4 flex flex-wrap gap-2">{users.links.map((link, index) => <button key={index} disabled={!link.url} onClick={() => link.url && router.get(link.url)} className={`rounded-lg border px-3 py-2 text-sm ${link.active ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-200 bg-white text-slate-600'} disabled:opacity-40`} dangerouslySetInnerHTML={{ __html: link.label }} />)}</div>
                 </div>
             </div>
+            <Modal show={resetUser !== null} maxWidth="md" onClose={closePasswordReset} closeable={!passwordForm.processing}>
+                <form onSubmit={submitPasswordReset} className="p-6">
+                    <DialogTitle className="text-lg font-semibold text-slate-900">Reset Password</DialogTitle>
+                    <p className="mt-2 text-sm text-slate-600">Reset password untuk <strong>{resetUser?.name}</strong> ({resetUser?.email}).</p>
+                    <fieldset disabled={passwordForm.processing} className="mt-5 space-y-3">
+                        <legend className="text-sm font-medium text-slate-700">Pilihan password</legend>
+                        <label className="flex items-center gap-2 text-sm text-slate-700">
+                            <input type="radio" name="password_mode" value="default" checked={passwordForm.data.password_mode === 'default'} onChange={() => { passwordForm.setData({ password_mode: 'default', password: '', password_confirmation: '' }); passwordForm.clearErrors(); }} className="text-emerald-600 focus:ring-emerald-500" />
+                            Default: 12345678
+                        </label>
+                        <label className="flex items-center gap-2 text-sm text-slate-700">
+                            <input type="radio" name="password_mode" value="custom" checked={passwordForm.data.password_mode === 'custom'} onChange={() => { passwordForm.setData('password_mode', 'custom'); passwordForm.clearErrors(); }} className="text-emerald-600 focus:ring-emerald-500" />
+                            Password custom
+                        </label>
+                        <InputError message={passwordForm.errors.password_mode} />
+                        {passwordForm.data.password_mode === 'custom' && <>
+                            <label className="block text-sm font-medium text-slate-700">Password baru
+                                <input type="password" autoComplete="new-password" required minLength={8} value={passwordForm.data.password} onChange={(event) => passwordForm.setData('password', event.target.value)} className="mt-1 block w-full rounded-lg border-slate-300" />
+                            </label>
+                            <p className="text-xs text-slate-500">Minimal 8 karakter.</p>
+                            <label className="block text-sm font-medium text-slate-700">Konfirmasi password baru
+                                <input type="password" autoComplete="new-password" required minLength={8} value={passwordForm.data.password_confirmation} onChange={(event) => passwordForm.setData('password_confirmation', event.target.value)} className="mt-1 block w-full rounded-lg border-slate-300" />
+                            </label>
+                        </>}
+                        <InputError message={passwordForm.errors.password} />
+                    </fieldset>
+                    <p className="mt-4 text-sm text-slate-500">Sampaikan password kepada pengguna. Setelah login, pengguna dapat menggantinya melalui menu Profil.</p>
+                    <div className="mt-6 flex justify-end gap-3">
+                        <button type="button" disabled={passwordForm.processing} onClick={closePasswordReset} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50">Batal</button>
+                        <button type="submit" disabled={passwordForm.processing} className="rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-500 disabled:opacity-50">{passwordForm.processing ? 'Mereset...' : 'Reset Password'}</button>
+                    </div>
+                </form>
+            </Modal>
         </AuthenticatedLayout>
     );
 }

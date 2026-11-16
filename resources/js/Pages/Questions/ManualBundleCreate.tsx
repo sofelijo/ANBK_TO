@@ -1,3 +1,4 @@
+import QuestionStimulus from '@/Components/QuestionStimulus';
 import InputError from '@/Components/InputError';
 import Modal from '@/Components/Modal';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
@@ -400,8 +401,7 @@ function ManualBundleStudentPreview({ title, story, stimulusImageUrl, stimulusIm
                     <aside className="border-b border-slate-200 bg-slate-50/70 p-5 lg:border-b-0 lg:border-r sm:p-6">
                         <p className="text-xs font-bold uppercase tracking-wider text-indigo-600">Bacaan</p>
                         <h3 className="mt-2 text-lg font-bold text-slate-900">{title.trim() || 'Judul bacaan belum diisi'}</h3>
-                        <div className="mt-4 whitespace-pre-wrap text-sm leading-7 text-slate-700">{story.trim() || <span className="italic text-slate-400">Isi bacaan belum diisi.</span>}</div>
-                        {stimulusImageUrl && <img src={stimulusImageUrl} alt={stimulusImageAlt.trim() || 'Gambar stimulus'} className="mt-4 max-h-72 w-full rounded-xl border border-slate-200 bg-white object-contain" />}
+                        <QuestionStimulus question={{ stimulus: story.trim() || 'Isi bacaan belum diisi.', illustration_url: stimulusImageUrl || undefined, metadata: { illustration: { alt: stimulusImageAlt.trim() || 'Gambar stimulus' } } }} className="mt-4" />
                     </aside>
 
                     <section className="min-w-0 p-5 sm:p-6">

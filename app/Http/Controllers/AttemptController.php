@@ -12,6 +12,7 @@ use App\Models\Question;
 use App\Services\AI\AiManager;
 use App\Services\AttemptQuestionSelector;
 use App\Services\AttemptSubmissionService;
+use App\Services\QuestionOrderService;
 use App\Services\QuestionScorer;
 use App\Services\QuestionSnapshotService;
 use App\Services\StudentChatService;
@@ -117,6 +118,7 @@ class AttemptController extends Controller
         Attempt $attempt,
         AttemptSubmissionService $submissionService,
         QuestionSnapshotService $snapshotService,
+        QuestionOrderService $questionOrder,
     ): Response|RedirectResponse {
         $this->authorizeStudent($request, $attempt);
 
@@ -138,9 +140,7 @@ class AttemptController extends Controller
         $questions = $attempt->questions;
 
         if ($shuffleQuestions) {
-            $questions = $questions->sortBy(
-                fn (Question $question): string => hash('sha256', "{$attempt->public_id}:question:{$question->id}"),
-            )->values();
+            $questions = $questionOrder->shuffle($questions, $attempt->public_id);
         }
 
         return Inertia::render('Attempts/Show', [

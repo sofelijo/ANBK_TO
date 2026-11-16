@@ -1,10 +1,8 @@
+import QuestionStimulus from '@/Components/QuestionStimulus';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
-import StimulusVisual, { StimulusVisualData } from '@/Components/StimulusVisual';
-import PositionedImage from '@/Components/PositionedImage';
 import FormattedText from '@/Components/FormattedText';
+import { StimulusVisualData } from '@/Components/StimulusVisual';
 import { StimulusTextStyle } from '@/Components/StimulusText';
-import StimulusDocument from '@/Components/StimulusDocument';
-import FreeformStimulusDocument from '@/Components/FreeformStimulusDocument';
 import { Head, Link, router } from '@inertiajs/react';
 import { useState } from 'react';
 
@@ -83,6 +81,7 @@ export default function Show({
     latestGeneration,
     packageUsage = [],
     availablePackages = [],
+    canAddToPackage = false,
     studentPreview = false,
     canManageStatus = false,
     isAuthor = false,
@@ -94,6 +93,7 @@ export default function Show({
     latestGeneration?: { status: string; error?: string };
     packageUsage?: PackageUsage[];
     availablePackages?: PackageUsage[];
+    canAddToPackage?: boolean;
     studentPreview?: boolean;
     canManageStatus?: boolean;
     isAuthor?: boolean;
@@ -280,10 +280,7 @@ export default function Show({
                                 Versi ini sudah digantikan oleh <Link href={route('questions.show', question.superseded_by.id)} className="font-semibold underline">versi {question.superseded_by.version}</Link>.
                             </p>
                         )}
-                        {(question.metadata?.stimulus_visuals?.length ? question.metadata.stimulus_visuals : question.metadata?.stimulus_visual ? [question.metadata.stimulus_visual] : []).map((visual, index) => <StimulusVisual key={`${visual.type}-${index}`} visual={visual} className="mt-6" />)}
-                        {(question.stimulus || question.illustration_url || question.secondary_illustration_url || question.additional_illustration_urls?.length) && (question.metadata?.illustration?.source === 'template-svg'
-                            ? <StimulusDocument text={question.stimulus} style={question.metadata?.stimulus_text_style} image={<>{question.illustration_url && <PositionedImage src={question.illustration_url} alt={question.metadata?.illustration?.alt || 'Ilustrasi soal'} width={question.metadata?.illustration?.display_width || 800} height={question.metadata?.illustration?.display_height || 450} className="my-4" />}{(question.additional_illustration_urls || []).map((url, index) => <PositionedImage key={url} src={url} alt={question.metadata?.additional_illustrations?.[index]?.alt || `Ilustrasi tambahan ${index + 2}`} width={question.metadata?.additional_illustrations?.[index]?.display_width || 800} height={450} className="my-4" />)}</>} className="mt-6 rounded-xl bg-slate-50 p-5" />
-                            : <FreeformStimulusDocument text={question.stimulus} style={question.metadata?.stimulus_text_style} imageUrl={question.illustration_url} imageAlt={question.metadata?.illustration?.alt || 'Ilustrasi soal'} imageLayout={{ x: question.metadata?.illustration?.document_x, y: question.metadata?.illustration?.document_y, width: question.metadata?.illustration?.display_width }} secondaryImageUrl={question.secondary_illustration_url} secondaryImageAlt={question.metadata?.secondary_illustration?.alt} secondaryImageLayout={{ x: question.metadata?.secondary_illustration?.document_x, y: question.metadata?.secondary_illustration?.document_y, width: question.metadata?.secondary_illustration?.display_width }} additionalImages={(question.additional_illustration_urls || []).map((url, index) => ({ url, alt: question.metadata?.additional_illustrations?.[index]?.alt, layout: { x: question.metadata?.additional_illustrations?.[index]?.document_x, y: question.metadata?.additional_illustrations?.[index]?.document_y, width: question.metadata?.additional_illustrations?.[index]?.display_width } }))} className="mt-6 bg-slate-50" />)}
+                        <QuestionStimulus question={question} className="mt-6 rounded-xl bg-slate-50 p-5" />
                         <h2 className="mt-6 text-lg font-semibold leading-7 text-slate-900"><FormattedText text={question.prompt} /></h2>
                         {question.options.length > 0 && (
                             <div className="mt-5 space-y-3">
@@ -377,7 +374,7 @@ export default function Show({
                             </p>
                         )}
 
-                        {question.status === 'published' ? (
+                        {canAddToPackage ? (
                             availablePackages.length > 0 && (
                                 <div className="mt-4 border-t border-slate-100 pt-4">
                                     <label htmlFor="target-package" className="text-xs font-semibold text-slate-700">Tambah atau pindahkan ke paket</label>
@@ -455,10 +452,7 @@ function QuestionStudentPreview({ question }: { question: Question }) {
                 <main className={`grid overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm ${hasStimulus ? 'lg:grid-cols-2' : ''}`}>
                     {hasStimulus && <aside className="border-b border-slate-200 bg-slate-50/70 p-5 lg:border-b-0 lg:border-r sm:p-6">
                         <p className="text-xs font-bold uppercase tracking-wider text-indigo-600">Stimulus</p>
-                        {(question.metadata?.stimulus_visuals?.length ? question.metadata.stimulus_visuals : question.metadata?.stimulus_visual ? [question.metadata.stimulus_visual] : []).map((visual, index) => <StimulusVisual key={`${visual.type}-${index}`} visual={visual} className="mt-3" />)}
-                        {(question.stimulus || question.illustration_url || question.secondary_illustration_url || question.additional_illustration_urls?.length) && (question.metadata?.illustration?.source === 'template-svg'
-                            ? <StimulusDocument text={question.stimulus} style={question.metadata?.stimulus_text_style} image={<>{question.illustration_url && <PositionedImage src={question.illustration_url} alt={question.metadata?.illustration?.alt || 'Ilustrasi soal'} width={question.metadata?.illustration?.display_width || 800} height={question.metadata?.illustration?.display_height || 450} className="my-3" />}{(question.additional_illustration_urls || []).map((url, index) => <PositionedImage key={url} src={url} alt={question.metadata?.additional_illustrations?.[index]?.alt || `Ilustrasi tambahan ${index + 2}`} width={question.metadata?.additional_illustrations?.[index]?.display_width || 800} height={450} className="my-3" />)}</>} className="mt-4" />
-                            : <FreeformStimulusDocument text={question.stimulus} style={question.metadata?.stimulus_text_style} imageUrl={question.illustration_url} imageAlt={question.metadata?.illustration?.alt || 'Ilustrasi soal'} imageLayout={{ x: question.metadata?.illustration?.document_x, y: question.metadata?.illustration?.document_y, width: question.metadata?.illustration?.display_width }} secondaryImageUrl={question.secondary_illustration_url} secondaryImageAlt={question.metadata?.secondary_illustration?.alt} secondaryImageLayout={{ x: question.metadata?.secondary_illustration?.document_x, y: question.metadata?.secondary_illustration?.document_y, width: question.metadata?.secondary_illustration?.display_width }} additionalImages={(question.additional_illustration_urls || []).map((url, index) => ({ url, alt: question.metadata?.additional_illustrations?.[index]?.alt, layout: { x: question.metadata?.additional_illustrations?.[index]?.document_x, y: question.metadata?.additional_illustrations?.[index]?.document_y, width: question.metadata?.additional_illustrations?.[index]?.display_width } }))} className="mt-4" />)}
+                        <QuestionStimulus question={question} className="mt-4" />
                     </aside>}
                     <section className="min-w-0 p-5 sm:p-7">
                         <p className="text-xs font-bold uppercase tracking-wider text-emerald-600">Soal 1</p>

@@ -1,3 +1,4 @@
+import QuestionReviewStatus from '@/Components/QuestionReviewStatus';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import Modal from '@/Components/Modal';
 import FormattedText from '@/Components/FormattedText';
@@ -21,6 +22,9 @@ type QuestionItem = {
     explanation?: string;
     type: string;
     difficulty: number;
+    status: string;
+    verification_count?: number;
+    author_name?: string;
     competency?: {
         id: number;
         name: string;
@@ -37,6 +41,9 @@ type BankQuestionItem = {
     explanation?: string;
     type: string;
     difficulty: number;
+    status: string;
+    verification_count?: number;
+    author_name?: string;
     competency_id: number | null;
     competency_name: string;
     competency_code: string;
@@ -51,6 +58,9 @@ type BankQuestionItem = {
         explanation?: string;
         type: string;
         difficulty: number;
+        status: string;
+        verification_count?: number;
+        author_name?: string;
         competency_name: string;
         options?: OptionItem[];
     }>;
@@ -96,6 +106,7 @@ export default function Show({
     availableBankQuestions = [],
     canManage,
     canPreview,
+    requiredVerifications,
 }: {
     assessment: AssessmentDetail;
     questions: QuestionItem[];
@@ -103,6 +114,7 @@ export default function Show({
     availableBankQuestions?: BankQuestionItem[];
     canManage: boolean;
     canPreview: boolean;
+    requiredVerifications: number;
 }) {
     const selectedSlots = subCompetencies.filter((s) => s.is_selected_slot);
     const fulfilledSlots = selectedSlots.filter((s) => s.question_count > 0);
@@ -132,6 +144,9 @@ export default function Show({
         explanation?: string;
         type: string;
         difficulty: number;
+        status: string;
+        verification_count?: number;
+        author_name?: string;
         competency_name?: string;
         options?: OptionItem[];
     } | null>(null);
@@ -460,6 +475,11 @@ export default function Show({
                         </div>}
                     </div>
 
+                    <div className="mb-4 flex flex-wrap gap-3 rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-700">
+                        <span>Draft: <strong>{questions.filter((question) => question.status === 'draft').length}</strong></span>
+                        <span>Menunggu verifikasi: <strong>{questions.filter((question) => question.status === 'review').length}</strong></span>
+                        <span>Terverifikasi / Terbit: <strong>{questions.filter((question) => question.status === 'published').length}</strong></span>
+                    </div>
                     {questions.length === 0 ? (
                         <div className="p-8 text-center text-sm text-slate-500 border border-dashed border-slate-200 rounded-xl">
                             {canManage ? 'Belum ada soal yang dimasukkan ke paket ini. Klik "+ Pilih dari Bank Soal" atau "+ Buat Soal Baru".' : 'Paket ini belum memiliki soal.'}
@@ -471,6 +491,7 @@ export default function Show({
                                     <div className="flex-1 space-y-1">
                                         <div className="flex flex-wrap items-center gap-2">
                                             <span className="font-bold text-xs text-slate-400">#{index + 1}</span>
+                                            <QuestionReviewStatus status={q.status} count={q.verification_count} required={requiredVerifications} />
                                             <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
                                                 {typeLabels[q.type] || q.type}
                                             </span>
@@ -483,6 +504,8 @@ export default function Show({
                                         <p className="text-sm font-medium text-slate-900 line-clamp-2">
                                             {q.title || q.prompt}
                                         </p>
+                                        {q.author_name && <p className="text-xs text-slate-500">Pembuat: {q.author_name}</p>}
+                                        <Link href={route('questions.show', q.id)} className="inline-block text-xs font-semibold text-indigo-700">Buka soal & status verifikasi</Link>
                                     </div>
                                     <div className="shrink-0 flex flex-wrap items-center gap-2">
                                         <button
@@ -683,6 +706,8 @@ export default function Show({
                                                 ? `Bundel · ${bankQ.bundle_question_count} soal`
                                                 : `${bankQ.competency_name} · ${typeLabels[bankQ.type] || bankQ.type}`}
                                         </span>
+                                        <QuestionReviewStatus status={bankQ.status} count={bankQ.verification_count} required={requiredVerifications} />
+                                        {bankQ.author_name && <p className="text-slate-500">Pembuat: {bankQ.author_name}</p>}
                                         {bankQ.is_bundle && bankQ.bundle_title && (
                                             <p className="font-bold text-slate-900">{bankQ.bundle_title}</p>
                                         )}
@@ -772,6 +797,7 @@ export default function Show({
                                     </div>
 
                                     <p className="mt-3 rounded-lg bg-slate-50 p-3 text-sm font-bold leading-relaxed text-slate-900">
+                                        <QuestionReviewStatus status={question.status} count={question.verification_count} required={requiredVerifications} />
                                         <FormattedText text={question.prompt} />
                                     </p>
 

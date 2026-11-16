@@ -1,3 +1,4 @@
+import McmaOptionControls from '@/Components/McmaOptionControls';
 import InputError from '@/Components/InputError';
 import GeometryTemplatePreview, { GeometryTemplate } from '@/Components/GeometryTemplatePreview';
 import GeometryCalculationInfo from '@/Components/GeometryCalculationInfo';
@@ -25,7 +26,7 @@ type MatchingPair = { left_id?: string; left: string; right_id?: string; right: 
 type MatchingDistractor = { id?: string; content: string };
 type MatrixColumn = { id?: string; label: string };
 type MatrixRow = { id?: string; statement: string; correct_column_index: number; image?: File | null; image_url?: string; image_alt?: string; remove_image?: boolean };
-type OptionForm = { content: string; is_correct: boolean; image?: File | null; image_url?: string; image_alt?: string; remove_image?: boolean };
+type OptionForm = { id?: number | null; content: string; is_correct: boolean; image?: File | null; image_url?: string; image_alt?: string; remove_image?: boolean };
 type StimulusVisualType = 'none' | 'table' | 'bar_chart' | 'pictogram' | 'pie_chart';
 type StimulusChartItem = { label: string; value: string };
 type PieTotalMode = 'percentage' | 'degrees' | 'custom';
@@ -344,8 +345,9 @@ type ExistingQuestion = {
     explanation_image_url?: string;
     matrix_row_image_urls?: Record<string, string>;
     option_image_urls?: (string | null)[];
-    options: { content: string; is_correct: boolean }[];
+    options: { id: number; content: string; is_correct: boolean }[];
     metadata?: {
+        bundle_answer_format?: string;
         accepted_answers?: string[];
         illustration?: { alt?: string; path?: string; source?: string; display_width?: number; display_height?: number; text_position?: number; document_x?: number; document_y?: number; display_zoom?: number; display_offset_x?: number; display_offset_y?: number; template?: GeometryTemplate; dimension_a?: number; dimension_b?: number; dimension_c?: number; dimension_a_asked?: boolean; dimension_b_asked?: boolean; dimension_c_asked?: boolean; show_area?: boolean; area_asked?: boolean; show_perimeter?: boolean; perimeter_asked?: boolean; unit?: string; zoom?: number; offset_x?: number; offset_y?: number; fraction_models?: { numerator: number; denominator: number; shaded_parts?: number[] }[]; overlays?: CanvasOverlay[]; protractor_angles?: { id: string; label: string; degrees: number; asked: boolean }[] };
         explanation_illustration?: { alt?: string };
@@ -374,11 +376,12 @@ export default function Create({ subjects, competencies, questionBlueprints, ass
 
         return null;
     });
+    const bundleTrueFalse = question?.metadata?.bundle_answer_format === 'true_false';
     const defaultOptions = [
-            { content: '', is_correct: true },
-            { content: '', is_correct: false },
-            { content: '', is_correct: false },
-            { content: '', is_correct: false },
+            { id: null, content: '', is_correct: true },
+            { id: null, content: '', is_correct: false },
+            { id: null, content: '', is_correct: false },
+            { id: null, content: '', is_correct: false },
         ];
     const initialMatrixColumns = question?.metadata?.matrix_columns?.length ? question.metadata.matrix_columns : [
         { label: 'Ya' },
@@ -548,6 +551,7 @@ export default function Create({ subjects, competencies, questionBlueprints, ass
         grade_level: question?.grade_level || 6,
         cognitive_level: question?.cognitive_level || '',
         options: question?.options.length ? question.options.map((option, index) => ({
+            id: option.id,
             content: option.content,
             is_correct: option.is_correct,
             image: null,
@@ -1227,6 +1231,7 @@ export default function Create({ subjects, competencies, questionBlueprints, ass
                             <select
                                 value={data.type}
                                 onChange={(event) => setData('type', event.target.value as QuestionForm['type'])}
+                                disabled={Boolean(question?.metadata?.bundle_answer_format)}
                                 className="mt-1 block w-full rounded-lg border-slate-300 focus:border-emerald-500 focus:ring-emerald-500"
                             >
                                 {questionTypes.map((type) => <option key={type.value} value={type.value}>{type.label}{type.active ? '' : ' · nonaktif (soal lama)'}</option>)}
@@ -2070,7 +2075,7 @@ export default function Create({ subjects, competencies, questionBlueprints, ass
                                         </div>
                                     ))}
                                 </div>
-                                <button type="button" disabled={data.matrix_columns.length >= 4} onClick={() => setData('matrix_columns', [...data.matrix_columns, { label: '' }])} className="mt-3 text-sm font-semibold text-emerald-700 disabled:opacity-40">+ Tambah kategori</button>
+                                <button type="button" disabled={bundleTrueFalse || data.matrix_columns.length >= 4} onClick={() => setData('matrix_columns', [...data.matrix_columns, { label: '' }])} className="mt-3 text-sm font-semibold text-emerald-700 disabled:opacity-40">+ Tambah kategori</button>
                                 <InputError message={errors.matrix_columns} />
                             </div>
 
@@ -2118,16 +2123,25 @@ export default function Create({ subjects, competencies, questionBlueprints, ass
                                             >
                                                 {data.matrix_columns.map((column, columnIndex) => <option key={column.id || columnIndex} value={columnIndex}>{column.label || `Kategori ${columnIndex + 1}`}</option>)}
                                             </select>
-                                            <button type="button" disabled={data.matrix_rows.length <= 2} onClick={() => setData('matrix_rows', data.matrix_rows.filter((_, rowIndex) => rowIndex !== index))} className="rounded-lg border border-rose-200 px-2 py-2 text-sm font-semibold text-rose-600 disabled:opacity-30">×</button>
+                                            <button type="button" disabled={data.matrix_rows.length <= (bundleTrueFalse ? 3 : 2)} onClick={() => setData('matrix_rows', data.matrix_rows.filter((_, rowIndex) => rowIndex !== index))} className="rounded-lg border border-rose-200 px-2 py-2 text-sm font-semibold text-rose-600 disabled:opacity-30">×</button>
                                         </div>
                                     ))}
                                 </div>
-                                <button type="button" disabled={data.matrix_rows.length >= 10} onClick={() => setData('matrix_rows', [...data.matrix_rows, { statement: '', correct_column_index: 0, image: null, image_alt: '', remove_image: false }])} className="mt-3 text-sm font-semibold text-emerald-700 disabled:opacity-40">+ Tambah pernyataan</button>
+                                <button type="button" disabled={data.matrix_rows.length >= (bundleTrueFalse ? 3 : 10)} onClick={() => setData('matrix_rows', [...data.matrix_rows, { statement: '', correct_column_index: 0, image: null, image_alt: '', remove_image: false }])} className="mt-3 text-sm font-semibold text-emerald-700 disabled:opacity-40">+ Tambah pernyataan</button>
                                 <InputError message={errors.matrix_rows} />
                             </div>
                         </div>
                     ) : (
                         <div className="mt-4 space-y-3">
+                            {data.type === 'multiple_choice' && <p className="text-xs text-slate-600">Pilih minimal 2 jawaban benar.</p>}
+                            {data.type === 'multiple_choice' && (
+                                <McmaOptionControls
+                                    count={data.options.length}
+                                    disabled={processing}
+                                    onRemove={() => setData('options', data.options.slice(0, -1))}
+                                    onAdd={() => setData('options', [...data.options, { id: null, content: '', is_correct: false }])}
+                                />
+                            )}
                             {data.options.map((option, index) => (
                                 <div key={index} className="grid grid-cols-[auto_24px_minmax(0,1fr)] items-start gap-2 rounded-lg border border-slate-200 p-2">
                                     <input

@@ -1,4 +1,4 @@
-import StimulusText, { StimulusTextStyle } from '@/Components/StimulusText';
+import StimulusText, { isRichStimulusText, StimulusTextStyle } from '@/Components/StimulusText';
 import { ReactNode } from 'react';
 
 export const stimulusParagraphs = (text: string): string[] => text.split('\n');
@@ -16,7 +16,7 @@ export default function StimulusDocument({
     imagePosition?: number;
     className?: string;
 }) {
-    const paragraphs = text ? stimulusParagraphs(text) : [];
+    const paragraphs = text ? (isRichStimulusText(text) ? [text] : stimulusParagraphs(text)) : [];
     const position = Math.max(0, Math.min(imagePosition, paragraphs.length));
 
     if (paragraphs.length === 0) {

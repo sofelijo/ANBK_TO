@@ -10,6 +10,7 @@ type Question = {
     prompt: string;
     grade_level: number;
     difficulty: number;
+    status: string;
     competency: { id: number; code: string; name: string; subject_id: number | null; parent_id: number | null };
 };
 
@@ -139,11 +140,12 @@ export default function Create({ questions, competencies, subjects, assessmentTy
     const availableQuestions = useMemo(
         () =>
             questions.filter((q) => {
+                if (data.selection_mode !== 'manual' && q.status !== 'published') return false;
                 if (q.grade_level !== data.grade_level) return false;
                 if (!data.subject_id) return true;
                 return q.competency.subject_id === Number(data.subject_id);
             }),
-        [questions, data.grade_level, data.subject_id],
+        [questions, data.grade_level, data.subject_id, data.selection_mode],
     );
 
     const availableCompetencies = useMemo(
@@ -561,7 +563,7 @@ export default function Create({ questions, competencies, subjects, assessmentTy
                     <div className="mt-5 grid gap-3 sm:grid-cols-2">
                         {(
                             [
-                                ['shuffle_questions', 'Acak urutan soal', 'Urutan stabil untuk setiap peserta tetapi berbeda antar peserta.'],
+                                ['shuffle_questions', 'Acak urutan soal', 'Posisi bundle dan soal mandiri diacak per peserta; soal dalam satu bundle tetap berurutan.'],
                                 ['shuffle_options', 'Acak pilihan jawaban', 'Label A–D disusun ulang tanpa mengubah kunci jawaban.'],
                                 ['show_navigation', 'Tampilkan navigasi nomor', 'Peserta dapat berpindah langsung ke nomor soal tertentu.'],
                                 ['require_all_answers', 'Wajib jawab semua soal', 'Pengiriman ditolak sampai semua soal terisi atau waktu habis.'],

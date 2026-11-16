@@ -7,6 +7,7 @@ use App\Models\School;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Hash;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -210,6 +211,104 @@ class AdminUserWorkflowTest extends TestCase
         [, $teacher] = $this->users();
 
         $this->actingAs($teacher)->get(route('admin.users.index'))->assertForbidden();
+    }
+
+    public function test_admin_can_reset_teacher_password_then_teacher_can_login_and_change_it(): void
+    {
+        [$admin, $teacher] = $this->users();
+        $teacher->forceFill(['remember_token' => 'old-token'])->save();
+
+        $this->actingAs($admin)->from(route('admin.users.index'))
+            ->patch(route('admin.users.reset-password', $teacher), [
+                'password_mode' => 'default',
+                'password' => 'ignored-custom-password',
+            ])->assertRedirect(route('admin.users.index'))
+            ->assertSessionHasNoErrors()->assertSessionHas('success');
+
+        $teacher->refresh();
+        $this->assertTrue(Hash::check('12345678', $teacher->password));
+        $this->assertFalse(Hash::check('password', $teacher->password));
+        $this->assertNotSame('old-token', $teacher->remember_token);
+        $this->assertDatabaseHas('audit_logs', [
+            'actor_id' => $admin->id,
+            'action' => 'user.password_reset',
+            'auditable_type' => User::class,
+            'auditable_id' => $teacher->id,
+            'metadata' => null,
+        ]);
+
+        Auth::logout();
+        $this->post('/login', [
+            'email' => $teacher->email,
+            'password' => '12345678',
+        ])->assertRedirect(route('dashboard', absolute: false));
+        $this->assertAuthenticatedAs($teacher);
+
+        $this->from('/profile')->put('/password', [
+            'current_password' => '12345678',
+            'password' => 'password-baru-guru',
+            'password_confirmation' => 'password-baru-guru',
+        ])->assertRedirect('/profile')->assertSessionHasNoErrors();
+        $this->assertTrue(Hash::check('password-baru-guru', $teacher->refresh()->password));
+    }
+
+    public function test_admin_can_reset_custom_password_for_user_from_another_school(): void
+    {
+        [$admin, $teacher] = $this->users();
+        $school = School::create(['name' => 'Sekolah Reset', 'npsn' => '10000047']);
+        $teacher->update(['school_id' => $school->id, 'is_active' => false]);
+
+        $this->actingAs($admin)->patch(route('admin.users.reset-password', $teacher), [
+            'password_mode' => 'custom',
+            'password' => 'custom-password-guru',
+            'password_confirmation' => 'custom-password-guru',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $this->assertTrue(Hash::check('custom-password-guru', $teacher->refresh()->password));
+        $this->assertFalse($teacher->is_active);
+        $this->assertSame($school->id, $teacher->school_id);
+    }
+
+    public function test_reset_password_validates_mode_and_custom_password(): void
+    {
+        [$admin, $teacher] = $this->users();
+        foreach ([
+            [[], 'password_mode'],
+            [['password_mode' => 'invalid'], 'password_mode'],
+            [['password_mode' => 'custom'], 'password'],
+            [['password_mode' => 'custom', 'password' => 'short', 'password_confirmation' => 'short'], 'password'],
+            [['password_mode' => 'custom', 'password' => 'custom-password', 'password_confirmation' => 'different'], 'password'],
+        ] as [$payload, $error]) {
+            $this->actingAs($admin)->patch(route('admin.users.reset-password', $teacher), $payload)
+                ->assertSessionHasErrors($error);
+            $this->assertTrue(Hash::check('password', $teacher->refresh()->password));
+        }
+        $this->assertDatabaseMissing('audit_logs', ['action' => 'user.password_reset']);
+    }
+
+    public function test_non_admins_cannot_reset_other_users_passwords(): void
+    {
+        [$admin, $teacher] = $this->users();
+        foreach ([UserRole::Teacher, UserRole::Operator, UserRole::Student] as $role) {
+            $teacher->update(['role' => $role]);
+            $this->actingAs($teacher)->patch(route('admin.users.reset-password', $admin), [
+                'password_mode' => 'default',
+            ])->assertForbidden();
+        }
+        $this->assertTrue(Hash::check('password', $admin->refresh()->password));
+        Auth::logout();
+        $this->patch(route('admin.users.reset-password', $admin), [
+            'password_mode' => 'default',
+        ])->assertRedirect(route('login'));
+    }
+
+    public function test_admin_must_use_profile_to_change_own_password(): void
+    {
+        [$admin] = $this->users();
+        $this->actingAs($admin)->patch(route('admin.users.reset-password', $admin), [
+            'password_mode' => 'default',
+        ])->assertSessionHasErrors('password');
+        $this->assertTrue(Hash::check('password', $admin->refresh()->password));
     }
 
     private function users(): array
