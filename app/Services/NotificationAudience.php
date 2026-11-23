@@ -8,6 +8,7 @@ use App\Models\AssessmentSchedule;
 use App\Models\User;
 use App\Notifications\ActionNotification;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 
 class NotificationAudience
 {
@@ -15,9 +16,16 @@ class NotificationAudience
     {
         $users->select('users.*')->chunkById(200, function ($recipients) use ($notification): void {
             foreach ($recipients as $recipient) {
-                if ($notification->key !== null
-                    && $recipient->notifications()->where('data->key', $notification->key)->exists()) {
-                    continue;
+                if ($notification->key !== null) {
+                    $notifications = $recipient->notifications();
+                    // Laravel stores notification data as text; PostgreSQL JSON operators require a cast.
+                    $keyColumn = $notifications->getQuery()->getConnection()->getDriverName() === 'pgsql'
+                        ? DB::raw("CAST(data AS jsonb)->>'key'")
+                        : 'data->key';
+
+                    if ($notifications->where($keyColumn, $notification->key)->exists()) {
+                        continue;
+                    }
                 }
                 $recipient->notify($notification);
             }

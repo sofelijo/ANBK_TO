@@ -1,3 +1,4 @@
+import { stimulusTextExcerpt } from '@/Components/StimulusText';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import FormattedText from '@/Components/FormattedText';
 import Modal from '@/Components/Modal';
@@ -12,6 +13,7 @@ type Question = {
     prompt: string;
     type: string;
     status: string;
+    can_archive_draft: boolean;
     grade_level: number;
     difficulty: number;
     variants_count: number;
@@ -48,6 +50,7 @@ type Props = {
 type CreateMethod = 'ai' | 'manual' | 'json';
 
 export default function Index({ questions, subjects, teachers, filters }: Props) {
+    const [archivingId, setArchivingId] = useState<number | null>(null);
     const [search, setSearch] = useState(filters.search || '');
     const [status, setStatus] = useState(filters.status || '');
     const [subjectId, setSubjectId] = useState(filters.subject_id || '');
@@ -193,7 +196,7 @@ export default function Index({ questions, subjects, teachers, filters }: Props)
                     <input
                         value={search}
                         onChange={(event) => setSearch(event.target.value)}
-                        placeholder="Cari ID, judul, atau pertanyaan"
+                        placeholder="Cari #ID (contoh #105), indikator, atau pertanyaan"
                         className="min-w-0 flex-1 rounded-lg border-slate-300 text-sm focus:border-emerald-500 focus:ring-emerald-500"
                     />
                     <select value={subjectId} onChange={(event) => setSubjectId(event.target.value)} className="rounded-lg border-slate-300 text-sm focus:border-emerald-500 focus:ring-emerald-500">
@@ -205,7 +208,7 @@ export default function Index({ questions, subjects, teachers, filters }: Props)
                         onChange={(event) => setStatus(event.target.value)}
                         className="rounded-lg border-slate-300 text-sm focus:border-emerald-500 focus:ring-emerald-500"
                     >
-                        <option value="">Semua status</option>
+                        <option value="">Semua status aktif</option>
                         <option value="draft">Draft</option>
                         <option value="review">Menunggu verifikasi</option>
                         <option value="published">Terbit</option>
@@ -236,8 +239,8 @@ export default function Index({ questions, subjects, teachers, filters }: Props)
                                 );
 
                                 return (
+                                    <div key={bundled ? `bundle-${question.story_generation_id}` : question.id}>
                                     <Link
-                                        key={bundled ? `bundle-${question.story_generation_id}` : question.id}
                                         href={bundled
                                             ? route('story-questions.show', question.story_generation_id)
                                             : route('questions.show', question.id)}
@@ -260,7 +263,7 @@ export default function Index({ questions, subjects, teachers, filters }: Props)
                                                     </h2>
                                                 )}
                                                 <p className="mt-2 line-clamp-3 whitespace-pre-line rounded-lg border-l-4 border-indigo-500 bg-indigo-50/80 px-4 py-3 text-base font-medium leading-relaxed text-slate-900 transition group-hover:bg-indigo-50">
-                                                    {question.story_generation?.result_payload?.story || question.stimulus || 'Stimulus belum tersedia.'}
+                                                    {stimulusTextExcerpt(question.stimulus || question.story_generation?.result_payload?.story || '') || 'Stimulus belum tersedia.'}
                                                 </p>
                                                 {question.story_generation?.request_payload.theme && (
                                                     <p className="mt-1 line-clamp-1 text-sm text-slate-600">Tema: {question.story_generation.request_payload.theme}</p>
@@ -268,6 +271,7 @@ export default function Index({ questions, subjects, teachers, filters }: Props)
                                                 <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-indigo-100 pt-2 text-xs text-slate-500">
                                                     <span>{question.competency.subject?.name || question.competency.code}</span>
                                                     <span>Kelas {question.grade_level}</span>
+                                                    {question.bundle_archived_count > 0 && <span className="text-slate-600">{question.bundle_archived_count} arsip</span>}
                                                     {question.bundle_draft_count > 0 && <span className="text-amber-700">{question.bundle_draft_count} draft</span>}
                                                     {question.bundle_review_count > 0 && <span className="text-blue-700">{question.bundle_review_count} menunggu</span>}
                                                     {question.bundle_revision_count > 0 && <span className="font-semibold text-rose-700">{question.bundle_revision_count} perlu perbaikan</span>}
@@ -310,6 +314,23 @@ export default function Index({ questions, subjects, teachers, filters }: Props)
                                             </div>
                                         )}
                                     </Link>
+                                    {question.can_archive_draft && (
+                                        <div className="px-4 pb-4 sm:px-5">
+                                            <button type="button" disabled={archivingId !== null}
+                                                className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-50"
+                                                onClick={() => {
+                                                    if (!window.confirm(bundled ? 'Arsipkan seluruh draft dalam bundel ini? Soal tetap tersimpan di Arsip.' : 'Arsipkan draft ini? Soal tetap tersimpan di Arsip.')) return;
+                                                    setArchivingId(question.id);
+                                                    router.post(route('questions.archive', question.id), { archive_bundle: bundled }, {
+                                                        preserveScroll: true,
+                                                        onFinish: () => setArchivingId(null),
+                                                    });
+                                                }}>
+                                                {archivingId === question.id ? 'Mengarsipkan…' : bundled ? 'Arsipkan draft bundel' : 'Arsipkan draft'}
+                                            </button>
+                                        </div>
+                                    )}
+                                    </div>
                                 );
                             })}
                         </div>

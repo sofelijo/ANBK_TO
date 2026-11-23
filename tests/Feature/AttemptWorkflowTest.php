@@ -2,10 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Enums\AiGenerationStatus;
+use App\Enums\AiGenerationType;
 use App\Enums\AssessmentStatus;
 use App\Enums\AttemptStatus;
 use App\Enums\QuestionStatus;
 use App\Enums\UserRole;
+use App\Models\AiGeneration;
 use App\Models\Assessment;
 use App\Models\Attempt;
 use App\Models\Competency;
@@ -13,9 +16,12 @@ use App\Models\Question;
 use App\Models\School;
 use App\Models\Subject;
 use App\Models\User;
+use App\Services\StimulusFontNormalizer;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia as Assert;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class AttemptWorkflowTest extends TestCase
@@ -897,6 +903,119 @@ class AttemptWorkflowTest extends TestCase
         $this->actingAs($student)
             ->get(route('assessments.preview', $assessment))
             ->assertForbidden();
+    }
+
+    public static function previewQuestionTypes(): array
+    {
+        return array_map(fn (string $type): array => [$type], ['single_choice', 'multiple_choice', 'short_answer', 'matching', 'category_matrix']);
+    }
+
+    #[DataProvider('previewQuestionTypes')]
+    public function test_question_and_bundle_previews_use_the_same_payload_and_page_as_students(string $type): void
+    {
+        [$student, $assessment, $question, , , $teacher] = $this->scenario();
+        $question->update(['type' => $type, 'stimulus' => 'Bacaan yang sama untuk siswa dan guru.', 'metadata' => [
+            'stimulus_text_style' => ['font_size' => 18],
+            'illustration' => ['disk' => 'public', 'path' => 'toa-preview.png', 'display_width' => 410, 'document_x' => 22, 'document_y' => 35],
+            'secondary_illustration' => ['disk' => 'public', 'path' => 'toa-preview-secondary.png', 'display_width' => 210],
+            'additional_illustrations' => [['disk' => 'public', 'path' => 'toa-preview-extra.png', 'display_width' => 180]],
+            'option_illustrations' => [['disk' => 'public', 'path' => 'toa-preview-option.png', 'alt' => 'Gambar pilihan']],
+            'matching_pairs' => [['left_id' => 'l1', 'left' => 'Pernyataan', 'right_id' => 'r1', 'right' => 'Pasangan']],
+            'matching_distractors' => [['id' => 'r2', 'content' => 'Pengecoh']],
+            'matrix_columns' => [['id' => 'true', 'label' => 'Benar'], ['id' => 'false', 'label' => 'Salah']],
+            'matrix_rows' => [['id' => 'row1', 'statement' => 'Pernyataan matriks', 'correct_column_id' => 'true', 'illustration' => ['disk' => 'public', 'path' => 'toa-preview-row.png']]],
+            'accepted_answers' => ['Kunci rahasia'],
+        ]]);
+        $assessment->questions()->sync([$question->id => ['position' => 1, 'points' => 1]]);
+        $assessment->update(['settings' => ['shuffle_questions' => false, 'shuffle_options' => false, 'show_navigation' => true]]);
+        $generation = AiGeneration::create([
+            'requested_by' => $teacher->id, 'school_id' => $teacher->school_id,
+            'type' => AiGenerationType::StoryQuestions, 'status' => AiGenerationStatus::Completed,
+            'provider' => 'manual', 'model' => 'manual', 'input_hash' => hash('sha256', 'toa-shared-preview'),
+            'request_payload' => ['format' => 'story', 'submission_mode' => 'review'],
+            'result_payload' => ['title' => 'Bundel TOA', 'question_ids' => [$question->id]],
+        ]);
+        $question->update(['story_generation_id' => $generation->id]);
+        $previewResponse = $this->actingAs($teacher)->get(route('questions.show', ['question' => $question, 'student_preview' => 1]));
+        $previewResponse->assertInertia(fn (Assert $page) => $page->component('Attempts/Show')->where('preview', true)->has('attempt.questions', 1));
+        $expected = json_decode(json_encode($previewResponse->viewData('page')['props']['attempt']['questions'][0]), true);
+        foreach (['full', '1'] as $previewMode) {
+            $this->get(route('story-questions.show', ['generation' => $generation, 'preview' => $previewMode]))
+                ->assertInertia(fn (Assert $page) => $page->component('Attempts/Show')->where('preview', true)
+                    ->where('attempt.questions.0', function ($row) use ($expected): bool {
+                        $this->assertSame($expected, $row->toArray());
+
+                        return true;
+                    }));
+        }
+        $this->get(route('story-questions.show', $generation))->assertInertia(fn (Assert $page) => $page
+            ->where('studentPreviewAttempt.questions.0', function ($row) use ($expected): bool {
+                $this->assertSame($expected, $row->toArray());
+
+                return true;
+            }));
+        $encoded = json_encode($expected);
+        $this->assertStringNotContainsString('is_correct', $encoded);
+        $this->assertStringNotContainsString('correct_column_id', $encoded);
+        $this->assertStringNotContainsString('Kunci rahasia', $encoded);
+        $this->assertDatabaseCount('attempts', 0);
+        $this->assertDatabaseCount('attempt_answers', 0);
+        $this->actingAs($student)->post(route('attempts.start', $assessment))->assertRedirect();
+        $attempt = Attempt::sole();
+        $this->get(route('attempts.show', $attempt->public_id))->assertInertia(fn (Assert $page) => $page
+            ->component('Attempts/Show')->where('attempt.questions.0', function ($row) use ($expected): bool {
+                $this->assertSame($expected, $row->toArray());
+
+                return true;
+            }));
+    }
+
+    public function test_stimulus_font_normalization_preserves_answers_and_snapshots_and_is_idempotent(): void
+    {
+        [$student, $assessment, $question, $otherQuestion, , $teacher] = $this->scenario();
+        $rich = '<!--toa-rich--><p style="font-family: Georgia, serif; font-size: 18px; text-align: justify"><strong>Bacaan Ω</strong></p>';
+        $question->update(['stimulus' => $rich, 'metadata' => [
+            'stimulus_text_style' => ['font_family' => 'serif', 'font_size' => 'lg', 'text_align' => 'justify'],
+            'illustration' => ['disk' => 'public', 'path' => 'toa-font.png', 'document_x' => 14],
+        ]]);
+        $generation = AiGeneration::create([
+            'requested_by' => $teacher->id, 'school_id' => $teacher->school_id, 'type' => AiGenerationType::StoryQuestions, 'status' => AiGenerationStatus::Completed,
+            'provider' => 'manual', 'model' => 'manual', 'input_hash' => hash('sha256', 'toa-font-test'),
+            'request_payload' => ['stimulus_text_style' => ['font_family' => 'serif'], 'draft_form' => ['stimulus_font_family' => 'mono', 'stimulus' => $rich]],
+            'result_payload' => ['story' => $rich, 'question_ids' => [$question->id]],
+        ]);
+        $this->actingAs($student)->post(route('attempts.start', $assessment))->assertRedirect();
+        $attempt = Attempt::sole();
+        DB::table('assessment_question')->where('question_id', $otherQuestion->id)->update(['snapshot' => 'null']);
+        DB::table('attempt_question')->where('question_id', $otherQuestion->id)->update(['snapshot' => '[]']);
+        $answer = $attempt->answers()->create(['question_id' => $question->id, 'response' => ['option_ids' => [$question->options->first()->id]], 'is_correct' => true, 'points_awarded' => 1]);
+        $answerBefore = $answer->fresh()->getRawOriginal();
+        $questionBefore = $question->getRawOriginal();
+        $optionsBefore = $question->options->toArray();
+        $snapshotBefore = json_decode(DB::table('attempt_question')->where('question_id', $question->id)->value('snapshot'), true);
+        $this->artisan('questions:normalize-stimulus-fonts')->assertSuccessful();
+        $this->assertSame($rich, $question->fresh()->stimulus);
+        $this->assertSame('serif', data_get($question->fresh()->metadata, 'stimulus_text_style.font_family'));
+        $this->artisan('questions:normalize-stimulus-fonts', ['--apply' => true])->assertSuccessful();
+        $normalizer = app(StimulusFontNormalizer::class);
+        $this->assertSame($normalizer->richText($rich), $question->fresh()->stimulus);
+        $this->assertSame('sans', data_get($question->fresh()->metadata, 'stimulus_text_style.font_family'));
+        $this->assertSame('lg', data_get($question->fresh()->metadata, 'stimulus_text_style.font_size'));
+        $this->assertSame($questionBefore['updated_at'], $question->fresh()->getRawOriginal('updated_at'));
+        $this->assertSame($optionsBefore, $question->fresh()->options->toArray());
+        $this->assertSame($answerBefore, $answer->fresh()->getRawOriginal());
+        foreach (['assessment_question', 'attempt_question'] as $table) {
+            $snapshot = json_decode(DB::table($table)->where('question_id', $question->id)->value('snapshot'), true);
+            $this->assertSame($normalizer->snapshot($snapshotBefore), $snapshot);
+        }
+        $this->assertSame('sans', data_get($generation->fresh()->request_payload, 'draft_form.stimulus_font_family'));
+        $this->assertSame($normalizer->richText($rich), data_get($generation->fresh()->result_payload, 'story'));
+        $this->artisan('questions:normalize-stimulus-fonts')->expectsOutputToContain('"questions":0,"ai_generations":0,"assessment_question":0,"attempt_question":0')->assertSuccessful();
+        $this->assertSame('null', DB::table('assessment_question')->where('question_id', $otherQuestion->id)->value('snapshot'));
+        $this->assertSame('[]', DB::table('attempt_question')->where('question_id', $otherQuestion->id)->value('snapshot'));
+        $after = $question->fresh()->getRawOriginal();
+        $this->artisan('questions:normalize-stimulus-fonts', ['--apply' => true])->assertSuccessful();
+        $this->assertSame($after, $question->fresh()->getRawOriginal());
     }
 
     private function scenario(): array

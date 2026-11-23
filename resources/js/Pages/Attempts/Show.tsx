@@ -30,7 +30,7 @@ type ExamQuestion = {
     matrix?: { columns: { id: string; label: string }[]; rows: { id: string; statement: string; image_url?: string; image_alt?: string }[] };
     response?: ResponseValue;
 };
-type Attempt = {
+export type Attempt = {
     public_id: string;
     remaining_seconds: number;
     assessment: {
@@ -116,7 +116,8 @@ const storedHighContrast = (): boolean => {
     }
 };
 
-export default function Show({ attempt, preview = false }: { attempt: Attempt; preview?: boolean }) {
+export default function Show({ attempt, preview = false, onClosePreview }: { attempt: Attempt; preview?: boolean; onClosePreview?: () => void }) {
+    const closePreview = () => onClosePreview ? onClosePreview() : window.close();
     const storageKey = `toa-attempt-${attempt.public_id}`;
     const legacyStorageKey = `tka-attempt-${attempt.public_id}`;
     const initialResponses = Object.fromEntries(attempt.questions.map((question) => [question.id, question.response || {}]));
@@ -362,7 +363,7 @@ export default function Show({ attempt, preview = false }: { attempt: Attempt; p
 
     const submitAttempt = async (timeExpired = false) => {
         if (preview) {
-            window.close();
+            closePreview();
             return;
         }
 
@@ -441,7 +442,7 @@ export default function Show({ attempt, preview = false }: { attempt: Attempt; p
                 <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-3 px-3 py-2 sm:px-5">
                     <div className="min-w-0 flex-1">
                         <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-600 sm:text-xs">
-                            {preview ? 'Pratinjau POV Siswa' : attempt.assessment.type_label}
+                            {preview ? 'Pratinjau Siswa' : attempt.assessment.type_label}
                         </p>
                         <h1 className="truncate text-sm font-semibold text-slate-900 sm:text-base">
                             {attempt.assessment.title}
@@ -537,7 +538,7 @@ export default function Show({ attempt, preview = false }: { attempt: Attempt; p
                                     {(current.stimulus_visuals?.length ? current.stimulus_visuals : current.stimulus_visual ? [current.stimulus_visual] : []).map((visual, index) => <StimulusVisual key={`${visual.type}-${index}`} visual={visual} className="mt-3" />)}
                                     {(current.stimulus || current.illustration_url || current.secondary_illustration_url || current.additional_illustration_urls?.length) && (current.illustration_display?.source === 'template-svg'
                                         ? <StimulusDocument text={current.stimulus} style={current.stimulus_text_style} image={<>{current.illustration_url && <PositionedImage src={current.illustration_url} alt={`Ilustrasi untuk soal ${currentIndex + 1}`} width={current.illustration_display?.width || 800} height={current.illustration_display?.height || 450} className="my-3" />}{(current.additional_illustration_urls || []).map((url, index) => <PositionedImage key={url} src={url} alt={current.additional_illustration_displays?.[index]?.alt || `Ilustrasi tambahan ${index + 2}`} width={current.additional_illustration_displays?.[index]?.width || 800} height={450} className="my-3" />)}</>} className="mt-3" />
-                                        : <FreeformStimulusDocument text={current.stimulus} style={current.stimulus_text_style} imageUrl={current.illustration_url} imageAlt={`Ilustrasi untuk soal ${currentIndex + 1}`} imageLayout={{ x: current.illustration_display?.document_x, y: current.illustration_display?.document_y, width: current.illustration_display?.width }} secondaryImageUrl={current.secondary_illustration_url} secondaryImageAlt={current.secondary_illustration_display?.alt} secondaryImageLayout={{ x: current.secondary_illustration_display?.document_x, y: current.secondary_illustration_display?.document_y, width: current.secondary_illustration_display?.width }} additionalImages={(current.additional_illustration_urls || []).map((url, index) => ({ url, alt: current.additional_illustration_displays?.[index]?.alt, layout: { x: current.additional_illustration_displays?.[index]?.document_x, y: current.additional_illustration_displays?.[index]?.document_y, width: current.additional_illustration_displays?.[index]?.width } }))} className="mt-3" />)}
+                                        : <FreeformStimulusDocument readingLayout text={current.stimulus} style={current.stimulus_text_style} imageUrl={current.illustration_url} imageAlt={`Ilustrasi untuk soal ${currentIndex + 1}`} imageLayout={{ x: current.illustration_display?.document_x, y: current.illustration_display?.document_y, width: current.illustration_display?.width }} secondaryImageUrl={current.secondary_illustration_url} secondaryImageAlt={current.secondary_illustration_display?.alt} secondaryImageLayout={{ x: current.secondary_illustration_display?.document_x, y: current.secondary_illustration_display?.document_y, width: current.secondary_illustration_display?.width }} additionalImages={(current.additional_illustration_urls || []).map((url, index) => ({ url, alt: current.additional_illustration_displays?.[index]?.alt, layout: { x: current.additional_illustration_displays?.[index]?.document_x, y: current.additional_illustration_displays?.[index]?.document_y, width: current.additional_illustration_displays?.[index]?.width } }))} className="mt-3" />)}
                                 </div>
                             </aside>
                         )}
@@ -617,7 +618,7 @@ export default function Show({ attempt, preview = false }: { attempt: Attempt; p
 
                             <div className="mt-3 flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
                                 <button type="button" aria-keyshortcuts="Alt+ArrowLeft" disabled={currentIndex === 0} onClick={() => setCurrentIndex((value) => value - 1)} className="min-h-11 rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-30">Sebelumnya</button>
-                                {currentIndex < attempt.questions.length - 1 ? <button type="button" aria-keyshortcuts="Alt+ArrowRight" onClick={() => setCurrentIndex((value) => value + 1)} className="min-h-11 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white">Berikutnya</button> : preview ? <button type="button" onClick={() => window.close()} className="min-h-11 rounded-lg bg-indigo-600 px-5 py-2 text-sm font-semibold text-white">Tutup Pratinjau</button> : <button type="button" disabled={isSubmitting} onClick={() => window.confirm('Yakin ingin mengakhiri try out?') && void submitAttempt()} className="min-h-11 rounded-lg bg-emerald-600 px-5 py-2 text-sm font-semibold text-white disabled:cursor-wait disabled:opacity-60">{isSubmitting ? 'Menyimpan jawaban…' : 'Selesai dan kirim'}</button>}
+                                {currentIndex < attempt.questions.length - 1 ? <button type="button" aria-keyshortcuts="Alt+ArrowRight" onClick={() => setCurrentIndex((value) => value + 1)} className="min-h-11 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white">Berikutnya</button> : preview ? <button type="button" onClick={closePreview} className="min-h-11 rounded-lg bg-indigo-600 px-5 py-2 text-sm font-semibold text-white">Tutup Pratinjau</button> : <button type="button" disabled={isSubmitting} onClick={() => window.confirm('Yakin ingin mengakhiri try out?') && void submitAttempt()} className="min-h-11 rounded-lg bg-emerald-600 px-5 py-2 text-sm font-semibold text-white disabled:cursor-wait disabled:opacity-60">{isSubmitting ? 'Menyimpan jawaban…' : 'Selesai dan kirim'}</button>}
                             </div>
                         </section>
                     </div>

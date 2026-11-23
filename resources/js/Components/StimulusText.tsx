@@ -1,5 +1,11 @@
-import FormattedText from '@/Components/FormattedText';
+import FormattedText, { formatRichTextFractions } from '@/Components/FormattedText';
 import DOMPurify from 'dompurify';
+
+export const STIMULUS_FONT_FAMILIES = {
+    sans: 'inherit',
+    serif: 'ui-serif, Georgia, serif',
+    mono: 'ui-monospace, monospace',
+} as const;
 
 export const RICH_STIMULUS_PREFIX = '<!--toa-rich-->';
 
@@ -18,7 +24,7 @@ export const stimulusEditorHtml = (text: string): string => {
     return escaped.replaceAll('\n', '<br>');
 };
 
-const sanitizedRichText = (text: string): string => {
+export const sanitizedRichText = (text: string): string => {
     const sanitized = DOMPurify.sanitize(text.slice(RICH_STIMULUS_PREFIX.length), {
         ALLOWED_TAGS: ['b', 'strong', 'i', 'em', 'u', 's', 'span', 'div', 'p', 'br', 'ul', 'ol', 'li'],
         ALLOWED_ATTR: ['style', 'align'],
@@ -35,7 +41,8 @@ const sanitizedRichText = (text: string): string => {
         const lineHeight = element.style.getPropertyValue('line-height');
         const textAlign = element.style.getPropertyValue('text-align');
 
-        if (/^(ui-(sans-serif|serif|monospace)|system-ui|sans-serif|serif|monospace|Georgia)(,\s*(ui-(sans-serif|serif|monospace)|system-ui|sans-serif|serif|monospace|Georgia))*$/i.test(fontFamily)) allowedStyles.push(['font-family', fontFamily]);
+        if (fontFamily === 'inherit') allowedStyles.push(['font-family', fontFamily]);
+        else if (/^(ui-(sans-serif|serif|monospace)|system-ui|sans-serif|serif|monospace|Georgia)(,\s*(ui-(sans-serif|serif|monospace)|system-ui|sans-serif|serif|monospace|Georgia))*$/i.test(fontFamily)) allowedStyles.push(['font-family', fontFamily]);
         if (/^(14|16|18|20)px$/.test(fontSize)) allowedStyles.push(['font-size', fontSize]);
         if (/^(1|1\.5|2)$/.test(lineHeight)) allowedStyles.push(['line-height', lineHeight]);
         if (/^(left|center|right|justify)$/.test(textAlign)) allowedStyles.push(['text-align', textAlign]);
@@ -49,6 +56,15 @@ const sanitizedRichText = (text: string): string => {
     });
 
     return template.innerHTML;
+};
+
+export const stimulusTextExcerpt = (text: string): string => {
+    if (!isRichStimulusText(text)) return text.replace(/\s+/g, ' ').trim();
+
+    const html = sanitizedRichText(text).replace(/<br\s*\/?>|<\/(?:p|div|li)>/gi, ' ');
+    const template = document.createElement('template');
+    template.innerHTML = html;
+    return (template.content.textContent || '').replace(/\s+/g, ' ').trim();
 };
 
 export type StimulusTextStyle = {
@@ -95,8 +111,10 @@ export default function StimulusText({ text, style, className = '' }: { text: st
     if (isRichStimulusText(text)) {
         return (
             <div
-                className={`${className} ${stimulusTextClasses(style)} whitespace-pre-wrap`}
-                dangerouslySetInnerHTML={{ __html: sanitizedRichText(text) }}
+                // The editor uses HTML line breaks. Preserving source newlines as
+                // well would add a second break for pasted text with newline + <br>.
+                className={`${className} ${stimulusTextClasses(style)} !whitespace-normal`}
+                dangerouslySetInnerHTML={{ __html: formatRichTextFractions(sanitizedRichText(text)) }}
             />
         );
     }

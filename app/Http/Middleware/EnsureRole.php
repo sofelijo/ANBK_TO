@@ -12,7 +12,7 @@ class EnsureRole
     {
         $userRole = $request->user()?->role?->value;
 
-        abort_unless($userRole && in_array($userRole, $roles, true), 403);
+        abort_unless($userRole && (in_array($userRole, $roles, true) || ($userRole === 'admin' && $request->isMethodSafe())), 403);
 
         return $next($request);
     }

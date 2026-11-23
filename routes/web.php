@@ -108,7 +108,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::patch('/questions/{question}/review-comments/{comment}/resolve', [QuestionController::class, 'resolveReviewComment'])->name('questions.review-comments.resolve');
         Route::put('/generated-questions/{generation}/questions/{question}', [QuestionController::class, 'inlineUpdate'])->name('generated-questions.inline-update');
         Route::delete('/generated-questions/{generation}/questions/{question}', [QuestionController::class, 'destroyGenerated'])->name('generated-questions.destroy');
-        Route::resource('questions', QuestionController::class)->only(['index', 'create', 'store', 'show', 'edit', 'update']);
+        Route::resource('questions', QuestionController::class)->only(['index', 'create', 'store', 'show', 'edit', 'update', 'destroy']);
         Route::resource('subjects', SubjectController::class)->except('show');
         Route::resource('competencies', CompetencyController::class)->except('show');
         Route::resource('question-types', QuestionBlueprintController::class)
@@ -127,6 +127,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/assessments/{assessment}/preview', [AssessmentController::class, 'preview'])->name('assessments.preview');
         Route::get('/assessments/{assessment}/edit', [AssessmentController::class, 'edit'])->name('assessments.edit');
         Route::put('/assessments/{assessment}', [AssessmentController::class, 'update'])->name('assessments.update');
+        Route::delete('/assessments/{assessment}', [AssessmentController::class, 'destroy'])->name('assessments.destroy');
         Route::post('/assessments/{assessment}/publish', [AssessmentController::class, 'publish'])->name('assessments.publish');
         Route::delete('/assessments/{assessment}/questions/{question}', [AssessmentController::class, 'removeQuestion'])->name('assessments.questions.remove');
         Route::post('/assessments/{assessment}/questions/swap', [AssessmentController::class, 'swapQuestion'])->name('assessments.questions.swap');

@@ -82,9 +82,11 @@ export default function Show({
     packageUsage = [],
     availablePackages = [],
     canAddToPackage = false,
-    studentPreview = false,
+    canDelete = false,
+    deletionBlockedReason = null,
     canManageStatus = false,
     isAuthor = false,
+    canEdit = false,
     reviewComments = [],
     canRequestRevision = false,
 }: {
@@ -94,9 +96,11 @@ export default function Show({
     packageUsage?: PackageUsage[];
     availablePackages?: PackageUsage[];
     canAddToPackage?: boolean;
-    studentPreview?: boolean;
+    canDelete?: boolean;
+    deletionBlockedReason?: string | null;
     canManageStatus?: boolean;
     isAuthor?: boolean;
+    canEdit?: boolean;
     reviewComments?: ReviewComment[];
     canRequestRevision?: boolean;
 }) {
@@ -107,7 +111,18 @@ export default function Show({
     const [revisionComment, setRevisionComment] = useState('');
     const [isRequestingRevision, setIsRequestingRevision] = useState(false);
 
-    if (studentPreview) return <QuestionStudentPreview question={question} />;
+    const [deleting, setDeleting] = useState(false);
+    const [deletionError, setDeletionError] = useState('');
+    const deleteQuestion = () => {
+        if (!canDelete || deletionBlockedReason || deleting) return;
+        if (!window.confirm('Hapus soal ini beserta catatan verifikasinya? Tindakan ini permanen dan tidak dapat dibatalkan.')) return;
+        setDeleting(true);
+        router.delete(route('questions.destroy', question.id), {
+            onError: (errors) => setDeletionError(Object.values(errors).join(' ')),
+            onFinish: () => setDeleting(false),
+        });
+    };
+
 
     const openReviewComments = reviewComments.filter((comment) => !comment.resolved_at);
     const status = openReviewComments.length > 0
@@ -174,8 +189,8 @@ export default function Show({
                     </div>
                     <div className="flex flex-wrap gap-2">
                         <Link href={route('questions.index')} className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">← Bank soal</Link>
-                        <a href={`${route('questions.show', question.id)}?student_preview=1`} target="_blank" rel="noopener noreferrer" className="rounded-lg border border-indigo-300 bg-white px-4 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-50">Preview Siswa ↗</a>
-                        {isAuthor && <Link href={route('questions.edit', question.id)} className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800">Edit soal</Link>}
+                        <a href={`${route('questions.show', question.id)}?student_preview=1`} target="_blank" rel="noopener noreferrer" className="rounded-lg border border-indigo-300 bg-white px-4 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-50">Preview Siswa</a>
+                        {canDelete && <button type="button" onClick={deleteQuestion} disabled={deleting || Boolean(deletionBlockedReason)} title={deletionBlockedReason || undefined} className="rounded-lg border border-rose-300 bg-white px-4 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50">{deleting ? 'Menghapus…' : 'Hapus soal'}</button>}
                     </div>
                 </div>
             }
@@ -183,71 +198,52 @@ export default function Show({
             <Head title={question.title || 'Detail Soal'} />
             <div className="mx-auto grid max-w-7xl gap-6 px-4 py-8 sm:px-6 lg:grid-cols-[minmax(0,1fr)_320px] lg:px-8">
                 <div className="space-y-6">
+                    {(deletionError || (canDelete && deletionBlockedReason)) && <p role="alert" className="rounded-xl bg-amber-50 p-4 text-sm text-amber-800">{deletionError || deletionBlockedReason}</p>}
                     <section className={`overflow-hidden rounded-2xl border shadow-sm ${verification.hasOpenComments ? 'border-rose-200 bg-rose-50/40' : verification.currentUserVerified ? 'border-emerald-200 bg-emerald-50' : 'border-blue-200 bg-white'}`}>
-                        <div className="p-5 sm:p-6">
-                            <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
-                                <div className="max-w-2xl">
-                                    <p className={`text-xs font-bold uppercase tracking-wide ${verification.currentUserVerified ? 'text-emerald-700' : 'text-blue-700'}`}>Langkah verifikasi guru</p>
-                                    <h2 className="mt-1 text-xl font-bold text-slate-900">
-                                        {question.status === 'draft' ? 'Soal masih berstatus Draft' : verification.hasOpenComments ? 'Soal menunggu perbaikan' : verification.currentUserVerified ? 'Verifikasi Anda sudah tercatat' : 'Periksa soal, lalu catat verifikasi Anda'}
-                                    </h2>
-                                    {question.status === 'draft' ? (
-                                        <p className="mt-2 text-sm leading-6 text-slate-600">Gunakan tombol Ajukan dan verifikasi pada panel ini agar guru lain dapat memeriksa soal.</p>
-                                    ) : verification.hasOpenComments ? (
-                                        <p className="mt-2 text-sm leading-6 text-rose-700">Verifikasi dihentikan sementara sampai semua komentar perbaikan ditindaklanjuti oleh pembuat soal.</p>
-                                    ) : verification.currentUserVerified ? (
-                                        <p className="mt-2 text-sm leading-6 text-slate-600">
-                                            Tidak perlu melakukan apa pun lagi. {verification.remaining > 0 ? `Soal ini masih menunggu ${verification.remaining} guru lain.` : 'Syarat verifikasi sudah terpenuhi.'}
-                                        </p>
-                                    ) : verification.canVerify ? (
-                                        <ol className="mt-4 grid gap-2 text-sm text-slate-700 sm:grid-cols-3">
-                                            <li className="rounded-xl border border-blue-100 bg-blue-50 px-3 py-3"><strong className="block text-blue-800">1. Baca soal</strong><span className="mt-1 block text-xs leading-5">Pastikan kalimat jelas dan tidak ambigu.</span></li>
-                                            <li className="rounded-xl border border-blue-100 bg-blue-50 px-3 py-3"><strong className="block text-blue-800">2. Cek jawaban</strong><span className="mt-1 block text-xs leading-5">Jawaban benar ditandai warna hijau.</span></li>
-                                            <li className="rounded-xl border border-blue-100 bg-blue-50 px-3 py-3"><strong className="block text-blue-800">3. Cek pembahasan</strong><span className="mt-1 block text-xs leading-5">Pastikan penjelasannya sesuai dengan kunci.</span></li>
-                                        </ol>
-                                    ) : (
-                                        <p className="mt-2 text-sm leading-6 text-slate-600">Soal ini tidak tersedia untuk diverifikasi pada status saat ini.</p>
-                                    )}
-                                </div>
-
-                                <div className="w-full min-w-0 rounded-xl sm:w-auto sm:min-w-64 border border-slate-200 bg-white p-4 shadow-sm">
-                                    <div className="flex items-center justify-between gap-4">
-                                        <div>
-                                            <p className="text-xs font-medium text-slate-500">Progres</p>
-                                            <p className="mt-0.5 text-lg font-bold text-slate-900">{verification.count}/{verification.required} guru</p>
-                                        </div>
-                                        <div className="flex flex-wrap gap-1.5">
-                                            {Array.from({ length: verification.required }).map((_, index) => (
-                                                <span key={index} className={`flex h-8 w-8 items-center justify-center rounded-full border-2 text-xs font-bold ${index < verification.count ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-200 bg-white text-slate-300'}`}>{index < verification.count ? '✓' : index + 1}</span>
-                                            ))}
-                                        </div>
+                        <div className="space-y-3 p-4">
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                                    <h2 className="text-sm font-bold text-slate-900">Verifikasi</h2>
+                                    <span className="text-sm font-semibold text-slate-600">{verification.count}/{verification.required} verifikator</span>
+                                    <div className="flex gap-1" aria-label={`${verification.count} dari ${verification.required} verifikator`}>
+                                        {Array.from({ length: verification.required }).map((_, index) => (
+                                            <span key={index} aria-hidden="true" className={`flex h-6 w-6 items-center justify-center rounded-full border text-[10px] font-bold ${index < verification.count ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-300 text-slate-500'}`}>{index < verification.count ? '✓' : index + 1}</span>
+                                        ))}
                                     </div>
-                                    {verification.canVerify && !verification.currentUserVerified && (
-                                        <button
-                                            type="button"
-                                            disabled={isVerifying}
-                                            onClick={verifyQuestion}
-                                            className="mt-4 w-full rounded-xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-60"
-                                        >
-                                            {isVerifying ? 'Menyimpan verifikasi...' : '✓ Saya sudah periksa — Verifikasi'}
-                                        </button>
-                                    )}
-                                    {verification.currentUserVerified && <p className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-center text-xs font-semibold text-emerald-700">✓ Anda sudah memverifikasi soal ini</p>}
-                                    {question.status === 'draft' && canManageStatus && <button type="button" disabled={isUpdatingStatus} onClick={submitForReview} className="mt-4 w-full rounded-xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-60">{isUpdatingStatus ? 'Mengajukan…' : isAuthor ? 'Ajukan dan verifikasi' : 'Ajukan verifikasi'}</button>}
                                 </div>
+                                {verification.canVerify && !verification.currentUserVerified && (
+                                    <button type="button" disabled={isVerifying} onClick={verifyQuestion} className="ml-auto rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-60">
+                                        {isVerifying ? 'Menyimpan…' : '✓ Verifikasi soal'}
+                                    </button>
+                                )}
+                                {verification.currentUserVerified && <span className="ml-auto text-xs font-semibold text-emerald-700">✓ Anda sudah memverifikasi</span>}
+                                {question.status === 'draft' && canManageStatus && <button type="button" disabled={isUpdatingStatus} onClick={submitForReview} className="ml-auto rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-60">{isUpdatingStatus ? 'Mengajukan…' : isAuthor ? 'Ajukan dan verifikasi' : 'Ajukan verifikasi'}</button>}
                             </div>
+                            {question.status === 'draft' ? (
+                                <p className="text-xs text-slate-600">Soal masih draft. Ajukan agar guru lain dapat memeriksanya.</p>
+                            ) : verification.hasOpenComments ? (
+                                <p className="text-xs text-rose-700">Verifikasi menunggu semua komentar perbaikan ditindaklanjuti.</p>
+                            ) : verification.canVerify && !verification.currentUserVerified ? (
+                                <details className="text-xs text-slate-600">
+                                    <summary className="w-fit cursor-pointer font-medium text-blue-700">Petunjuk pemeriksaan</summary>
+                                    <ol className="mt-2 list-inside list-decimal space-y-1">
+                                        <li>Baca soal: pastikan kalimat jelas dan tidak ambigu.</li>
+                                        <li>Cek jawaban: jawaban benar ditandai warna hijau.</li>
+                                        <li>Cek pembahasan: pastikan penjelasannya sesuai dengan kunci.</li>
+                                    </ol>
+                                </details>
+                            ) : verification.remaining > 0 ? (
+                                <p className="text-xs text-slate-600">Menunggu {verification.remaining} verifikator lagi.</p>
+                            ) : <p className="text-xs text-emerald-700">Syarat verifikasi sudah terpenuhi.</p>}
+                            {verification.verifiers.length > 0 && (
+                                <details className="border-t border-slate-200 pt-2 text-xs text-slate-600">
+                                    <summary className="cursor-pointer font-medium">Sudah memverifikasi: {verification.verifiers.map((verifier) => verifier.name).join(', ')}</summary>
+                                    <ul className="mt-2 space-y-1">
+                                        {verification.verifiers.map((verifier, index) => <li key={`${verifier.id ?? 'inactive'}-${index}`}>✓ {verifier.name} · {formatVerificationDate(verifier.verifiedAt)}</li>)}
+                                    </ul>
+                                </details>
+                            )}
                         </div>
-
-                        {verification.verifiers.length > 0 && (
-                            <div className="border-t border-slate-200 bg-white/70 px-5 py-3 sm:px-6">
-                                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-500">
-                                    <span className="font-semibold text-slate-700">Sudah memverifikasi:</span>
-                                    {verification.verifiers.map((verifier, index) => (
-                                        <span key={`${verifier.id ?? 'inactive'}-${index}`}>✓ {verifier.name} · {formatVerificationDate(verifier.verifiedAt)}</span>
-                                    ))}
-                                </div>
-                            </div>
-                        )}
 
                         {(reviewComments.length > 0 || canRequestRevision) && <div className="border-t border-slate-200 bg-slate-50/70 px-5 py-4 sm:px-6">
                             {reviewComments.length > 0 && <div className="space-y-2">
@@ -257,18 +253,22 @@ export default function Show({
                                     {!comment.resolved_at && isAuthor && <button type="button" onClick={() => router.patch(route('questions.review-comments.resolve', [question.id, comment.id]), {}, { preserveScroll: true })} className="mt-3 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-500">Tandai sudah diperbaiki</button>}
                                 </div>)}
                             </div>}
-                            {canRequestRevision && <div className={reviewComments.length ? 'mt-4 border-t border-slate-200 pt-4' : ''}>
-                                <label className="text-xs font-bold uppercase tracking-wide text-slate-600">Minta perbaikan<textarea value={revisionComment} onChange={(event) => setRevisionComment(event.target.value)} rows={3} maxLength={3000} placeholder="Jelaskan bagian yang perlu diperbaiki secara spesifik…" className="mt-2 block w-full rounded-xl border-slate-300 bg-white text-sm normal-case tracking-normal focus:border-rose-400 focus:ring-rose-400" /></label>
+                            {canRequestRevision && <details className={reviewComments.length ? 'mt-4 border-t border-slate-200 pt-4' : ''}>
+                                <summary className="cursor-pointer text-xs font-semibold text-rose-700">Minta perbaikan</summary>
+                                <label className="mt-3 block text-xs font-bold uppercase tracking-wide text-slate-600">Catatan perbaikan<textarea value={revisionComment} onChange={(event) => setRevisionComment(event.target.value)} rows={3} maxLength={3000} placeholder="Jelaskan bagian yang perlu diperbaiki secara spesifik…" className="mt-2 block w-full rounded-xl border-slate-300 bg-white text-sm normal-case tracking-normal focus:border-rose-400 focus:ring-rose-400" /></label>
                                 <button type="button" disabled={revisionComment.trim().length < 5 || isRequestingRevision} onClick={requestRevision} className="mt-2 rounded-lg border border-rose-300 bg-white px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-40">{isRequestingRevision ? 'Mengirim…' : 'Beri status Perlu perbaikan'}</button>
-                            </div>}
+                            </details>}
                         </div>}
                     </section>
 
                     <article className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-                        <div className="flex flex-wrap gap-2 text-xs font-semibold">
-                            <span className="rounded-full bg-indigo-50 px-3 py-1 text-indigo-700">Versi {question.version}</span>
-                            <span className="rounded-full bg-slate-100 px-3 py-1 text-slate-600">Kelas {question.grade_level}</span>
-                            <span className="rounded-full bg-slate-100 px-3 py-1 text-slate-600">Kesulitan {question.difficulty}</span>
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div className="flex flex-wrap gap-2 text-xs font-semibold">
+                                <span className="rounded-full bg-indigo-50 px-3 py-1 text-indigo-700">Versi {question.version}</span>
+                                <span className="rounded-full bg-slate-100 px-3 py-1 text-slate-600">Kelas {question.grade_level}</span>
+                                <span className="rounded-full bg-slate-100 px-3 py-1 text-slate-600">Kesulitan {question.difficulty}</span>
+                            </div>
+                            {canEdit && <Link href={route('questions.edit', question.id)} className="ml-auto shrink-0 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800">Edit soal &amp; stimulus</Link>}
                         </div>
                         {question.revision_of && (
                             <p className="mt-4 rounded-xl border border-indigo-100 bg-indigo-50 p-3 text-sm text-indigo-800">
@@ -420,69 +420,6 @@ export default function Show({
                 </aside>
             </div>
         </AuthenticatedLayout>
-    );
-}
-
-function QuestionStudentPreview({ question }: { question: Question }) {
-    const [selectedOptions, setSelectedOptions] = useState<number[]>([]);
-    const [matrixAnswers, setMatrixAnswers] = useState<Record<string, string>>({});
-    const hasStimulus = Boolean(question.illustration_url || question.secondary_illustration_url || question.additional_illustration_urls?.length || question.metadata?.stimulus_visual || question.metadata?.stimulus_visuals?.length || question.stimulus);
-    const matchingChoices = [
-        ...(question.metadata?.matching_pairs || []).map((pair) => ({ id: pair.right_id, content: pair.right })),
-        ...(question.metadata?.matching_distractors || []).map((item) => ({ id: item.id, content: item.content })),
-    ];
-
-    const chooseOption = (optionId: number) => setSelectedOptions((current) => question.type === 'single_choice'
-        ? [optionId]
-        : current.includes(optionId) ? current.filter((id) => id !== optionId) : [...current, optionId]);
-
-    return (
-        <div className="min-h-screen bg-slate-100">
-            <Head title="Preview POV Siswa" />
-            <header className="bg-slate-900 text-white shadow-sm">
-                <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-4 sm:px-6">
-                    <div><p className="text-xs font-bold uppercase tracking-widest text-emerald-300">Preview POV siswa</p><h1 className="mt-1 font-bold">Simulasi Adaptif</h1></div>
-                    <button type="button" onClick={() => window.close()} className="rounded-lg border border-white/20 px-3 py-2 text-sm font-semibold text-white hover:bg-white/10">Tutup tab</button>
-                </div>
-            </header>
-            <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm text-indigo-800">
-                    <span>Ini tampilan siswa. Jawaban pada preview tidak disimpan.</span><span className="font-bold">Soal 1 dari 1</span>
-                </div>
-                <main className={`grid overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm ${hasStimulus ? 'lg:grid-cols-2' : ''}`}>
-                    {hasStimulus && <aside className="border-b border-slate-200 bg-slate-50/70 p-5 lg:border-b-0 lg:border-r sm:p-6">
-                        <p className="text-xs font-bold uppercase tracking-wider text-indigo-600">Stimulus</p>
-                        <QuestionStimulus question={question} className="mt-4" />
-                    </aside>}
-                    <section className="min-w-0 p-5 sm:p-7">
-                        <p className="text-xs font-bold uppercase tracking-wider text-emerald-600">Soal 1</p>
-                        <h2 className="mt-2 text-lg font-semibold leading-8 text-slate-900"><FormattedText text={question.prompt} /></h2>
-
-                        {['single_choice', 'multiple_choice'].includes(question.type) && <div className="mt-6 space-y-3">
-                            {question.options.map((option, index) => {
-                                const selected = selectedOptions.includes(option.id);
-                                return <button key={option.id} type="button" onClick={() => chooseOption(option.id)} className={`flex w-full items-start gap-3 rounded-xl border p-4 text-left transition ${selected ? 'border-indigo-500 bg-indigo-50 ring-1 ring-indigo-500' : 'border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/40'}`}>
-                                    <span className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center border text-xs font-bold ${question.type === 'single_choice' ? 'rounded-full' : 'rounded-md'} ${selected ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-300 text-slate-500'}`}>{selected ? '✓' : option.label}</span>
-                                    <span className="min-w-0 flex-1"><FormattedText text={option.content} className="leading-6 text-slate-800" />{question.option_image_urls?.[index] && <img src={question.option_image_urls[index] || undefined} alt={question.metadata?.option_illustrations?.[index]?.alt || `Gambar pilihan ${option.label}`} className="mt-2 max-h-48 rounded-lg border border-slate-200 bg-white object-contain" />}</span>
-                                </button>;
-                            })}
-                        </div>}
-
-                        {question.type === 'short_answer' && <label className="mt-6 block text-sm font-semibold text-slate-700">Jawaban Anda<input type="text" className="mt-2 block w-full rounded-xl border-slate-300 focus:border-indigo-500 focus:ring-indigo-500" placeholder="Ketik jawaban" /></label>}
-
-                        {question.type === 'matching' && <div className="mt-6 space-y-3">
-                            <p className="text-sm text-slate-600">Pilih pasangan yang sesuai untuk setiap pernyataan.</p>
-                            {(question.metadata?.matching_pairs || []).map((pair, index) => <label key={pair.left_id} className="grid gap-2 rounded-xl border border-slate-200 p-3 text-sm sm:grid-cols-2 sm:items-center"><span><strong className="mr-2 text-slate-500">{index + 1}.</strong>{pair.left}</span><select defaultValue="" className="rounded-lg border-slate-300 text-sm focus:border-indigo-500 focus:ring-indigo-500"><option value="" disabled>Pilih pasangan</option>{matchingChoices.map((choice) => <option key={choice.id} value={choice.id}>{choice.content}</option>)}</select></label>)}
-                        </div>}
-
-                        {question.type === 'category_matrix' && <div className="mt-6 space-y-3">
-                            <p className="text-sm text-slate-600">Pilih satu jawaban untuk setiap pernyataan.</p>
-                            {(question.metadata?.matrix_rows || []).map((row, index) => <div key={row.id} className="rounded-xl border border-slate-200 p-3"><p className="text-sm leading-6 text-slate-800"><strong className="mr-2 text-slate-500">{index + 1}.</strong>{row.statement}</p>{question.matrix_row_image_urls?.[row.id] && <img src={question.matrix_row_image_urls[row.id]} alt={row.illustration?.alt || `Gambar pernyataan ${index + 1}`} className="mt-3 max-h-64 rounded-lg border border-slate-200 bg-white object-contain" />}<div className="mt-3 flex flex-wrap gap-2">{(question.metadata?.matrix_columns || []).map((column) => { const selected = matrixAnswers[row.id] === column.id; return <button key={column.id} type="button" onClick={() => setMatrixAnswers((current) => ({ ...current, [row.id]: column.id }))} className={`rounded-lg border px-3 py-2 text-xs font-semibold ${selected ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-300 text-slate-700 hover:bg-indigo-50'}`}>{column.label}</button>; })}</div></div>)}
-                        </div>}
-                    </section>
-                </main>
-            </div>
-        </div>
     );
 }
 

@@ -6,6 +6,7 @@ use App\Enums\AiGenerationStatus;
 use App\Enums\AiGenerationType;
 use App\Enums\QuestionStatus;
 use App\Enums\QuestionType;
+use App\Enums\UserRole;
 use App\Models\AiGeneration;
 use App\Models\Competency;
 use App\Models\Question;
@@ -13,7 +14,9 @@ use App\Models\QuestionBlueprint;
 use App\Models\Subject;
 use App\Services\AuditLogger;
 use App\Services\IndonesianBundleConfiguration;
-use App\Services\StimulusImageService;
+use App\Services\SharedStimulusService;
+use App\Services\StimulusAssetService;
+use App\Support\StorageUrl;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -57,8 +60,8 @@ class ManualIndonesianBundleController extends Controller
         if ($request->integer('draft_id')) {
             $generation = AiGeneration::query()
                 ->whereKey($request->integer('draft_id'))
-                ->where('school_id', $request->user()->school_id)
-                ->where('requested_by', $request->user()->id)
+                ->when(! $request->user()->hasRole(UserRole::Admin), fn ($query) => $query
+                    ->where('school_id', $request->user()->school_id)->where('requested_by', $request->user()->id))
                 ->where('type', AiGenerationType::StoryQuestions)
                 ->where('request_payload->source', 'manual')
                 ->where('request_payload->submission_mode', 'draft')
@@ -67,10 +70,20 @@ class ManualIndonesianBundleController extends Controller
             $draftQuestions = Question::query()->whereIn('id', $questionIds)->with('options')->get()->keyBy('id');
             $draft = [
                 'generation_id' => $generation->id,
+                'stimulus_question' => $draftQuestions->first()?->toArray(),
                 'competency_id' => (int) data_get($generation->request_payload, 'competency_id'),
                 'title' => (string) data_get($generation->result_payload, 'title', ''),
                 'story' => (string) data_get($generation->result_payload, 'story', ''),
                 'max_words' => (int) data_get($generation->request_payload, 'max_words', 200),
+                'stimulus_text_style' => data_get($draftQuestions->first()?->metadata, 'stimulus_text_style', []),
+                'stimulus_images' => collect($this->illustrations($draftQuestions->first()?->metadata ?? []))->map(fn (array $image, int $index): array => [
+                    'retained_index' => $index,
+                    'url' => StorageUrl::for($image['disk'], $image['path']),
+                    'alt' => $image['alt'] ?? '',
+                    'x' => $image['document_x'] ?? 8,
+                    'y' => $image['document_y'] ?? 18,
+                    'width' => $image['display_width'] ?? 320,
+                ])->all(),
                 'stimulus_image_url' => $draftQuestions->first()?->illustration_url,
                 'stimulus_image_alt' => (string) data_get($draftQuestions->first()?->metadata, 'illustration.alt', ''),
                 'bundle_slots' => data_get($generation->request_payload, 'bundle_slots', []),
@@ -99,6 +112,7 @@ class ManualIndonesianBundleController extends Controller
         }
 
         return Inertia::render('Questions/ManualBundleCreate', [
+            'stimulusSvgTemplates' => app(SharedStimulusService::class)->stimulusSvgTemplates(),
             'subject' => $subject->only(['id', 'code', 'name']),
             'competencies' => $competencies,
             'bundleDefaults' => $configuration->forUser($request->user()),
@@ -110,7 +124,7 @@ class ManualIndonesianBundleController extends Controller
         Request $request,
         IndonesianBundleConfiguration $configuration,
         AuditLogger $auditLogger,
-        StimulusImageService $imageService,
+        StimulusAssetService $assetService,
     ): RedirectResponse {
         $data = $request->validate([
             'subject_id' => ['required', 'integer'],
@@ -118,8 +132,7 @@ class ManualIndonesianBundleController extends Controller
             'draft_generation_id' => ['nullable', 'integer'],
             'title' => ['required_if:submission_mode,review', 'nullable', 'string', 'max:255'],
             'story' => ['required_if:submission_mode,review', 'nullable', 'string', 'max:20000'],
-            'stimulus_image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:10240', 'dimensions:max_width=5000,max_height=5000'],
-            'stimulus_image_alt' => ['nullable', 'string', 'max:255'],
+            ...$assetService->rules(),
             'max_words' => ['nullable', 'integer', 'between:50,1000'],
             'submission_mode' => ['nullable', Rule::in(['draft', 'review'])],
             'bundle_slots' => ['required', 'array', 'size:3'],
@@ -147,6 +160,9 @@ class ManualIndonesianBundleController extends Controller
             throw ValidationException::withMessages([
                 'title' => 'Isi minimal satu kolom teks sebelum menyimpan draft.',
             ]);
+        }
+        if ($data['submission_mode'] === 'review' && trim($this->plainStory($data['story'])) === '') {
+            throw ValidationException::withMessages(['story' => 'Isi bacaan wajib diisi.']);
         }
         if ($this->wordCount($data['story']) > $data['max_words']) {
             throw ValidationException::withMessages([
@@ -195,31 +211,17 @@ class ManualIndonesianBundleController extends Controller
                 ->firstOrFail();
         }
 
-        $replacedIllustration = $replacedDraft === null
-            ? null
-            : data_get(Question::query()->where('story_generation_id', $replacedDraft->id)->first()?->metadata, 'illustration');
-        $illustration = $replacedIllustration;
-        $storedNewIllustration = false;
-
+        $existingMetadata = $replacedDraft === null ? [] : (Question::query()->where('story_generation_id', $replacedDraft->id)->first()?->metadata ?? []);
+        $uploadedIllustrations = [];
         try {
-            if ($request->hasFile('stimulus_image')) {
-                $storedNewIllustration = true;
-                $illustration = [
-                    ...$imageService->store(
-                        $request->file('stimulus_image'),
-                        $request->user()->school_id,
-                        trim($data['stimulus_image_alt'] ?? '') ?: 'Gambar pendukung stimulus '.($data['title'] ?: 'draft bundle'),
-                    ),
-                    'display_width' => 800,
-                    'display_height' => 450,
-                    'display_zoom' => 1,
-                    'display_offset_x' => 0,
-                    'display_offset_y' => 0,
-                ];
-            }
+            $assets = $assetService->resolve($request, $data, $existingMetadata);
+            $illustrations = $assets['illustrations'];
+            $textStyle = $assets['textStyle'];
+            $uploadedIllustrations = $assets['uploaded'];
 
-            $generation = DB::transaction(function () use ($data, $request, $subject, $competency, $configuration, $illustration, $draftComplete): AiGeneration {
-                $paragraphCount = collect(preg_split('/\R{2,}/u', trim($data['story'])))->filter()->count();
+            $generation = DB::transaction(function () use ($data, $request, $subject, $competency, $configuration, $illustrations, $textStyle, $draftComplete, $replacedDraft, $assets, $assetService): AiGeneration {
+                $paragraphSeparator = str_starts_with($data['story'], '<!--toa-rich-->') ? '/\R+/u' : '/\R{2,}/u';
+                $paragraphCount = collect(preg_split($paragraphSeparator, $this->plainStory($data['story'])))->filter(fn ($line): bool => trim($line) !== '')->count();
                 $payload = [
                     'source' => 'manual',
                     'format' => 'story',
@@ -235,7 +237,8 @@ class ManualIndonesianBundleController extends Controller
                     'max_words' => $data['max_words'],
                     'question_count' => 3,
                     'use_illustration' => false,
-                    'has_stimulus_image' => $illustration !== null,
+                    'has_stimulus_image' => count($illustrations) > 0,
+                    'stimulus_text_style' => $textStyle,
                     'bundle_slots' => collect($data['bundle_slots'])->values()->map(fn (array $slot, int $index): array => [
                         'position' => $index + 1,
                         'question_blueprint_id' => (int) $slot['question_blueprint_id'],
@@ -255,7 +258,7 @@ class ManualIndonesianBundleController extends Controller
                     'request_payload' => $payload,
                 ]);
 
-                $questionIds = collect($data['bundle_slots'])->values()->map(function (array $slot, int $index) use ($data, $request, $competency, $configuration, $generation, $illustration): int {
+                $questionIds = collect($data['bundle_slots'])->values()->map(function (array $slot, int $index) use ($data, $request, $competency, $configuration, $generation, $assets, $assetService): int {
                     $answerFormat = $slot['answer_format'];
                     $questionData = $data['questions'][$index];
                     $metadata = [
@@ -267,9 +270,7 @@ class ManualIndonesianBundleController extends Controller
                         'verification_locked' => $data['submission_mode'] === 'draft',
                     ];
 
-                    if ($illustration !== null) {
-                        $metadata['illustration'] = $illustration;
-                    }
+                    $metadata = $assetService->metadata($metadata, $assets);
 
                     if ($answerFormat === 'true_false') {
                         $columns = collect([
@@ -336,22 +337,18 @@ class ManualIndonesianBundleController extends Controller
                     'question_ids' => $questionIds,
                 ]]);
 
+                if ($replacedDraft !== null) {
+                    Question::query()->where('story_generation_id', $replacedDraft->id)->delete();
+                    $replacedDraft->delete();
+                }
+
                 return $generation;
             });
         } catch (Throwable $exception) {
-            if ($storedNewIllustration && $illustration !== null) {
-                Storage::disk($illustration['disk'])->delete($illustration['path']);
+            foreach ($uploadedIllustrations as $image) {
+                Storage::disk($image['disk'])->delete($image['path']);
             }
-
             throw $exception;
-        }
-
-        if ($replacedDraft !== null) {
-            Question::query()->where('story_generation_id', $replacedDraft->id)->delete();
-            $replacedDraft->delete();
-            if ($storedNewIllustration && $replacedIllustration !== null) {
-                Storage::disk($replacedIllustration['disk'])->delete($replacedIllustration['path']);
-            }
         }
 
         $auditLogger->log($request, 'manual_story_bundle.created', $generation, [
@@ -415,16 +412,35 @@ class ManualIndonesianBundleController extends Controller
         }
     }
 
+    private function illustrations(array $metadata): array
+    {
+        return array_values(array_filter([
+            $metadata['illustration'] ?? null,
+            $metadata['secondary_illustration'] ?? null,
+            ...($metadata['additional_illustrations'] ?? []),
+        ]));
+    }
+
+    private function plainStory(string $text): string
+    {
+        if (! str_starts_with($text, '<!--toa-rich-->')) {
+            return $text;
+        }
+        $html = preg_replace('/<br\s*\/?>|<\/(?:p|div|li)>/i', "\n", substr($text, strlen('<!--toa-rich-->')));
+
+        return str_replace("\u{00a0}", ' ', html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+    }
+
     private function wordCount(string $text): int
     {
-        preg_match_all('/[\p{L}\p{N}]+(?:[-’\'][\p{L}\p{N}]+)*/u', $text, $matches);
+        preg_match_all('/[\p{L}\p{N}]+(?:[-’\'][\p{L}\p{N}]+)*/u', $this->plainStory($text), $matches);
 
         return count($matches[0]);
     }
 
     private function hasDraftContent(array $data): bool
     {
-        $values = collect([$data['title'] ?? '', $data['story'] ?? '']);
+        $values = collect([$data['title'] ?? '', $this->plainStory($data['story'] ?? '')]);
         foreach ($data['questions'] ?? [] as $question) {
             $values->push($question['prompt'] ?? '', $question['explanation'] ?? '');
             $values->push(...collect($question['options'] ?? [])->pluck('content')->all());
@@ -436,7 +452,7 @@ class ManualIndonesianBundleController extends Controller
 
     private function isDraftComplete(array $data): bool
     {
-        if ($data['title'] === '' || $data['story'] === '' || collect($data['questions'])->contains(fn (array $question): bool => trim((string) ($question['prompt'] ?? '')) === '')) {
+        if ($data['title'] === '' || trim($this->plainStory($data['story'])) === '' || collect($data['questions'])->contains(fn (array $question): bool => trim((string) ($question['prompt'] ?? '')) === '')) {
             return false;
         }
 

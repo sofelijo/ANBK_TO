@@ -1,4 +1,8 @@
-import QuestionStimulus from '@/Components/QuestionStimulus';
+import QuestionStimulus, { QuestionStimulusData } from '@/Components/QuestionStimulus';
+import { StimulusEditorImage, stimulusPlainText } from '@/Components/StimulusEditor';
+import SharedQuestionEditor, { ExistingQuestion, QuestionForm, StimulusSvgTemplateOption } from '@/Pages/Questions/Create';
+import { ReactNode } from 'react';
+import { StimulusTextStyle } from '@/Components/StimulusText';
 import InputError from '@/Components/InputError';
 import Modal from '@/Components/Modal';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
@@ -27,6 +31,9 @@ type SavedDraft = {
     max_words: number;
     stimulus_image_url?: string | null;
     stimulus_image_alt?: string;
+    stimulus_text_style?: StimulusTextStyle;
+    stimulus_question?: ExistingQuestion;
+    stimulus_images?: { url: string; alt: string; x: number; y: number; width: number; retained_index: number }[];
     bundle_slots: Slot[];
     questions: QuestionDraft[];
 };
@@ -56,12 +63,15 @@ const normalizeBlankOptions = (question: QuestionDraft, answerFormat: AnswerForm
     return { ...question, options: blankOptions(answerFormat === 'multiple_choice' ? 3 : 4) };
 };
 
-export default function ManualBundleCreate({ subject, competencies, bundleDefaults, draft }: {
+export default function ManualBundleCreate({ subject, competencies, bundleDefaults, draft, stimulusSvgTemplates = [] }: {
     subject: { id: number; code: string; name: string };
     competencies: Competency[];
     bundleDefaults: Omit<Slot, 'question_blueprint_id'>[];
     draft?: SavedDraft | null;
+    stimulusSvgTemplates?: StimulusSvgTemplateOption[];
 }) {
+    const [mathStimulus, setMathStimulus] = useState<QuestionForm | null>(null);
+    const [stimulusPreview, setStimulusPreview] = useState<ReactNode>(null);
     const [previewOpen, setPreviewOpen] = useState(false);
     const [previewWindow, setPreviewWindow] = useState<Window | null>(null);
     const { data, setData, post, transform, processing, errors } = useForm({
@@ -70,8 +80,9 @@ export default function ManualBundleCreate({ subject, competencies, bundleDefaul
         competency_id: draft?.competency_id || 0,
         title: draft?.title || '',
         story: draft?.story || '',
-        stimulus_image: null as File | null,
-        stimulus_image_alt: draft?.stimulus_image_alt || '',
+        stimulus_images_updated: true,
+        stimulus_text_style: draft?.stimulus_text_style || { font_family: 'sans', font_size: 'sm', text_align: 'left', line_spacing: 'relaxed' } as StimulusTextStyle,
+        stimulus_images: (draft?.stimulus_images || []).map((image) => ({ ...image, id: `saved-${image.retained_index}`, file: null })) as StimulusEditorImage[],
         max_words: draft?.max_words || 200,
         submission_mode: 'review' as 'draft' | 'review',
         bundle_slots: draft?.bundle_slots?.length === 3
@@ -82,26 +93,26 @@ export default function ManualBundleCreate({ subject, competencies, bundleDefaul
             : bundleDefaults.map((slot) => blankQuestion(slot.answer_format)),
     });
     const selectedCompetency = competencies.find((item) => item.id === data.competency_id);
-    const storyWordCount = data.story.match(/[\p{L}\p{N}]+(?:[-’'][\p{L}\p{N}]+)*/gu)?.length || 0;
+    const storyWordCount = stimulusPlainText(data.story).match(/[\p{L}\p{N}]+(?:[-’'][\p{L}\p{N}]+)*/gu)?.length || 0;
     const hasDraftContent = [data.title, data.story, ...data.questions.flatMap((question) => [
         question.prompt,
         question.explanation,
         ...question.options.map((option) => option.content),
         ...question.statements.map((statement) => statement.content),
     ])].some((value) => value.trim() !== '');
-    const [stimulusImagePreview, setStimulusImagePreview] = useState<string | null>(null);
-
-    useEffect(() => {
-        if (!data.stimulus_image) {
-            setStimulusImagePreview(null);
-            return;
-        }
-
-        const url = URL.createObjectURL(data.stimulus_image);
-        setStimulusImagePreview(url);
-
-        return () => URL.revokeObjectURL(url);
-    }, [data.stimulus_image]);
+    const imageMetadata = (image?: StimulusEditorImage) => image ? { alt: image.alt, source: 'upload', display_width: image.width, document_x: image.x, document_y: image.y } : undefined;
+    const stimulusQuestion: QuestionStimulusData = {
+        stimulus: data.story || 'Isi bacaan belum diisi.',
+        illustration_url: data.stimulus_images[0]?.url,
+        secondary_illustration_url: data.stimulus_images[1]?.url,
+        additional_illustration_urls: data.stimulus_images.slice(2).map((image) => image.url),
+        metadata: {
+            stimulus_text_style: data.stimulus_text_style,
+            illustration: imageMetadata(data.stimulus_images[0]),
+            secondary_illustration: imageMetadata(data.stimulus_images[1]),
+            additional_illustrations: data.stimulus_images.slice(2).map((image) => imageMetadata(image)!),
+        },
+    };
 
     useEffect(() => () => previewWindow?.close(), [previewWindow]);
 
@@ -161,13 +172,16 @@ export default function ManualBundleCreate({ subject, competencies, bundleDefaul
 
     const saveBundle = (mode: 'draft' | 'review') => {
         setData('submission_mode', mode);
-        transform((current) => ({ ...current, submission_mode: mode }));
+        transform((current) => ({ ...current, submission_mode: mode, math_stimulus: Boolean(mathStimulus),
+            ...Object.fromEntries(Object.entries(mathStimulus || {}).filter(([key]) => key === 'stimulus' || key.startsWith('stimulus_') || key.startsWith('remove_stimulus_'))),
+            stimulus_images: current.stimulus_images.map(({ file, retained_index, alt, x, y, width }) => ({ file, retained_index, alt, x, y, width })),
+        }));
         post(route('manual-story-bundles.store'));
     };
 
     return (
-        <AuthenticatedLayout header={<div><p className="text-sm font-medium text-emerald-600">Bank Soal · Manual</p><h1 className="mt-1 text-2xl font-bold text-slate-900">Buat Bundle Bahasa Indonesia</h1></div>}>
-            <Head title="Buat Bundle Bahasa Indonesia" />
+        <AuthenticatedLayout header={<div><p className="text-sm font-medium text-emerald-600">Bank Soal · Manual</p><h1 className="mt-1 text-2xl font-bold text-slate-900">{draft ? 'Edit Draft Bundle Bahasa Indonesia' : 'Buat Bundle Bahasa Indonesia'}</h1></div>}>
+            <Head title={draft ? 'Edit Draft Bundle Bahasa Indonesia' : 'Buat Bundle Bahasa Indonesia'} />
             <form onSubmit={submit} className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
                 <section className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
                     <h2 className="font-semibold text-emerald-950">Satu bacaan untuk tiga soal</h2>
@@ -226,32 +240,15 @@ export default function ManualBundleCreate({ subject, competencies, bundleDefaul
                             <input value={data.title} onChange={(event) => setData('title', event.target.value)} maxLength={255} placeholder="Contoh: Menjaga Kebersihan Sungai" className="mt-2 block w-full rounded-xl border-slate-300 focus:border-emerald-500 focus:ring-emerald-500" />
                             <InputError message={errors.title} className="mt-1" />
                         </label>
-                        <label className="text-sm font-semibold text-slate-800">Isi bacaan / stimulus bersama
-                            <textarea value={data.story} onChange={(event) => setData('story', event.target.value)} rows={9} maxLength={20000} placeholder="Tulis bacaan lengkap yang menjadi dasar ketiga soal..." className="mt-2 block w-full rounded-xl border-slate-300 leading-7 focus:border-emerald-500 focus:ring-emerald-500" />
+                        <div>
+                            <SharedQuestionEditor stimulusOnly subjects={[]} competencies={[]} questionBlueprints={[]} assessments={[]}
+                                question={draft?.stimulus_question} selectedSubjectId={subject.id} stimulusSvgTemplates={stimulusSvgTemplates}
+                                externalErrors={errors as Record<string, string>}
+                                onStimulusChange={(form, preview) => { setMathStimulus(form); setStimulusPreview(preview); setData((current) => current.story === form.stimulus ? current : { ...current, story: form.stimulus }); }} />
                             <span className={`mt-1 block text-right text-xs font-medium ${storyWordCount > data.max_words ? 'text-rose-600' : 'text-slate-500'}`}>{storyWordCount}/{data.max_words} kata</span>
                             <InputError message={errors.story} className="mt-1" />
-                        </label>
-                        <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                                <div>
-                                    <p className="text-sm font-semibold text-slate-800">Gambar stimulus <span className="font-normal text-slate-500">(opsional)</span></p>
-                                    <p className="mt-1 text-xs text-slate-500">JPG, PNG, atau WebP. Maksimal 10 MB.</p>
-                                </div>
-                                {data.stimulus_image && <button type="button" onClick={() => setData('stimulus_image', null)} className="text-xs font-semibold text-rose-700 hover:text-rose-600">Hapus gambar</button>}
-                            </div>
-                            <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setData('stimulus_image', event.target.files?.[0] || null)} className="mt-3 block w-full rounded-lg border border-slate-300 bg-white text-sm file:mr-4 file:border-0 file:bg-emerald-50 file:px-4 file:py-2.5 file:font-semibold file:text-emerald-700" />
-                            <InputError message={errors.stimulus_image} className="mt-1" />
-                            {(stimulusImagePreview || draft?.stimulus_image_url) && <img src={stimulusImagePreview || draft?.stimulus_image_url || ''} alt="Preview gambar stimulus" className="mt-4 max-h-72 w-full rounded-xl border border-slate-200 bg-white object-contain" />}
-                            <label className="mt-4 block text-sm font-semibold text-slate-700">Keterangan gambar <span className="font-normal text-slate-500">(opsional)</span>
-                                <input value={data.stimulus_image_alt} onChange={(event) => setData('stimulus_image_alt', event.target.value)} maxLength={255} placeholder="Contoh: Diagram kondisi sungai sebelum dan sesudah dibersihkan" className="mt-2 block w-full rounded-lg border-slate-300 bg-white text-sm" />
-                                <InputError message={errors.stimulus_image_alt} className="mt-1" />
-                            </label>
+                            {Object.entries(errors).filter(([key]) => key.startsWith('stimulus_')).map(([key, message]) => <InputError key={key} message={message} className="mt-1" />)}
                         </div>
-                        <label className="max-w-xs text-sm font-semibold text-slate-800">Maksimal kata
-                            <input type="number" min={50} max={1000} value={data.max_words} onChange={(event) => setData('max_words', Number(event.target.value))} className="mt-2 block w-full rounded-xl border-slate-300 focus:border-emerald-500 focus:ring-emerald-500" />
-                            <span className="mt-1 block text-xs font-normal text-slate-500">Default 200 kata untuk satu bacaan.</span>
-                            <InputError message={errors.max_words} className="mt-1" />
-                        </label>
                     </div>
                 </section>
 
@@ -311,7 +308,7 @@ export default function ManualBundleCreate({ subject, competencies, bundleDefaul
                 <div className="flex flex-col-reverse justify-end gap-3 sm:flex-row">
                     <Link href={route('questions.index')} className="rounded-xl border border-slate-300 px-5 py-3 text-center text-sm font-semibold text-slate-700">Batal</Link>
                     <button type="button" onClick={() => setPreviewOpen(true)} className="rounded-xl border border-indigo-300 bg-white px-5 py-3 text-sm font-semibold text-indigo-700 hover:bg-indigo-50">Preview siswa</button>
-                    <button type="button" onClick={() => saveBundle('draft')} disabled={processing || !hasDraftContent || !selectedCompetency || selectedCompetency.question_blueprints.length !== 3} className="rounded-xl border border-amber-300 bg-amber-50 px-5 py-3 text-sm font-semibold text-amber-800 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50">{processing && data.submission_mode === 'draft' ? 'Menyimpan...' : 'Simpan draft'}</button>
+                    <button type="button" onClick={() => saveBundle('draft')} disabled={processing || !hasDraftContent || !selectedCompetency || selectedCompetency.question_blueprints.length !== 3} className="rounded-xl border border-amber-300 bg-amber-50 px-5 py-3 text-sm font-semibold text-amber-800 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50">{processing && data.submission_mode === 'draft' ? 'Menyimpan...' : draft ? 'Simpan perubahan draft' : 'Simpan draft'}</button>
                     <button disabled={processing || !selectedCompetency || selectedCompetency.question_blueprints.length !== 3} className="rounded-xl bg-emerald-600 px-6 py-3 text-sm font-semibold text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50">{processing && data.submission_mode === 'review' ? 'Menyimpan...' : 'Simpan & Ajukan Verifikasi'}</button>
                 </div>
             </form>
@@ -319,9 +316,8 @@ export default function ManualBundleCreate({ subject, competencies, bundleDefaul
             <Modal show={previewOpen} maxWidth="5xl" onClose={() => setPreviewOpen(false)}>
                 <ManualBundleStudentPreview
                     title={data.title}
-                    story={data.story}
-                    stimulusImageUrl={stimulusImagePreview || draft?.stimulus_image_url || null}
-                    stimulusImageAlt={data.stimulus_image_alt}
+                    stimulusQuestion={stimulusQuestion}
+                    stimulusPreview={stimulusPreview}
                     slots={data.bundle_slots}
                     questions={data.questions}
                     onOpenNewTab={openPreviewWindow}
@@ -331,9 +327,8 @@ export default function ManualBundleCreate({ subject, competencies, bundleDefaul
             {previewWindow && !previewWindow.closed && createPortal(
                 <ManualBundleStudentPreview
                     title={data.title}
-                    story={data.story}
-                    stimulusImageUrl={stimulusImagePreview || draft?.stimulus_image_url || null}
-                    stimulusImageAlt={data.stimulus_image_alt}
+                    stimulusQuestion={stimulusQuestion}
+                    stimulusPreview={stimulusPreview}
                     slots={data.bundle_slots}
                     questions={data.questions}
                     standalone
@@ -345,11 +340,10 @@ export default function ManualBundleCreate({ subject, competencies, bundleDefaul
     );
 }
 
-function ManualBundleStudentPreview({ title, story, stimulusImageUrl, stimulusImageAlt, slots, questions, standalone = false, onOpenNewTab, onClose }: {
+function ManualBundleStudentPreview({ title, stimulusQuestion, stimulusPreview, slots, questions, standalone = false, onOpenNewTab, onClose }: {
     title: string;
-    story: string;
-    stimulusImageUrl: string | null;
-    stimulusImageAlt: string;
+    stimulusQuestion: QuestionStimulusData;
+    stimulusPreview?: ReactNode;
     slots: Slot[];
     questions: QuestionDraft[];
     standalone?: boolean;
@@ -398,10 +392,10 @@ function ManualBundleStudentPreview({ title, story, stimulusImageUrl, stimulusIm
                 </div>
 
                 <main className="mx-auto grid max-w-5xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]">
-                    <aside className="border-b border-slate-200 bg-slate-50/70 p-5 lg:border-b-0 lg:border-r sm:p-6">
+                    <aside className="min-w-0 max-h-[70vh] overflow-x-hidden overflow-y-auto border-b border-slate-200 bg-slate-50/70 p-5 lg:border-b-0 lg:border-r sm:p-6">
                         <p className="text-xs font-bold uppercase tracking-wider text-indigo-600">Bacaan</p>
                         <h3 className="mt-2 text-lg font-bold text-slate-900">{title.trim() || 'Judul bacaan belum diisi'}</h3>
-                        <QuestionStimulus question={{ stimulus: story.trim() || 'Isi bacaan belum diisi.', illustration_url: stimulusImageUrl || undefined, metadata: { illustration: { alt: stimulusImageAlt.trim() || 'Gambar stimulus' } } }} className="mt-4" />
+                        <div className="mt-4">{stimulusPreview || <QuestionStimulus question={stimulusQuestion} readingLayout />}</div>
                     </aside>
 
                     <section className="min-w-0 p-5 sm:p-6">

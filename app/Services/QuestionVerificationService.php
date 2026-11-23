@@ -35,9 +35,9 @@ class QuestionVerificationService
     /** @return array{created: bool, published: bool, already_published: bool, count: int, remaining: int} */
     public function verify(Question $question, User $verifier, bool $allowAuthor = false): array
     {
-        if (! $verifier->hasRole(UserRole::Teacher) && ! ($allowAuthor && $question->author_id === $verifier->id)) {
+        if (! $verifier->hasRole(UserRole::Admin, UserRole::Teacher) && ! ($allowAuthor && $question->author_id === $verifier->id)) {
             throw ValidationException::withMessages([
-                'verification' => 'Hanya akun guru yang dapat memverifikasi soal.',
+                'verification' => 'Hanya akun guru atau admin yang dapat memverifikasi soal.',
             ]);
         }
 

@@ -36,6 +36,7 @@ COPY --from=vendor /app ./
 COPY --from=frontend /app/public/build ./public/build
 COPY docker/php.ini /usr/local/etc/php/conf.d/toa.ini
 
-RUN chown -R www-data:www-data storage bootstrap/cache
+RUN chmod -R a+rX app bootstrap config database public resources routes vendor \
+    && chown -R www-data:www-data storage bootstrap/cache
 
 EXPOSE 80

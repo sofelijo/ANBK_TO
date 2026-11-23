@@ -9,6 +9,7 @@ use App\Enums\QuestionType;
 use App\Enums\UserRole;
 use App\Models\AiGeneration;
 use App\Models\Assessment;
+use App\Models\Attempt;
 use App\Models\AuditLog;
 use App\Models\Competency;
 use App\Models\Question;
@@ -19,15 +20,131 @@ use App\Services\AI\StoryIllustrationService;
 use App\Services\StimulusImageService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class QuestionWorkflowTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_owner_can_archive_private_draft_without_losing_its_content(): void
+    {
+        [$owner, $competency] = $this->teacherAndCompetency();
+        $other = $this->verificationTeacher($owner, 2);
+        $question = $this->question($owner, $competency);
+        $question->update(['status' => QuestionStatus::Draft]);
+        $this->actingAs($owner)->get(route('questions.index'))->assertInertia(fn (Assert $page) => $page
+            ->where('questions.data.0.can_archive_draft', true));
+        $this->actingAs($other)->post(route('questions.archive', $question))->assertNotFound();
+        $this->actingAs($owner)->post(route('questions.archive', $question))->assertRedirect(route('questions.index'));
+        $this->assertSame(QuestionStatus::Archived, $question->fresh()->status);
+        $this->assertCount(2, $question->fresh()->options);
+        $this->actingAs($owner)->get(route('questions.index'))->assertInertia(fn (Assert $page) => $page->has('questions.data', 0));
+        $this->get(route('questions.index', ['status' => 'archived']))->assertInertia(fn (Assert $page) => $page
+            ->where('questions.data.0.id', $question->id)->where('questions.data.0.can_archive_draft', false));
+        $this->actingAs($other)->get(route('questions.show', $question))->assertNotFound();
+        $this->get(route('questions.index', ['status' => 'archived']))->assertInertia(fn (Assert $page) => $page->has('questions.data', 0));
+    }
+
+    public function test_draft_bundle_archives_atomically_and_cannot_be_resubmitted(): void
+    {
+        [$owner, $competency] = $this->teacherAndCompetency();
+        $first = $this->question($owner, $competency);
+        $second = $this->question($owner, $competency);
+        $generation = AiGeneration::create([
+            'school_id' => $owner->school_id, 'requested_by' => $owner->id,
+            'type' => AiGenerationType::StoryQuestions, 'status' => AiGenerationStatus::Completed,
+            'provider' => 'manual', 'model' => 'manual', 'input_hash' => hash('sha256', 'toa-archive'),
+            'request_payload' => ['format' => 'story', 'submission_mode' => 'draft'],
+            'result_payload' => ['question_ids' => [$first->id, $second->id]],
+        ]);
+        foreach ([$first, $second] as $question) {
+            $question->update(['story_generation_id' => $generation->id, 'status' => QuestionStatus::Draft]);
+        }
+        $second->update(['status' => QuestionStatus::Published]);
+        $this->actingAs($owner)->post(route('questions.archive', $first), ['archive_bundle' => true])->assertSessionHasErrors('archive_bundle');
+        $this->assertSame(QuestionStatus::Draft, $first->fresh()->status);
+        $second->update(['status' => QuestionStatus::Draft]);
+        $this->post(route('questions.archive', $first))->assertRedirect();
+        // An archived representative must not hide the remaining active draft.
+        $this->get(route('questions.index'))->assertInertia(fn (Assert $page) => $page
+            ->has('questions.data', 1)->where('questions.data.0.id', $second->id)
+            ->where('questions.data.0.can_archive_draft', true));
+        $this->post(route('questions.archive', $second), ['archive_bundle' => true])->assertRedirect();
+        $this->assertSame(QuestionStatus::Archived, $second->fresh()->status);
+        $this->get(route('questions.index'))->assertInertia(fn (Assert $page) => $page->has('questions.data', 0));
+        $this->post(route('story-questions.submit-review', $generation))->assertSessionHasErrors('generation');
+        $this->post(route('story-questions.revert-draft', $generation))->assertSessionHasErrors('generation');
+        $this->assertSame(QuestionStatus::Archived, $first->fresh()->status);
+        $this->assertSame(QuestionStatus::Archived, $second->fresh()->status);
+    }
+
+    public function test_hash_id_search_is_exact_even_for_direct_ai_batches(): void
+    {
+        [$teacher, $competency] = $this->teacherAndCompetency();
+        $target = $this->question($teacher, $competency);
+        $sibling = $this->question($teacher, $competency);
+        $sibling->update(['prompt' => "Terdapat angka {$target->id} pada pertanyaan ini."]);
+        $generation = AiGeneration::create([
+            'school_id' => $teacher->school_id, 'requested_by' => $teacher->id,
+            'type' => AiGenerationType::StoryQuestions, 'status' => AiGenerationStatus::Completed,
+            'provider' => 'manual', 'model' => 'manual', 'input_hash' => hash('sha256', 'toa-direct-id-search'),
+            'request_payload' => ['format' => 'direct'], 'result_payload' => ['question_ids' => [$target->id, $sibling->id]],
+        ]);
+        foreach ([$target, $sibling] as $question) {
+            $question->update(['story_generation_id' => $generation->id]);
+        }
+        foreach (["#{$target->id}", "  # 000{$target->id}  ", (string) $target->id] as $search) {
+            $this->actingAs($teacher)->get(route('questions.index', ['search' => $search]))
+                ->assertOk()->assertInertia(fn (Assert $page) => $page
+                ->has('questions.data', 1)->where('questions.data.0.id', $target->id));
+        }
+        foreach (['#0', '#abc', '#999999999999999999999999999999', '#1 OR 1=1'] as $search) {
+            $this->get(route('questions.index', ['search' => $search]))
+                ->assertOk()->assertInertia(fn (Assert $page) => $page->has('questions.data', 0));
+        }
+    }
+
+    public function test_hash_id_search_finds_story_bundle_and_respects_archive_visibility(): void
+    {
+        [$teacher, $competency] = $this->teacherAndCompetency();
+        $first = $this->question($teacher, $competency);
+        $target = $this->question($teacher, $competency);
+        $decoy = $this->question($teacher, $competency);
+        $decoy->update(['prompt' => "Soal dengan angka {$target->id}."]);
+        $generation = AiGeneration::create([
+            'school_id' => $teacher->school_id, 'requested_by' => $teacher->id,
+            'type' => AiGenerationType::StoryQuestions, 'status' => AiGenerationStatus::Completed,
+            'provider' => 'manual', 'model' => 'manual', 'input_hash' => hash('sha256', 'toa-story-id-search'),
+            'request_payload' => ['format' => 'story'], 'result_payload' => ['question_ids' => [$first->id, $target->id]],
+        ]);
+        foreach ([$first, $target] as $question) {
+            $question->update(['story_generation_id' => $generation->id]);
+        }
+        $this->actingAs($teacher)->get(route('questions.index', ['search' => "#{$target->id}"]))
+            ->assertInertia(fn (Assert $page) => $page->has('questions.data', 1)
+                ->where('questions.data.0.id', $first->id));
+        $generation->update(['request_payload' => ['submission_mode' => 'review']]);
+        $this->get(route('questions.index', ['search' => "#{$target->id}"]))
+            ->assertInertia(fn (Assert $page) => $page->has('questions.data', 1)->where('questions.data.0.id', $first->id));
+        $generation->update(['request_payload' => ['format' => 'story']]);
+        $target->update(['status' => QuestionStatus::Archived]);
+        $this->get(route('questions.index', ['search' => "#{$target->id}"]))
+            ->assertInertia(fn (Assert $page) => $page->has('questions.data', 0));
+        $this->get(route('questions.index', ['search' => "#{$target->id}", 'status' => 'archived']))
+            ->assertInertia(fn (Assert $page) => $page->has('questions.data', 1)->where('questions.data.0.id', $target->id));
+        $other = $this->verificationTeacher($teacher, 2);
+        $this->actingAs($other)->get(route('questions.index', ['search' => "#{$target->id}", 'status' => 'archived']))
+            ->assertInertia(fn (Assert $page) => $page->has('questions.data', 0));
+        $target->update(['status' => QuestionStatus::Draft]);
+        $this->get(route('questions.index', ['search' => "#{$target->id}"]))
+            ->assertInertia(fn (Assert $page) => $page->has('questions.data', 0));
+    }
 
     public function test_question_bank_filters_by_teacher_without_exposing_private_drafts(): void
     {
@@ -117,9 +234,9 @@ class QuestionWorkflowTest extends TestCase
         $this->actingAs($otherTeacher)
             ->get(route('questions.show', ['question' => $question, 'student_preview' => 1]))
             ->assertInertia(fn (Assert $page) => $page
-                ->component('Questions/Show')
-                ->where('studentPreview', true));
-        $this->actingAs($otherTeacher)->get(route('questions.edit', $question))->assertForbidden();
+                ->component('Attempts/Show')
+                ->where('preview', true));
+        $this->actingAs($otherTeacher)->get(route('questions.edit', $question))->assertOk();
     }
 
     public function test_draft_is_private_until_submitted_for_review(): void
@@ -2344,6 +2461,155 @@ class QuestionWorkflowTest extends TestCase
         ]);
 
         $this->actingAs($student)->get(route('questions.index'))->assertForbidden();
+    }
+
+    public function test_author_can_delete_question_with_three_verifications(): void
+    {
+        [$author, $competency] = $this->teacherAndCompetency();
+        $question = $this->question($author, $competency);
+        $this->verifyQuestionWithThreeTeachers($question, $author);
+        $this->assertSame(3, $question->verifications()->count());
+
+        $this->actingAs($author)->get(route('questions.show', $question))
+            ->assertInertia(fn (Assert $page) => $page->where('canDelete', true)->where('deletionBlockedReason', null));
+        $this->actingAs($author)->delete(route('questions.destroy', $question))
+            ->assertSessionHasNoErrors()->assertRedirect(route('questions.index'));
+        $this->assertDatabaseMissing('questions', ['id' => $question->id]);
+        $this->assertDatabaseMissing('question_verifications', ['question_id' => $question->id]);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'question.deleted', 'auditable_id' => $question->id]);
+    }
+
+    public function test_only_author_can_delete_verified_generated_question_and_bundle_payload_is_updated(): void
+    {
+        [$author, $competency] = $this->teacherAndCompetency();
+        $question = $this->question($author, $competency);
+        [, $other] = $this->verifyQuestionWithThreeTeachers($question, $author);
+        $generation = AiGeneration::create([
+            'school_id' => $author->school_id,
+            'requested_by' => $author->id,
+            'type' => AiGenerationType::StoryQuestions,
+            'status' => AiGenerationStatus::Completed,
+            'provider' => 'manual',
+            'model' => 'manual',
+            'input_hash' => hash('sha256', 'toa-delete-verified-question'),
+            'request_payload' => ['format' => 'direct'],
+            'result_payload' => ['question_ids' => [$question->id], 'question_count' => 1],
+        ]);
+        $question->update(['story_generation_id' => $generation->id]);
+        $this->actingAs($other)->delete(route('questions.destroy', $question))->assertForbidden();
+        $this->actingAs($other)->delete(route('generated-questions.destroy', [$generation, $question]))->assertForbidden();
+        $this->assertDatabaseHas('questions', ['id' => $question->id]);
+
+        $this->actingAs($author)->from(route('ai-questions.show', $generation))
+            ->delete(route('generated-questions.destroy', [$generation, $question]))->assertSessionHasNoErrors();
+        $this->assertDatabaseMissing('questions', ['id' => $question->id]);
+        $this->assertSame([], $generation->fresh()->result_payload['question_ids']);
+        $this->assertSame(0, $generation->fresh()->result_payload['question_count']);
+    }
+
+    public function test_used_questions_cannot_be_deleted_even_by_the_author(): void
+    {
+        [$author, $competency] = $this->teacherAndCompetency();
+        $question = $this->question($author, $competency);
+        $assessment = Assessment::create([
+            'created_by' => $author->id,
+            'title' => 'Paket TOA dengan soal terpakai',
+            'grade_level' => 6,
+            'duration_minutes' => 60,
+            'status' => 'draft',
+        ]);
+        $assessment->questions()->attach($question->id, ['position' => 1, 'points' => 1]);
+        $this->actingAs($author)->delete(route('questions.destroy', $question))->assertSessionHasErrors('deletion');
+        $this->assertDatabaseHas('questions', ['id' => $question->id]);
+
+        $assessment->questions()->detach($question->id);
+        $attempt = Attempt::create([
+            'public_id' => (string) Str::uuid(),
+            'assessment_id' => $assessment->id,
+            'user_id' => $author->id,
+            'status' => 'submitted',
+            'started_at' => now(),
+        ]);
+        DB::table('attempt_question')->insert([
+            'attempt_id' => $attempt->id, 'question_id' => $question->id, 'position' => 1, 'points' => 1,
+        ]);
+        $this->actingAs($author)->delete(route('questions.destroy', $question))->assertSessionHasErrors('deletion');
+        $this->assertDatabaseHas('questions', ['id' => $question->id]);
+    }
+
+    public function test_admin_can_edit_another_teachers_standalone_stimulus_without_taking_ownership(): void
+    {
+        [$author, $competency] = $this->teacherAndCompetency();
+        $reviewer = User::factory()->create(['role' => UserRole::Admin]);
+        $question = $this->question($author, $competency);
+        $question->update(['status' => QuestionStatus::Review]);
+        $question->verifications()->create(['verifier_id' => $reviewer->id, 'verified_at' => now()]);
+        $this->actingAs($reviewer)->get(route('questions.show', $question))
+            ->assertInertia(fn (Assert $page) => $page->where('canEdit', true)->where('canDelete', false));
+        $this->actingAs($reviewer)->get(route('questions.edit', $question))
+            ->assertInertia(fn (Assert $page) => $page->where('reviewerEditing', true));
+        $payload = $this->payload($competency, 'Pertanyaan diperbaiki verifikator');
+        $payload['intent'] = 'draft';
+        $payload['stimulus'] = 'Stimulus diperbaiki verifikator.';
+        $this->actingAs($reviewer)->put(route('questions.update', $question), $payload)->assertSessionHasNoErrors();
+        $this->assertSame($author->id, $question->fresh()->author_id);
+        $this->assertSame(QuestionStatus::Review, $question->fresh()->status);
+        $this->assertSame($payload['stimulus'], $question->fresh()->stimulus);
+        $this->assertSame(0, $question->verifications()->count());
+        $this->actingAs($reviewer)->delete(route('questions.destroy', $question))->assertForbidden();
+    }
+
+    public function test_verifier_can_edit_review_question_without_taking_ownership_or_keeping_old_verifications(): void
+    {
+        [$author, $competency] = $this->teacherAndCompetency();
+        [$reviewer] = $this->additionalVerificationTeachers($author);
+        $reviewer->update(['school_id' => School::create(['name' => 'Sekolah Verifikator Lain', 'npsn' => '31999009'])->id]);
+        $question = $this->question($author, $competency);
+        $question->update(['status' => QuestionStatus::Review]);
+        $question->verifications()->create(['verifier_id' => $reviewer->id, 'verified_at' => now()]);
+        $this->actingAs($reviewer)->get(route('questions.show', $question))
+            ->assertInertia(fn (Assert $page) => $page->where('canEdit', true)->where('canDelete', false));
+        $this->actingAs($reviewer)->get(route('questions.edit', $question))
+            ->assertInertia(fn (Assert $page) => $page->where('reviewerEditing', true));
+        $payload = $this->payload($competency, 'Pertanyaan diperbaiki verifikator');
+        $payload['intent'] = 'draft';
+        $payload['stimulus'] = 'Stimulus diperbaiki verifikator.';
+        $this->actingAs($reviewer)->put(route('questions.update', $question), $payload)->assertSessionHasNoErrors();
+        $this->assertSame($author->id, $question->fresh()->author_id);
+        $this->assertSame(QuestionStatus::Review, $question->fresh()->status);
+        $this->assertSame($payload['stimulus'], $question->fresh()->stimulus);
+        $this->assertSame(0, $question->verifications()->count());
+        $this->actingAs($reviewer)->delete(route('questions.destroy', $question))->assertForbidden();
+    }
+
+    public function test_verifier_edit_of_published_question_creates_review_revision_and_preserves_original(): void
+    {
+        [$author, $competency] = $this->teacherAndCompetency();
+        $question = $this->question($author, $competency);
+        [, $reviewer] = $this->verifyQuestionWithThreeTeachers($question, $author);
+        $generation = AiGeneration::create([
+            'school_id' => $author->school_id, 'requested_by' => $author->id,
+            'type' => AiGenerationType::StoryQuestions, 'status' => AiGenerationStatus::Completed,
+            'provider' => 'manual', 'model' => 'manual', 'input_hash' => hash('sha256', 'toa-verifier-revision'),
+            'request_payload' => ['source' => 'manual', 'submission_mode' => 'review'],
+            'result_payload' => ['question_ids' => [$question->id], 'question_count' => 1],
+        ]);
+        $question->update(['story_generation_id' => $generation->id]);
+        $originalPrompt = $question->prompt;
+        $this->actingAs($reviewer)->put(route('questions.update', $question), $this->payload($competency, 'Revisi guru verifikator'))
+            ->assertSessionHasNoErrors();
+        $revision = Question::where('revision_of_id', $question->id)->sole();
+        $this->assertSame($author->id, $revision->author_id);
+        $this->assertSame(QuestionStatus::Review, $revision->status);
+        $this->assertSame(0, $revision->verifications()->count());
+        $this->assertSame([$revision->id], $generation->fresh()->result_payload['question_ids']);
+        $this->assertSame($originalPrompt, $question->fresh()->prompt);
+        $this->assertSame(QuestionStatus::Published, $question->fresh()->status);
+        $this->assertSame(3, $question->verifications()->count());
+        $question->update(['status' => QuestionStatus::Draft, 'metadata' => ['verification_locked' => true]]);
+        $this->actingAs($reviewer)->get(route('questions.edit', $question))->assertNotFound();
+        $this->actingAs($reviewer)->put(route('questions.update', $question), $this->payload($competency, 'Tidak boleh'))
+            ->assertNotFound();
     }
 
     private function teacherAndCompetency(): array

@@ -17,7 +17,7 @@ use App\Services\NotificationAudience;
 use App\Services\QuestionOrderService;
 use App\Services\QuestionSnapshotService;
 use App\Services\QuestionVerificationService;
-use App\Support\StorageUrl;
+use App\Services\StudentQuestionPresenter;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\RedirectResponse;
@@ -146,7 +146,7 @@ class AssessmentController extends Controller
         $subCompetencies = [];
         if ($user->hasRole(UserRole::Admin, UserRole::Teacher)) {
             $subCompetencies = Competency::query()
-                ->whereNotNull('parent_id')
+                ->where(fn ($query) => $query->whereNotNull('parent_id')->orWhereDoesntHave('children'))
                 ->get(['id', 'parent_id', 'code', 'name', 'grade_level', 'subject_id'])
                 ->keyBy('id');
         }
@@ -178,7 +178,6 @@ class AssessmentController extends Controller
                     ? $a->questions
                         ->pluck('competency')
                         ->filter()
-                        ->filter(fn ($c) => $c->parent_id !== null) // only sub-competencies
                         ->groupBy('id')
                         ->map->count()
                     : null,
@@ -242,13 +241,12 @@ class AssessmentController extends Controller
         $coverageMap = $questions
             ->pluck('competency')
             ->filter()
-            ->filter(fn ($c) => $c->parent_id !== null)
             ->groupBy('id')
             ->map->count();
 
         // Relevant sub-competencies for this subject and grade level
         $subCompetencies = Competency::query()
-            ->whereNotNull('parent_id')
+            ->where(fn ($query) => $query->whereNotNull('parent_id')->orWhereDoesntHave('children'))
             ->where('grade_level', $assessment->grade_level)
             ->when($assessment->subject_id, fn ($q) => $q->where('subject_id', $assessment->subject_id))
             ->with('parent:id,name')
@@ -439,126 +437,10 @@ class AssessmentController extends Controller
                     'show_navigation' => (bool) data_get($settings, 'show_navigation', true),
                     'require_all_answers' => (bool) data_get($settings, 'require_all_answers', false),
                 ],
-                'questions' => $questions->values()->map(function (Question $question, int $questionIndex) use ($previewKey, $shuffleOptions, $snapshotService): array {
-                    $snapshot = $snapshotService->forQuestion($question);
-                    $type = QuestionType::from($snapshot['type']);
-                    $metadata = $snapshot['metadata'] ?? [];
-                    $options = collect($snapshot['options'] ?? []);
-
-                    if ($shuffleOptions) {
-                        $options = $options->sortBy(
-                            fn (array $option): string => hash('sha256', "{$previewKey}:question:{$question->id}:option:{$option['id']}"),
-                        )->values();
-                    }
-
-                    $matching = null;
-                    if ($type === QuestionType::Matching) {
-                        $pairs = collect($metadata['matching_pairs'] ?? []);
-                        $rightItems = $pairs->map(fn (array $pair): array => [
-                            'id' => $pair['right_id'],
-                            'content' => $pair['right'],
-                        ])->merge(collect($metadata['matching_distractors'] ?? [])->map(fn (array $distractor): array => [
-                            'id' => $distractor['id'],
-                            'content' => $distractor['content'],
-                        ]));
-
-                        if ($shuffleOptions) {
-                            $rightItems = $rightItems->sortBy(
-                                fn (array $item): string => hash('sha256', "{$previewKey}:question:{$question->id}:match:{$item['id']}"),
-                            );
-                        }
-
-                        $matching = [
-                            'left_items' => $pairs->map(fn (array $pair): array => [
-                                'id' => $pair['left_id'],
-                                'content' => $pair['left'],
-                            ])->values(),
-                            'right_items' => $rightItems->values(),
-                        ];
-                    }
-
-                    $matrix = null;
-                    if ($type === QuestionType::CategoryMatrix) {
-                        $columns = collect($metadata['matrix_columns'] ?? []);
-                        if ($shuffleOptions) {
-                            $columns = $columns->sortBy(
-                                fn (array $column): string => hash('sha256', "{$previewKey}:question:{$question->id}:matrix:{$column['id']}"),
-                            );
-                        }
-
-                        $matrix = [
-                            'columns' => $columns->map(fn (array $column): array => [
-                                'id' => $column['id'],
-                                'label' => $column['label'],
-                            ])->values(),
-                            'rows' => collect($metadata['matrix_rows'] ?? [])->map(fn (array $row): array => [
-                                'id' => $row['id'],
-                                'statement' => $row['statement'],
-                                'image_url' => $this->storedImageUrl(data_get($row, 'illustration')),
-                                'image_alt' => data_get($row, 'illustration.alt'),
-                            ])->values(),
-                        ];
-                    }
-
-                    return [
-                        'id' => $question->id,
-                        'type' => $type->value,
-                        'stimulus' => $snapshot['stimulus'],
-                        'stimulus_text_style' => $metadata['stimulus_text_style'] ?? null,
-                        'stimulus_visual' => $metadata['stimulus_visual'] ?? null,
-                        'stimulus_visuals' => $metadata['stimulus_visuals'] ?? null,
-                        'illustration_url' => $snapshotService->illustrationUrl($snapshot),
-                        'secondary_illustration_url' => $snapshotService->secondaryIllustrationUrl($snapshot),
-                        'additional_illustration_urls' => $snapshotService->additionalIllustrationUrls($snapshot),
-                        'illustration_display' => [
-                            'source' => data_get($metadata, 'illustration.source'),
-                            'width' => (int) data_get($metadata, 'illustration.display_width', 800),
-                            'height' => (int) data_get($metadata, 'illustration.display_height', 450),
-                            'text_position' => (int) data_get($metadata, 'illustration.text_position', 0),
-                            'document_x' => (float) data_get($metadata, 'illustration.document_x', 8),
-                            'document_y' => (float) data_get($metadata, 'illustration.document_y', 18),
-                            'zoom' => (float) data_get($metadata, 'illustration.display_zoom', 1),
-                            'offset_x' => (float) data_get($metadata, 'illustration.display_offset_x', 0),
-                            'offset_y' => (float) data_get($metadata, 'illustration.display_offset_y', 0),
-                        ],
-                        'secondary_illustration_display' => [
-                            'width' => (int) data_get($metadata, 'secondary_illustration.display_width', 320),
-                            'document_x' => (float) data_get($metadata, 'secondary_illustration.document_x', 48),
-                            'document_y' => (float) data_get($metadata, 'secondary_illustration.document_y', 48),
-                            'alt' => data_get($metadata, 'secondary_illustration.alt', 'Gambar stimulus kedua'),
-                        ],
-                        'additional_illustration_displays' => collect(data_get($metadata, 'additional_illustrations', []))->map(fn (array $illustration): array => [
-                            'width' => (int) ($illustration['display_width'] ?? 320),
-                            'document_x' => (float) ($illustration['document_x'] ?? 20),
-                            'document_y' => (float) ($illustration['document_y'] ?? 20),
-                            'alt' => $illustration['alt'] ?? 'Gambar stimulus tambahan',
-                        ])->values(),
-                        'prompt' => $snapshot['prompt'],
-                        'position' => $questionIndex + 1,
-                        'matching' => $matching,
-                        'matrix' => $matrix,
-                        'options' => $options->values()->map(fn (array $option, int $optionIndex): array => [
-                            'id' => $option['id'],
-                            'label' => chr(65 + $optionIndex),
-                            'content' => $option['content'],
-                            'image_url' => $this->storedImageUrl(data_get($metadata, 'option_illustrations.'.((int) ($option['position'] ?? 0) - 1))),
-                            'image_alt' => data_get($metadata, 'option_illustrations.'.((int) ($option['position'] ?? 0) - 1).'.alt'),
-                        ]),
-                        'response' => null,
-                    ];
-                }),
+                'questions' => $questions->values()->map(fn (Question $question, int $questionIndex): array => app(StudentQuestionPresenter::class)
+                    ->present($question, $questionIndex, $previewKey, $shuffleOptions, null)),
             ],
         ]);
-    }
-
-    private function storedImageUrl(mixed $illustration): ?string
-    {
-        $disk = data_get($illustration, 'disk');
-        $path = data_get($illustration, 'path');
-
-        return is_string($disk) && $disk !== '' && is_string($path) && $path !== ''
-            ? StorageUrl::for($disk, $path)
-            : null;
     }
 
     public function removeQuestion(Request $request, Assessment $assessment, Question $question): RedirectResponse
@@ -628,6 +510,7 @@ class AssessmentController extends Controller
             $generation = AiGeneration::findOrFail($data['story_generation_id']);
             $questions = Question::query()
                 ->where('story_generation_id', $generation->id)
+                ->whereIn('id', data_get($generation->result_payload, 'question_ids', []))
                 ->whereNull('superseded_by_id')
                 ->orderBy('id')
                 ->get();
@@ -709,6 +592,7 @@ class AssessmentController extends Controller
             'assessment' => [
                 'id' => $assessment->id,
                 'subject_id' => $assessment->subject_id,
+                'deletion_blocked_reason' => $this->deletionBlockedReason($assessment),
                 'title' => $assessment->title,
                 'description' => $assessment->description ?? '',
                 'grade_level' => $assessment->grade_level,
@@ -731,7 +615,6 @@ class AssessmentController extends Controller
                 'competency_coverage' => $assessment->questions
                     ->pluck('competency')
                     ->filter()
-                    ->filter(fn ($c) => $c->parent_id !== null)
                     ->groupBy('id')
                     ->map->count(),
             ],
@@ -769,6 +652,37 @@ class AssessmentController extends Controller
 
         return to_route('assessments.index')
             ->with('success', 'Perubahan paket disimpan sebagai draft dan perlu diterbitkan ulang.');
+    }
+
+    public function destroy(Request $request, Assessment $assessment): RedirectResponse
+    {
+        $this->ensureEditable($request, $assessment);
+
+        DB::transaction(function () use ($assessment): void {
+            $assessment = Assessment::query()->lockForUpdate()->findOrFail($assessment->id);
+            if ($reason = $this->deletionBlockedReason($assessment)) {
+                throw ValidationException::withMessages(['deletion' => $reason]);
+            }
+
+            // Keep generated bundles in the question bank when deleting their package.
+            AiGeneration::query()->where('assessment_id', $assessment->id)->update(['assessment_id' => null]);
+            $assessment->delete();
+        });
+
+        return to_route('assessments.index')->with('success', 'Paket berhasil dihapus. Soal tetap tersedia di bank soal.');
+    }
+
+    private function deletionBlockedReason(Assessment $assessment): ?string
+    {
+        if ($assessment->attempts()->exists()) {
+            return 'Paket tidak dapat dihapus karena sudah memiliki riwayat pengerjaan siswa.';
+        }
+
+        if ($assessment->schedules()->exists()) {
+            return 'Paket tidak dapat dihapus karena masih memiliki jadwal. Hapus jadwal terkait terlebih dahulu.';
+        }
+
+        return null;
     }
 
     public function publish(
@@ -1130,7 +1044,7 @@ class AssessmentController extends Controller
             'competencies' => Competency::query()
                 ->orderBy('grade_level')
                 ->orderBy('code')
-                ->get(['id', 'parent_id', 'code', 'name', 'grade_level', 'subject_id']),
+                ->get(['id', 'parent_id', 'code', 'name', 'grade_level', 'subject_id', 'domain']),
             'questions' => Question::query()
                 ->where(fn ($query) => $query
                     ->whereIn('status', $this->attachableQuestionStatuses($request))

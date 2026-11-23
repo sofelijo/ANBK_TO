@@ -4,11 +4,13 @@ namespace App\Http\Controllers;
 
 use App\Enums\AiGenerationStatus;
 use App\Enums\AiGenerationType;
+use App\Enums\AssessmentStatus;
 use App\Enums\QuestionStatus;
 use App\Enums\QuestionType;
 use App\Enums\UserRole;
 use App\Jobs\GenerateStoryQuestions;
 use App\Models\AiGeneration;
+use App\Models\Assessment;
 use App\Models\Competency;
 use App\Models\Question;
 use App\Models\QuestionBlueprint;
@@ -17,18 +19,25 @@ use App\Services\AI\AiManager;
 use App\Services\AI\StoryIllustrationService;
 use App\Services\AuditLogger;
 use App\Services\IndonesianBundleConfiguration;
+use App\Services\QuestionDeletionService;
 use App\Services\QuestionDuplicateDetector;
+use App\Services\QuestionEditingAccess;
 use App\Services\QuestionTypeConfiguration;
 use App\Services\QuestionVerificationService;
+use App\Services\SharedStimulusService;
+use App\Services\StimulusAssetService;
+use App\Services\StudentQuestionPreview;
 use App\Services\TeacherAiQuota;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Throwable;
 
 class AiStoryQuestionController extends Controller
 {
@@ -572,6 +581,7 @@ class AiStoryQuestionController extends Controller
         AiGeneration $generation,
         StoryIllustrationService $illustrationService,
         QuestionTypeConfiguration $questionTypeConfiguration,
+        QuestionDeletionService $deletionService,
     ): Response {
         $this->ensureAccessible($request, $generation);
         $this->markStaleGenerationAsFailed($generation);
@@ -595,7 +605,7 @@ class AiStoryQuestionController extends Controller
         $questions = Question::query()
             ->whereIn('id', $questionIds)
             ->with([
-                'competency:id,code,name,grade_level',
+                'competency:id,code,name,grade_level,subject_id',
                 'questionBlueprint:id,code,name',
                 'author:id,name',
                 'approver:id,name',
@@ -605,11 +615,19 @@ class AiStoryQuestionController extends Controller
             ->get()
             ->sortBy(fn (Question $question) => array_search($question->id, $questionIds, true))
             ->values();
+
+        $studentPreview = app(StudentQuestionPreview::class);
+        $previewTitle = data_get($generation->result_payload, 'title') ?: data_get($generation->request_payload, 'theme') ?: 'Pratinjau bundel';
+        if (in_array($request->query('preview'), ['1', 'full'], true) || $request->boolean('student_preview')) {
+            return $studentPreview->render($questions, "bundle-preview:{$generation->id}", $previewTitle);
+        }
         $ownsBundle = $generation->requested_by === $request->user()->id;
 
         $hasDraftQuestions = $questions->contains(fn (Question $q): bool => $q->status === QuestionStatus::Draft);
         $hasReviewQuestions = $questions->contains(fn (Question $q): bool => $q->status === QuestionStatus::Review);
         $allPublished = $questions->isNotEmpty() && $questions->every(fn (Question $q): bool => $q->status === QuestionStatus::Published);
+
+        $allArchived = $questions->isNotEmpty() && $questions->every(fn (Question $q): bool => $q->status === QuestionStatus::Archived);
 
         $isExplicitDraftMode = data_get($generation->request_payload, 'submission_mode') === 'draft';
         $isExplicitReviewMode = data_get($generation->request_payload, 'submission_mode') === 'review';
@@ -618,15 +636,17 @@ class AiStoryQuestionController extends Controller
             || (! $isExplicitReviewMode && ($hasDraftQuestions || $questions->contains(fn (Question $question): bool => (bool) data_get($question->metadata, 'verification_locked', false))))
         );
 
-        $verificationLocked = $isDraft;
+        $verificationLocked = $isDraft || $allArchived;
 
         $canSubmitForReview = $ownsBundle
+            && ! $allArchived
             && ! $allPublished
             && $isDraft
             && $questions->isNotEmpty()
             && data_get($generation->request_payload, 'draft_complete', true) !== false;
 
         $canRevertToDraft = $ownsBundle
+            && ! $allArchived
             && ! $allPublished
             && ! $isDraft;
 
@@ -644,7 +664,7 @@ class AiStoryQuestionController extends Controller
             ->get(['id', 'code', 'name', 'description']) : [];
 
         $canDeleteBundle = $ownsBundle
-            && ! $questions->contains(fn (Question $q): bool => $q->status === QuestionStatus::Published || $q->assessments()->exists());
+            && $questions->every(fn (Question $q): bool => $q->author_id === $request->user()->id && $deletionService->blockedReason($q) === null);
 
         $school = $request->user()->school;
         $questionTypes = $request->user()->hasRole(UserRole::Admin)
@@ -658,7 +678,48 @@ class AiStoryQuestionController extends Controller
                 'active' => true,
             ])->all());
 
+        $canAddToPackage = data_get($generation->request_payload, 'format') !== 'direct'
+            && $generation->status === AiGenerationStatus::Completed
+            && $questions->isNotEmpty()
+            && $request->user()->hasRole(UserRole::Admin, UserRole::Teacher)
+            && $questions->every(fn (Question $question): bool => $question->superseded_by_id === null
+                && ($question->status === QuestionStatus::Published
+                    || ($request->user()->hasRole(UserRole::Admin)
+                        && in_array($question->status, [QuestionStatus::Draft, QuestionStatus::Review], true))));
+
+        $packageUsage = $questions->isEmpty() ? collect() : Assessment::query()
+            ->whereHas('questions', fn ($query) => $query->whereIn('questions.id', $questions->modelKeys()))
+            ->withCount(['questions as bundle_questions_count' => fn ($query) => $query->whereIn('questions.id', $questions->modelKeys())])
+            ->latest()
+            ->get(['id', 'title', 'status'])
+            ->map(fn (Assessment $assessment): array => [
+                'id' => $assessment->id,
+                'title' => $assessment->title,
+                'status' => $assessment->status->value,
+                'bundleQuestionsCount' => $assessment->bundle_questions_count,
+            ]);
+
+        $availablePackages = ! $canAddToPackage ? collect() : Assessment::query()
+            ->whereIn('status', [AssessmentStatus::Draft, AssessmentStatus::Published])
+            ->when(! $request->user()->hasRole(UserRole::Admin), fn ($query) => $query
+                ->whereDoesntHave('questions', fn ($questions) => $questions
+                    ->where('questions.status', QuestionStatus::Draft)
+                    ->where('questions.author_id', '!=', $request->user()->id)))
+            ->whereNotIn('id', $packageUsage->where('bundleQuestionsCount', $questions->count())->pluck('id'))
+            ->latest()
+            ->get(['id', 'title', 'status', 'subject_id', 'grade_level'])
+            ->filter(fn (Assessment $assessment): bool => $questions->every(fn (Question $question): bool => $question->grade_level === $assessment->grade_level
+                && ($assessment->subject_id === null || $question->competency->subject_id === $assessment->subject_id)))
+            ->map(fn (Assessment $assessment): array => [
+                'id' => $assessment->id,
+                'title' => $assessment->title,
+                'status' => $assessment->status->value,
+            ])->values();
+
         return Inertia::render('Questions/StoryShow', [
+            'canAddToPackage' => $canAddToPackage,
+            'packageUsage' => $packageUsage,
+            'availablePackages' => $availablePackages,
             'generation' => [
                 ...$generation->only(['id', 'status', 'request_payload', 'result_payload', 'created_at']),
                 'error' => $generation->status === AiGenerationStatus::Failed
@@ -668,12 +729,22 @@ class AiStoryQuestionController extends Controller
             'questions' => $questions->map(fn (Question $question): array => [
                 ...$question->toArray(),
                 'verification' => $this->verificationSummary($question, $request),
+                'can_edit' => app(QuestionEditingAccess::class)->question($request->user(), $question),
+                'can_delete' => $question->author_id === $request->user()->id && $deletionService->blockedReason($question) === null,
             ]),
-            'canVerify' => $request->user()->hasRole(UserRole::Teacher) && ! $verificationLocked,
+            'canVerify' => $request->user()->hasRole(UserRole::Admin, UserRole::Teacher) && ! $verificationLocked,
             'verificationLocked' => $verificationLocked,
             'canSubmitForReview' => $canSubmitForReview,
             'canRevertToDraft' => $canRevertToDraft,
+            'studentPreviewAttempt' => $studentPreview->attempt($questions, "bundle-preview:{$generation->id}", $previewTitle),
             'isAuthor' => $ownsBundle,
+            'stimulusSvgTemplates' => app(SharedStimulusService::class)->stimulusSvgTemplates(),
+            'canEditStimulus' => app(QuestionEditingAccess::class)->bundle($request->user(), $generation, $questions),
+            'draftEditUrl' => $ownsBundle && $isDraft && $isExplicitDraftMode
+                && data_get($generation->request_payload, 'source') === 'manual'
+                && $subject?->code === 'BIND'
+                    ? route('manual-story-bundles.create', ['subject_id' => $subject->id, 'draft_id' => $generation->id], absolute: false)
+                    : null,
             'canDeleteBundle' => $canDeleteBundle,
             'availableCompetencies' => $availableCompetencies,
             'availableBlueprints' => $availableBlueprints,
@@ -737,6 +808,8 @@ class AiStoryQuestionController extends Controller
 
         $questions = Question::query()
             ->where('story_generation_id', $generation->id)
+            ->whereNull('superseded_by_id')
+            ->where('status', '!=', QuestionStatus::Archived)
             ->get();
 
         if ($questions->isEmpty()) {
@@ -811,7 +884,13 @@ class AiStoryQuestionController extends Controller
 
         $questions = Question::query()
             ->where('story_generation_id', $generation->id)
+            ->whereNull('superseded_by_id')
+            ->where('status', '!=', QuestionStatus::Archived)
             ->get();
+
+        if ($questions->isEmpty()) {
+            throw ValidationException::withMessages(['generation' => 'Bundel tidak memiliki soal aktif.']);
+        }
 
         if ($questions->isNotEmpty() && $questions->every(fn (Question $q): bool => $q->status === QuestionStatus::Published)) {
             throw ValidationException::withMessages([
@@ -848,81 +927,120 @@ class AiStoryQuestionController extends Controller
         Request $request,
         AiGeneration $generation,
         AuditLogger $auditLogger,
+        StimulusAssetService $assetService,
+        QuestionEditingAccess $editingAccess,
     ): RedirectResponse {
         $this->ensureAccessible($request, $generation);
-
-        abort_unless(
-            $generation->requested_by === $request->user()->id,
-            403,
-            'Hanya pembuat bundle yang dapat mengubah stimulus.',
-        );
-
+        $questions = Question::whereIn('id', data_get($generation->result_payload, 'question_ids', []))->with('options')->get();
+        abort_unless($editingAccess->bundle($request->user(), $generation, $questions), 403, 'Hanya pembuat bundel, admin, atau guru verifikator yang dapat mengubah stimulus.');
+        abort_if($questions->contains(fn ($question) => $question->superseded_by_id !== null), 409, 'Gunakan versi bundle yang terbaru untuk mengedit stimulus.');
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:255'],
             'story' => ['required', 'string', 'max:20000'],
+            ...$assetService->rules(),
         ]);
+        $assets = $assetService->resolve($request, $validated, $questions->first()?->metadata ?? []);
+        try {
+            $savedGeneration = DB::transaction(function () use ($request, $generation, $validated, $assets, $assetService, $auditLogger, $editingAccess): AiGeneration {
+                $generation = AiGeneration::query()->lockForUpdate()->findOrFail($generation->id);
+                $questions = Question::whereIn('id', data_get($generation->result_payload, 'question_ids', []))->lockForUpdate()->with('options')->get();
+                abort_unless($editingAccess->bundle($request->user(), $generation, $questions), 403);
+                abort_if($questions->contains(fn ($question) => $question->superseded_by_id !== null), 409);
 
-        $payload = $generation->result_payload ?? [];
-        $payload['title'] = $validated['title'];
-        $payload['story'] = $validated['story'];
-
-        if (isset($payload['story_paragraphs'])) {
-            $payload['story_paragraphs'] = array_values(array_filter(
-                preg_split("/\r\n|\n|\r/", $validated['story']),
-                fn ($line) => trim($line) !== ''
-            ));
-        }
-
-        DB::transaction(function () use ($generation, $payload, $validated): void {
-            $generation->update(['result_payload' => $payload]);
-
-            $questionIds = data_get($payload, 'question_ids', []);
-            if (! empty($questionIds)) {
-                Question::query()
-                    ->whereIn('id', $questionIds)
-                    ->update([
-                        'stimulus' => $validated['story'],
+                $protected = $questions->contains(fn (Question $question): bool => $question->status === QuestionStatus::Published
+                    || $question->assessments()->where(fn ($query) => $query->where('assessments.status', AssessmentStatus::Published)
+                        ->orWhereHas('attempts')->orWhereNotNull('assessment_question.snapshot'))->exists()
+                    || DB::table('attempt_question')->where('question_id', $question->id)->exists()
+                    || DB::table('attempt_answers')->where('question_id', $question->id)->exists());
+                $requestPayload = $generation->request_payload ?? [];
+                $mode = data_get($requestPayload, 'submission_mode') === 'draft' ? 'draft' : 'review';
+                $requestPayload['submission_mode'] = $mode;
+                $requestPayload['theme'] = $validated['title'];
+                $requestPayload['has_stimulus_image'] = count($assets['illustrations']) > 0;
+                $requestPayload['stimulus_text_style'] = $assets['textStyle'];
+                $target = $generation;
+                if ($protected) {
+                    $target = $generation->replicate();
+                    $target->input_hash = hash('sha256', (string) Str::uuid());
+                    $target->save();
+                }
+                $ids = [];
+                foreach (data_get($generation->result_payload, 'question_ids', []) as $id) {
+                    $question = $questions->firstWhere('id', $id);
+                    if (! $question) {
+                        continue;
+                    }
+                    $metadata = $assetService->metadata($question->metadata ?? [], $assets);
+                    $metadata['verification_locked'] = $mode === 'draft';
+                    if ($protected) {
+                        $updated = $question->replicate(['approved_by', 'approved_at', 'superseded_by_id']);
+                        $updated->revision_of_id = $question->id;
+                        $updated->version = $question->version + 1;
+                        $updated->story_generation_id = $target->id;
+                    } else {
+                        $updated = $question;
+                    }
+                    $updated->fill([
+                        'stimulus' => $validated['story'], 'metadata' => $metadata,
+                        'status' => $mode === 'draft' ? QuestionStatus::Draft : QuestionStatus::Review,
+                        'approved_by' => null, 'approved_at' => null,
                     ]);
-            }
-        });
+                    $updated->save();
+                    if ($protected) {
+                        foreach ($question->options as $option) {
+                            $copy = $option->replicate();
+                            $copy->question_id = $updated->id;
+                            $copy->save();
+                        }
+                    } else {
+                        $updated->verifications()->delete();
+                    }
+                    $ids[] = $updated->id;
+                }
+                $payload = $generation->result_payload ?? [];
+                $payload['title'] = $validated['title'];
+                $payload['story'] = $validated['story'];
+                $payload['question_ids'] = $ids;
+                $payload['question_count'] = count($ids);
+                if (isset($payload['story_paragraphs'])) {
+                    $payload['story_paragraphs'] = array_values(array_filter(preg_split('/\R/u', $validated['story']), fn ($line) => trim($line) !== ''));
+                }
+                $target->update(['request_payload' => $requestPayload, 'result_payload' => $payload]);
+                $auditLogger->log($request, 'story_generation.stimulus_updated', $target, [
+                    'title' => $validated['title'], 'source_generation_id' => $generation->id, 'revision_created' => $protected,
+                ]);
 
-        $auditLogger->log($request, 'story_generation.stimulus_updated', $generation, [
-            'title' => $validated['title'],
-        ]);
+                return $target;
+            });
+        } catch (Throwable $exception) {
+            foreach ($assets['uploaded'] as $image) {
+                Storage::disk($image['disk'])->delete($image['path']);
+            }
+            throw $exception;
+        }
+        if (! $savedGeneration->is($generation)) {
+            return to_route('story-questions.show', $savedGeneration)->with('success', 'Revisi stimulus disimpan untuk verifikasi ulang. Versi yang sudah dipakai tetap tersimpan.');
+        }
 
         return back()->with('success', 'Stimulus berhasil diperbarui untuk seluruh soal dalam bundel.');
     }
 
-    public function destroy(Request $request, AiGeneration $generation, AuditLogger $auditLogger): RedirectResponse
+    public function destroy(Request $request, AiGeneration $generation, AuditLogger $auditLogger, QuestionDeletionService $deletionService): RedirectResponse
     {
         $this->ensureAccessible($request, $generation);
         abort_unless(
             $generation->requested_by === $request->user()->id,
             403,
-            'Hanya pembuat bundle atau admin yang dapat menghapus bundle.',
+            'Hanya pembuat bundle yang dapat menghapus bundle.',
         );
 
         $questions = Question::query()
             ->where('story_generation_id', $generation->id)
             ->get();
 
-        if ($questions->contains(fn (Question $q): bool => $q->status === QuestionStatus::Published)) {
-            throw ValidationException::withMessages([
-                'generation' => 'Bundle tidak dapat dihapus karena sudah memiliki soal yang terbit.',
-            ]);
-        }
-
-        if ($questions->contains(fn (Question $q): bool => $q->assessments()->exists())) {
-            throw ValidationException::withMessages([
-                'generation' => 'Bundle tidak dapat dihapus karena soal sudah digunakan dalam paket ujian.',
-            ]);
-        }
-
-        DB::transaction(function () use ($generation, $questions): void {
+        DB::transaction(function () use ($request, $generation, $questions, $deletionService, $auditLogger): void {
             foreach ($questions as $question) {
-                $question->options()->delete();
-                $question->verifications()->delete();
-                $question->delete();
+                $deletionService->delete($request, $question, $auditLogger);
             }
             $generation->delete();
         });
@@ -1540,9 +1658,9 @@ PROMPT;
             ]);
         }
 
-        if (! $request->user()->hasRole(UserRole::Teacher)) {
+        if (! $request->user()->hasRole(UserRole::Admin, UserRole::Teacher)) {
             throw ValidationException::withMessages([
-                'generation' => 'Hanya akun guru yang dapat memverifikasi bundle soal.',
+                'generation' => 'Hanya akun guru atau admin yang dapat memverifikasi bundle soal.',
             ]);
         }
 
@@ -1631,7 +1749,10 @@ PROMPT;
 
     private function ensureAccessible(Request $request, AiGeneration $generation): void
     {
-        $isPrivateDraft = data_get($generation->request_payload, 'submission_mode') === 'draft';
+        $isPrivateDraft = data_get($generation->request_payload, 'submission_mode') === 'draft'
+            || (Question::query()->where('story_generation_id', $generation->id)->whereNull('superseded_by_id')->exists()
+                && ! Question::query()->where('story_generation_id', $generation->id)->whereNull('superseded_by_id')
+                    ->whereNotIn('status', [QuestionStatus::Draft, QuestionStatus::Archived])->exists());
 
         abort_unless(
             $generation->type === AiGenerationType::StoryQuestions

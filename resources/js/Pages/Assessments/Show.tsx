@@ -360,13 +360,13 @@ export default function Show({
                     )}
                 </div>
 
-                {/* ── Ringkasan Cakupan Sub-Kompetensi ── */}
+                {/* ── Ringkasan Cakupan Kompetensi ── */}
                 <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-6">
                     <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4">
                         <div>
-                            <h2 className="text-lg font-bold text-slate-900">Komposisi & Cakupan Sub-Kompetensi</h2>
+                            <h2 className="text-lg font-bold text-slate-900">Komposisi & Cakupan Kompetensi</h2>
                             <p className="text-xs text-slate-500">
-                                Melacak kecukupan soal per sub-kompetensi yang ditargetkan dalam paket ini.
+                                Melacak kecukupan soal per kompetensi yang ditargetkan dalam paket ini.
                             </p>
                         </div>
                         <div className="flex items-center gap-3">
@@ -385,7 +385,7 @@ export default function Show({
                     {missingSlots.length > 0 && (
                         <div>
                             <h3 className="text-xs font-bold uppercase tracking-wider text-rose-700 mb-3">
-                                Sub-kompetensi yang BELUM Memiliki Soal ({missingSlots.length})
+                                Kompetensi yang BELUM Memiliki Soal ({missingSlots.length})
                             </h3>
                             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                                 {missingSlots.map((sub) => (
@@ -420,7 +420,7 @@ export default function Show({
                     {fulfilledSlots.length > 0 && (
                         <div>
                             <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-700 mb-3">
-                                Sub-kompetensi yang SUDAH Memiliki Soal ({fulfilledSlots.length})
+                                Kompetensi yang SUDAH Memiliki Soal ({fulfilledSlots.length})
                             </h3>
                             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                                 {fulfilledSlots.map((sub) => (

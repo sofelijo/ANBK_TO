@@ -22,6 +22,7 @@ type Competency = {
     name: string;
     grade_level: number;
     subject_id: number | null;
+    domain: string;
 };
 type CompetencyRow = { competency_id: number; count: number };
 type BlueprintRow = { competency_id: number; type: string; difficulty: number; count: number };
@@ -50,6 +51,7 @@ type AssessmentForm = {
 
 type ExistingAssessment = AssessmentForm & {
     id: number;
+    deletion_blocked_reason: string | null;
     competency_coverage?: Record<number, number>;
 };
 
@@ -85,7 +87,7 @@ export default function Create({ questions, competencies, subjects, assessmentTy
         require_all_answers: true,
     };
 
-    const { data, setData, post, put, processing, errors, transform } = useForm<AssessmentForm>(
+    const { data, setData, post, put, delete: destroy, processing, errors, transform } = useForm<AssessmentForm>(
         assessment
             ? {
                   subject_id: assessment.subject_id ?? '',
@@ -114,27 +116,14 @@ export default function Create({ questions, competencies, subjects, assessmentTy
         !!(assessment?.starts_at || assessment?.ends_at),
     );
 
-    // Sub-competencies are competencies WITH a parent (level 2)
-    const subCompetencies = useMemo(
-        () => competencies.filter((c) => c.parent_id !== null),
-        [competencies],
-    );
-
-    // Root competencies (no parent)
-    const rootCompetencies = useMemo(
-        () => competencies.filter((c) => c.parent_id === null),
-        [competencies],
-    );
-
-    // Sub-competencies filtered by current grade_level and selected subject
-    const availableSubCompetencies = useMemo(
-        () =>
-            subCompetencies.filter((c) => {
-                if (c.grade_level !== data.grade_level) return false;
-                if (!data.subject_id) return true;
-                return c.subject_id === Number(data.subject_id);
-            }),
-        [subCompetencies, data.grade_level, data.subject_id],
+    // Include standalone roots, such as Indonesian bundle competencies.
+    const availableSlotCompetencies = useMemo(
+        () => competencies.filter((competency) =>
+            competency.grade_level === data.grade_level &&
+            (!data.subject_id || competency.subject_id === Number(data.subject_id)) &&
+            (competency.parent_id !== null || !competencies.some((child) => child.parent_id === competency.id)),
+        ),
+        [competencies, data.grade_level, data.subject_id],
     );
 
     const availableQuestions = useMemo(
@@ -221,7 +210,7 @@ export default function Create({ questions, competencies, subjects, assessmentTy
     };
 
     const selectAllSlots = () => {
-        setData('competency_slots', availableSubCompetencies.map((c) => c.id));
+        setData('competency_slots', availableSlotCompetencies.map((c) => c.id));
     };
 
     const clearAllSlots = () => {
@@ -247,25 +236,32 @@ export default function Create({ questions, competencies, subjects, assessmentTy
         }
     };
 
-    // Group sub-competencies by their root parent for display
-    const slotsByRoot = useMemo(() => {
-        const grouped: Record<number, { root: Competency; subs: Competency[] }> = {};
-        availableSubCompetencies.forEach((sub) => {
-            if (!sub.parent_id) return;
-            const root = rootCompetencies.find((r) => r.id === sub.parent_id);
-            if (!root) return;
-            if (!grouped[root.id]) grouped[root.id] = { root, subs: [] };
-            grouped[root.id].subs.push(sub);
+    const deleteAssessment = () => {
+        if (!assessment || assessment.deletion_blocked_reason || processing) return;
+        if (!window.confirm(`Hapus paket "${assessment.title}"? Paket yang dihapus tidak dapat dikembalikan. Soal tetap tersedia di bank soal.`)) return;
+
+        destroy(route('assessments.destroy', assessment.id));
+    };
+
+    const slotGroups = useMemo(() => {
+        const groups = new Map<string, { label: string; items: Competency[] }>();
+        availableSlotCompetencies.forEach((competency) => {
+            const parent = competencies.find((candidate) => candidate.id === competency.parent_id);
+            const key = parent ? `parent-${parent.id}` : `domain-${competency.domain || 'root'}`;
+            if (!groups.has(key)) {
+                groups.set(key, { label: parent?.name || competency.domain || 'Kompetensi utama', items: [] });
+            }
+            groups.get(key)!.items.push(competency);
         });
-        return Object.values(grouped);
-    }, [availableSubCompetencies, rootCompetencies]);
+        return Array.from(groups.entries());
+    }, [availableSlotCompetencies, competencies]);
 
     const coverageMap: Record<number, number> = assessment?.competency_coverage
         ? Object.fromEntries(Object.entries(assessment.competency_coverage).map(([k, v]) => [Number(k), v]))
         : {};
 
-    const allSelected = availableSubCompetencies.length > 0 &&
-        availableSubCompetencies.every((c) => data.competency_slots.includes(c.id));
+    const allSelected = availableSlotCompetencies.length > 0 &&
+        availableSlotCompetencies.every((c) => data.competency_slots.includes(c.id));
 
     return (
         <AuthenticatedLayout
@@ -315,7 +311,7 @@ export default function Create({ questions, competencies, subjects, assessmentTy
                             Mata pelajaran
                             <select
                                 value={data.subject_id}
-                                onChange={(e) => setData('subject_id', e.target.value === '' ? '' : Number(e.target.value))}
+                                onChange={(e) => setData((current) => ({ ...current, subject_id: e.target.value === '' ? '' : Number(e.target.value), competency_slots: [], question_ids: [], competency_rows: [], blueprint_rows: [] }))}
                                 className="mt-1 block w-full rounded-lg border-slate-300 focus:border-emerald-500 focus:ring-emerald-500"
                             >
                                 <option value="">— Semua / tidak dispesifikasi —</option>
@@ -416,14 +412,14 @@ export default function Create({ questions, competencies, subjects, assessmentTy
                     </div>
                 </section>
 
-                {/* ── Section 2: Komposisi sub-kompetensi ── */}
-                {availableSubCompetencies.length > 0 && (
+                {/* ── Section 2: Komposisi kompetensi / bundle ── */}
+                {availableSlotCompetencies.length > 0 && (
                     <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
                         <div className="flex items-start justify-between gap-4">
                             <div>
-                                <h2 className="font-semibold text-slate-900">Komposisi sub-kompetensi</h2>
+                                <h2 className="font-semibold text-slate-900">Komposisi kompetensi / bundle</h2>
                                 <p className="mt-1 text-sm text-slate-500">
-                                    Centang sub-kompetensi yang akan diujikan dalam paket ini. Ini membantu melacak cakupan materi.
+                                    Pilih kompetensi yang wajib tercakup dalam paket. Untuk Bahasa Indonesia, setiap kompetensi utama mewakili jenis bacaan / bundle.
                                 </p>
                             </div>
                             <div className="flex shrink-0 gap-2">
@@ -438,13 +434,13 @@ export default function Create({ questions, competencies, subjects, assessmentTy
                         </div>
 
                         <div className="mt-5 space-y-4">
-                            {slotsByRoot.map(({ root, subs }) => (
-                                <div key={root.id} className="rounded-xl border border-slate-100 bg-slate-50 p-4">
+                            {slotGroups.map(([key, { label, items }]) => (
+                                <div key={key} className="rounded-xl border border-slate-100 bg-slate-50 p-4">
                                     <p className="mb-3 text-xs font-bold uppercase tracking-wide text-slate-500">
-                                        {root.name}
+                                        {label}
                                     </p>
                                     <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                                        {subs.map((sub) => {
+                                        {items.map((sub) => {
                                             const checked = data.competency_slots.includes(sub.id);
                                             const coverageCount = coverageMap[sub.id] ?? 0;
                                             const hasCoverage = coverageCount > 0;
@@ -489,7 +485,7 @@ export default function Create({ questions, competencies, subjects, assessmentTy
 
                         <div className="mt-4 flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
                             <span className="font-semibold text-slate-800">{data.competency_slots.length}</span>
-                            dari {availableSubCompetencies.length} sub-kompetensi dipilih
+                            dari {availableSlotCompetencies.length} kompetensi dipilih
                             {assessment && (
                                 <span className="ml-auto text-xs text-slate-400">
                                     {Object.keys(coverageMap).length} sudah ada soalnya
@@ -590,6 +586,22 @@ export default function Create({ questions, competencies, subjects, assessmentTy
                         <p className="text-xs font-semibold text-rose-600">
                             {errors.title || errors.question_ids}
                         </p>
+                    )}
+                    {assessment && (
+                        <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-left">
+                            <h2 className="text-sm font-semibold text-rose-900">Hapus paket</h2>
+                            <p className="mt-1 text-sm text-rose-700">
+                                {assessment.deletion_blocked_reason || 'Penghapusan paket bersifat permanen. Soal tetap tersedia di bank soal.'}
+                            </p>
+                            <button
+                                type="button"
+                                onClick={deleteAssessment}
+                                disabled={processing || Boolean(assessment.deletion_blocked_reason)}
+                                className="mt-3 rounded-lg border border-rose-300 bg-white px-4 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                                Hapus paket
+                            </button>
+                        </div>
                     )}
                     <div className="flex justify-end gap-3">
                         <Link

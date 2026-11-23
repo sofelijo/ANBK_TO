@@ -19,3 +19,9 @@
 - Run `npm run build` after changing TypeScript or React files.
 - Run the most specific relevant PHPUnit test first, then `php artisan test --compact` before finalizing broad changes.
 - Preserve existing production data and backward compatibility unless the user explicitly requests a migration.
+
+## Deployment
+
+- Follow `README.local.md`: validate locally, commit and push to the repository, then back up production and run `git pull --ff-only` on the server before building and deploying.
+- Do not deploy source files by copying them directly from the local workspace to the server.
+- Preserve and reconcile any uncommitted server changes before pulling; never discard them to force a deployment.

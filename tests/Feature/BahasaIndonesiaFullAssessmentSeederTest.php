@@ -2,12 +2,13 @@
 
 namespace Tests\Feature;
 
-use App\Enums\AssessmentStatus;
 use App\Enums\AiGenerationType;
+use App\Enums\AssessmentStatus;
 use App\Enums\QuestionStatus;
 use App\Enums\QuestionType;
 use App\Models\AiGeneration;
 use App\Models\Assessment;
+use App\Models\Competency;
 use App\Models\User;
 use Database\Seeders\BahasaIndonesiaFullAssessmentSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -17,6 +18,67 @@ use Tests\TestCase;
 class BahasaIndonesiaFullAssessmentSeederTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_indonesian_root_competencies_can_be_selected_and_have_question_coverage(): void
+    {
+        $this->seed();
+        $this->seed(BahasaIndonesiaFullAssessmentSeeder::class);
+
+        $source = Assessment::where('title', 'Try Out Bahasa Indonesia Kelas 6 – Paket Lengkap')->firstOrFail();
+        $viewer = User::findOrFail($source->created_by);
+        $competencies = Competency::where('subject_id', $source->subject_id)
+            ->whereNull('parent_id')->orderBy('code')->get();
+        $this->assertCount(10, $competencies);
+        $slots = $competencies->pluck('id')->all();
+
+        $this->actingAs($viewer)->get(route('assessments.create'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Assessments/Create')
+                ->where('competencies', function ($items) use ($slots): bool {
+                    $roots = collect($items)->whereIn('id', $slots);
+
+                    return $roots->count() === 10 && $roots
+                        ->every(fn ($item) => $item['parent_id'] === null && filled($item['domain']));
+                }));
+
+        $this->actingAs($viewer)->post(route('assessments.store'), [
+            'subject_id' => $source->subject_id,
+            'competency_slots' => $slots,
+            'title' => 'Paket Cakupan Bahasa Indonesia',
+            'grade_level' => 6,
+            'duration_minutes' => 60,
+            'assessment_type' => 'regular',
+            'selection_mode' => 'manual',
+            'question_ids' => $source->questions->pluck('id')->all(),
+            'question_count' => 30,
+            'shuffle_questions' => true,
+            'shuffle_options' => true,
+            'show_navigation' => true,
+            'require_all_answers' => true,
+        ])->assertSessionHasNoErrors()->assertRedirect(route('assessments.index'));
+
+        $assessment = Assessment::where('title', 'Paket Cakupan Bahasa Indonesia')->firstOrFail();
+        $this->assertSame($slots, $assessment->competency_slots);
+        $coverage = $assessment->questions->countBy('competency_id')->all();
+        $this->assertCount(10, $coverage);
+
+        $this->actingAs($viewer)->get(route('assessments.edit', $assessment))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('assessment.competency_slots', $slots)
+                ->where('assessment.competency_coverage', fn ($items) => collect($items)->all() === $coverage));
+
+        $this->actingAs($viewer)->get(route('assessments.show', $assessment))
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('subCompetencies', 10)
+                ->where('subCompetencies', fn ($items) => collect($items)
+                    ->every(fn ($item) => $item['is_selected_slot'] && $item['question_count'] === 3)));
+
+        $this->actingAs($viewer)->get(route('assessments.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('subCompetencies', fn ($items) => collect($items)->whereIn('id', $slots)->count() === 10)
+                ->where('assessments', fn ($items) => collect($items)
+                    ->firstWhere('id', $assessment->id)['competency_coverage'] == $coverage));
+    }
 
     public function test_it_creates_a_complete_indonesian_assessment_without_duplicates(): void
     {

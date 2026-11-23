@@ -10,7 +10,7 @@ type WelcomeProps = PageProps<{
 
 const features = [
     {
-        title: 'Bank Soal Berbantuan AI',
+        title: 'Bank Soal Terpadu',
         description:
             'Guru membuat variasi soal, soal cerita, dan stimulus lebih cepat dengan kendali penuh.',
         icon: '✦',
@@ -92,7 +92,7 @@ export default function Welcome({ auth, canLogin, canRegister }: WelcomeProps) {
                             <div className="mx-auto max-w-4xl text-center">
                                 <div className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-white px-3 py-1.5 text-xs font-bold uppercase tracking-[0.14em] text-emerald-700 shadow-sm">
                                     <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                                    Try Out Adaptif Berbasis AI
+                                    Try Out Adaptif
                                 </div>
                                 <h1 className="mx-auto mt-6 max-w-3xl text-4xl font-black leading-[1.08] tracking-tight text-slate-950 sm:text-5xl lg:text-6xl">
                                     Latihan lebih cerdas,
@@ -103,7 +103,7 @@ export default function Welcome({ auth, canLogin, canRegister }: WelcomeProps) {
                                 <p className="mx-auto mt-6 max-w-2xl text-base leading-8 text-slate-600 sm:text-lg">
                                     Platform try out untuk membantu guru menyusun
                                     soal berkualitas dan membantu siswa memahami
-                                    kemampuan mereka melalui analisis berbantuan AI.
+                                    kemampuan mereka melalui analisis hasil belajar.
                                 </p>
                                 <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
                                     <Link
@@ -200,7 +200,7 @@ export default function Welcome({ auth, canLogin, canRegister }: WelcomeProps) {
                         <div className="flex items-center gap-2 font-semibold text-slate-700">
                             <ApplicationLogo className="h-8 w-8" /> TOA
                         </div>
-                        <p>Platform try out dan pembelajaran berbantuan AI.</p>
+                        <p>Platform try out dan pembelajaran adaptif.</p>
                     </div>
                 </footer>
             </div>

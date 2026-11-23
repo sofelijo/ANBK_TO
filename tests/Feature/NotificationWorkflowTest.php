@@ -6,6 +6,7 @@ use App\Enums\UserRole;
 use App\Models\School;
 use App\Models\User;
 use App\Notifications\ActionNotification;
+use App\Services\NotificationAudience;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
@@ -43,6 +44,39 @@ class NotificationWorkflowTest extends TestCase
             ->assertRedirect()
             ->assertSessionHas('success');
         $this->assertSame(0, $user->fresh()->unreadNotifications()->count());
+    }
+
+    public function test_notification_audience_deduplicates_keys_per_recipient(): void
+    {
+        [$first, $second] = $this->users();
+        $audience = app(NotificationAudience::class);
+        $users = fn () => User::query()->whereKey([$first->id, $second->id]);
+        $key = "registration:teacher's-account";
+
+        $audience->send($users(), new ActionNotification('Pendaftaran TOA', 'Menunggu persetujuan.', '/dashboard', 'warning', $key));
+        $audience->send($users(), new ActionNotification('Pendaftaran TOA', 'Menunggu persetujuan.', '/dashboard', 'warning', $key));
+
+        foreach ([$first, $second] as $recipient) {
+            $this->assertSame(1, $recipient->notifications()->count());
+            $this->assertSame($key, $recipient->notifications()->firstOrFail()->data['key']);
+        }
+
+        $audience->send($users(), new ActionNotification('Pendaftaran kedua', 'Menunggu persetujuan.', '/dashboard', 'warning', 'registration:other'));
+        foreach ([$first, $second] as $recipient) {
+            $this->assertSame(2, $recipient->notifications()->count());
+        }
+    }
+
+    public function test_notification_audience_does_not_deduplicate_notifications_without_keys(): void
+    {
+        [$recipient] = $this->users();
+        $audience = app(NotificationAudience::class);
+
+        foreach (range(1, 2) as $attempt) {
+            $audience->send(User::query()->whereKey($recipient->id), new ActionNotification('Info TOA', 'Informasi baru.', '/dashboard'));
+        }
+
+        $this->assertSame(2, $recipient->notifications()->count());
     }
 
     private function users(): array

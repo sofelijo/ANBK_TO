@@ -186,7 +186,7 @@ export default function Index({
                                         <div className="mt-4 rounded-xl border border-slate-100 bg-slate-50 p-3">
                                             <div className="mb-2 flex items-center justify-between">
                                                 <span className="text-xs font-semibold text-slate-600">
-                                                    Cakupan sub-kompetensi
+                                                    Cakupan kompetensi
                                                 </span>
                                                 <span
                                                     className={`text-xs font-bold ${coveredSlots.length === slots.length ? 'text-emerald-600' : 'text-amber-600'}`}

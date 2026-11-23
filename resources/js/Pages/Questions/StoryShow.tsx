@@ -2,6 +2,9 @@ import QuestionStimulus, { QuestionStimulusData } from '@/Components/QuestionSti
 import InlineQuestionEditor, { InlineEditableQuestion } from '@/Components/InlineQuestionEditor';
 import FormattedText from '@/Components/FormattedText';
 import Modal from '@/Components/Modal';
+import { StimulusEditorImage, stimulusPlainText } from '@/Components/StimulusEditor';
+import SharedQuestionEditor, { ExistingQuestion, QuestionForm, StimulusSvgTemplateOption } from '@/Pages/Questions/Create';
+import { StimulusTextStyle } from '@/Components/StimulusText';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link, router } from '@inertiajs/react';
 import axios from 'axios';
@@ -21,6 +24,8 @@ type Question = InlineEditableQuestion & QuestionStimulusData & {
     prompt: string;
     stimulus?: string;
     status: string;
+    can_delete?: boolean;
+    can_edit?: boolean;
     difficulty: number;
     grade_level: number;
     explanation?: string;
@@ -83,147 +88,7 @@ type AvailableBlueprint = {
     description?: string;
 };
 
-type TextScale = 90 | 100 | 115;
-
-function QuestionInteraction({
-    question,
-    previewOptionAnswers,
-    previewMatrixAnswers,
-    shortAnswers,
-    setShortAnswers,
-    choosePreviewOption,
-    choosePreviewMatrix,
-}: {
-    question: Question;
-    previewOptionAnswers: Record<number, number[]>;
-    previewMatrixAnswers: Record<number, Record<string, string>>;
-    shortAnswers: Record<number, string>;
-    setShortAnswers: React.Dispatch<React.SetStateAction<Record<number, string>>>;
-    choosePreviewOption: (question: Question, optionId: number) => void;
-    choosePreviewMatrix: (questionId: number, rowId: string, columnId: string) => void;
-}) {
-    if (question.type === 'category_matrix' && question.metadata?.matrix_columns && question.metadata.matrix_rows) {
-        return (
-            <div className="mt-5 overflow-x-auto rounded-xl border border-slate-200">
-                <table className="w-full min-w-[430px] table-fixed text-sm">
-                    <thead className="border-b-2 border-slate-700 bg-slate-100">
-                        <tr>
-                            <th className="w-12 p-2.5 text-center">#</th>
-                            <th className="p-2.5 text-left">Pernyataan</th>
-                            {question.metadata.matrix_columns.map((column) => (
-                                <th key={column.id} className="w-20 break-words p-2 text-center">{column.label}</th>
-                            ))}
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {question.metadata.matrix_rows.map((row, rowIndex) => (
-                            <tr key={row.id} className="border-t border-slate-200">
-                                <td className="p-3 text-center font-semibold text-slate-600">{String.fromCharCode(65 + rowIndex)}.</td>
-                                <td className="p-3 leading-6"><FormattedText text={row.statement} />{question.matrix_row_image_urls?.[row.id] && <img src={question.matrix_row_image_urls[row.id]} alt={row.illustration?.alt || "Gambar pernyataan"} className="mt-2 max-h-48 rounded-lg object-contain" />}</td>
-                                {question.metadata?.matrix_columns?.map((column) => {
-                                    const selected = previewMatrixAnswers[question.id]?.[row.id] === column.id;
-                                    return (
-                                        <td key={column.id} className="p-3 text-center">
-                                            <button
-                                                type="button"
-                                                onClick={() => choosePreviewMatrix(question.id, row.id, column.id)}
-                                                aria-label={`${row.statement}: ${column.label}`}
-                                                className={`inline-flex h-8 w-8 items-center justify-center rounded-full border-2 text-sm font-bold transition ${
-                                                    selected ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300 text-transparent hover:border-slate-400'
-                                                }`}
-                                            >
-                                                ✓
-                                            </button>
-                                        </td>
-                                    );
-                                })}
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-            </div>
-        );
-    }
-
-    if (question.type === 'matching' && question.metadata?.matching_pairs) {
-        const choices = [
-            ...question.metadata.matching_pairs.map((pair) => ({ id: pair.right_id, content: pair.right })),
-            ...(question.metadata.matching_distractors || []).map((item) => ({ id: item.id, content: item.content })),
-        ];
-        return (
-            <div className="mt-5 space-y-3">
-                {question.metadata.matching_pairs.map((pair, index) => (
-                    <label key={pair.left_id} className="grid gap-2 rounded-xl border border-slate-200 p-3 text-sm sm:grid-cols-2 sm:items-center">
-                        <span><strong className="mr-2 text-slate-500">{index + 1}.</strong><FormattedText text={pair.left} /></span>
-                        <select
-                            aria-label={`Pasangan untuk ${pair.left}`}
-                            value={previewMatrixAnswers[question.id]?.[pair.left_id] || ''}
-                            onChange={(event) => choosePreviewMatrix(question.id, pair.left_id, event.target.value)}
-                            className="w-full rounded-lg border-slate-300 text-sm focus:border-indigo-500 focus:ring-indigo-500"
-                        >
-                            <option value="">Pilih pasangan</option>
-                            {choices.map((choice) => <option key={choice.id} value={choice.id}>{choice.content}</option>)}
-                        </select>
-                    </label>
-                ))}
-            </div>
-        );
-    }
-
-    if (question.options.length > 0) {
-        return (
-            <div className="mt-5 space-y-3">
-                {question.options.map((option, optionIndex) => {
-                    const selected = (previewOptionAnswers[question.id] || []).includes(option.id);
-                    return (
-                        <button
-                            key={option.id}
-                            type="button"
-                            onClick={() => choosePreviewOption(question, option.id)}
-                            className={`flex w-full items-center gap-3 rounded-xl border p-4 text-left transition ${
-                                selected
-                                    ? 'border-emerald-500 bg-emerald-50 ring-1 ring-emerald-500'
-                                    : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
-                            }`}
-                        >
-                            {question.type === 'multiple_choice' ? (
-                                <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded border-2 text-sm font-bold ${selected ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-300 text-transparent'}`}>
-                                    ✓
-                                </span>
-                            ) : (
-                                <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-sm font-bold ${selected ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-300 text-slate-600'}`}>
-                                    {option.label}
-                                </span>
-                            )}
-                            <span className="min-w-0 text-left"><FormattedText text={option.content} className="text-sm leading-6 text-slate-800" />{question.option_image_urls?.[optionIndex] && <img src={question.option_image_urls[optionIndex] || undefined} alt={question.metadata?.option_illustrations?.[optionIndex]?.alt || `Gambar pilihan ${option.label}`} className="mt-2 max-h-48 rounded-lg object-contain" />}</span>
-                        </button>
-                    );
-                })}
-            </div>
-        );
-    }
-
-    if (question.type === 'short_answer') {
-        return (
-            <textarea
-                rows={3}
-                value={shortAnswers[question.id] || ''}
-                onChange={(e) => {
-                    const val = e.target.value;
-                    setShortAnswers((prev) => ({ ...prev, [question.id]: val }));
-                }}
-                placeholder="Tulis jawabanmu di sini..."
-                className="mt-5 block w-full rounded-xl border-slate-300 focus:border-indigo-500 focus:ring-indigo-500 text-sm leading-6"
-            />
-        );
-    }
-
-    return (
-        <p className="mt-5 rounded-xl bg-amber-50 p-4 text-sm text-amber-800">
-            Pratinjau interaktif untuk tipe soal ini belum tersedia.
-        </p>
-    );
-}
+type PackageOption = { id: number; title: string; status: string; bundleQuestionsCount?: number };
 
 type QuestionTypeOption = {
     value: string;
@@ -249,10 +114,16 @@ export default function StoryShow({
     canSubmitForReview = false,
     canRevertToDraft = false,
     isAuthor = false,
+    draftEditUrl = null,
     canDeleteBundle = false,
+    canEditStimulus = false,
+    stimulusSvgTemplates = [],
     availableCompetencies = [],
     availableBlueprints = [],
     questionTypes = [],
+    canAddToPackage = false,
+    packageUsage = [],
+    availablePackages = [],
 }: {
     generation: Generation;
     questions: Question[];
@@ -262,11 +133,31 @@ export default function StoryShow({
     canSubmitForReview?: boolean;
     canRevertToDraft?: boolean;
     isAuthor?: boolean;
+    draftEditUrl?: string | null;
     canDeleteBundle?: boolean;
+    canEditStimulus?: boolean;
+    stimulusSvgTemplates?: StimulusSvgTemplateOption[];
     availableCompetencies?: AvailableCompetency[];
     availableBlueprints?: AvailableBlueprint[];
     questionTypes?: QuestionTypeOption[];
+    canAddToPackage?: boolean;
+    packageUsage?: PackageOption[];
+    availablePackages?: PackageOption[];
 }) {
+    const [selectedPackageId, setSelectedPackageId] = useState<number | ''>('');
+    const [addingToPackage, setAddingToPackage] = useState(false);
+    const [packageError, setPackageError] = useState('');
+    const addBundleToPackage = () => {
+        if (!selectedPackageId || addingToPackage) return;
+        setAddingToPackage(true);
+        setPackageError('');
+        router.post(route('assessments.questions.attach', selectedPackageId), { story_generation_id: generation.id }, {
+            preserveScroll: true,
+            onSuccess: () => setSelectedPackageId(''),
+            onError: (errors) => setPackageError(Object.values(errors).join(' ')),
+            onFinish: () => setAddingToPackage(false),
+        });
+    };
     const activeQuestionTypes = useMemo(() => {
         if (questionTypes && questionTypes.length > 0) {
             return questionTypes.filter((t) => t.active !== false);
@@ -301,25 +192,38 @@ export default function StoryShow({
     const [checkingQuestionId, setCheckingQuestionId] = useState<number | null>(null);
     const [duplicateResult, setDuplicateResult] = useState<{ questionId: number; blocking: boolean; candidates: DuplicateCandidate[] } | null>(null);
     const [questionActionMenuId, setQuestionActionMenuId] = useState<number | null>(null);
-    const [studentPreviewOpen, setStudentPreviewOpen] = useState(false);
-    const [isFullPreview, setIsFullPreview] = useState(false);
-    const [studentPreviewIndex, setStudentPreviewIndex] = useState(0);
-    const [previewOptionAnswers, setPreviewOptionAnswers] = useState<Record<number, number[]>>({});
-    const [previewMatrixAnswers, setPreviewMatrixAnswers] = useState<Record<number, Record<string, string>>>({});
-    const [shortAnswers, setShortAnswers] = useState<Record<number, string>>({});
-
-    // Aksesibilitas POV Siswa (Ukuran Teks, Kontras, Ragu-ragu)
-    const [textScale, setTextScale] = useState<TextScale>(100);
-    const [highContrast, setHighContrast] = useState(false);
-    const [doubtfulQuestions, setDoubtfulQuestions] = useState<Record<number, boolean>>({});
-
     // Mode Edit Stimulus
     const [editingStimulus, setEditingStimulus] = useState(false);
     const [stimulusTitle, setStimulusTitle] = useState(generation.result_payload?.title || '');
     const [stimulusStory, setStimulusStory] = useState(generation.result_payload?.story || '');
     const [savingStimulus, setSavingStimulus] = useState(false);
+    const [mathStimulus, setMathStimulus] = useState<QuestionForm | null>(null);
+    const [stimulusImages, setStimulusImages] = useState<StimulusEditorImage[]>([]);
+    const [stimulusStyle, setStimulusStyle] = useState<StimulusTextStyle>({});
+    const [stimulusError, setStimulusError] = useState('');
+    const startStimulusEdit = () => {
+        const question = questions[0];
+        const metadata = question?.metadata;
+        const candidates = [
+            { url: question?.illustration_url, layout: metadata?.illustration },
+            { url: question?.secondary_illustration_url, layout: metadata?.secondary_illustration },
+            ...(question?.additional_illustration_urls || []).map((url, index) => ({ url, layout: metadata?.additional_illustrations?.[index] })),
+        ].filter((image) => image.url);
+        setStimulusImages(candidates.map((image, index) => ({
+            id: `saved-${index}`, retained_index: index, file: null, url: image.url!,
+            alt: image.layout?.alt || '', x: image.layout?.document_x ?? 8,
+            y: image.layout?.document_y ?? 18, width: image.layout?.display_width ?? 320,
+        })));
+        setStimulusStyle(metadata?.stimulus_text_style || {});
+        setStimulusTitle(generation.result_payload?.title || '');
+        setStimulusStory(generation.result_payload?.story || '');
+        setStimulusError('');
+        setEditingStimulus(true);
+    };
+
 
     // Hapus Bundle, Tambah Soal, Generate Ulang Soal
+    const [deletionError, setDeletionError] = useState('');
     const [deletingBundle, setDeletingBundle] = useState(false);
     const [showAddQuestionModal, setShowAddQuestionModal] = useState<'ai' | 'manual' | null>(null);
     const [generatingAiQuestion, setGeneratingAiQuestion] = useState(false);
@@ -379,108 +283,32 @@ export default function StoryShow({
         setStimulusStory(generation.result_payload?.story || '');
     }, [generation.result_payload?.title, generation.result_payload?.story]);
 
-    // Efek high contrast
-    useEffect(() => {
-        document.documentElement.classList.toggle('toa-high-contrast', highContrast);
-        return () => document.documentElement.classList.remove('toa-high-contrast');
-    }, [highContrast]);
-
-    // Buka preview layar penuh jika URL mengandung ?preview=full atau ?preview=1
-    useEffect(() => {
-        if (typeof window !== 'undefined') {
-            const previewParam = new URLSearchParams(window.location.search).get('preview');
-            if ((previewParam === '1' || previewParam === 'full') && questions.length > 0) {
-                setStudentPreviewIndex(0);
-                setIsFullPreview(true);
-            }
-        }
-    }, [questions.length]);
-
-    // Keyboard shortcut navigasi soal Alt + ArrowLeft / ArrowRight
-    useEffect(() => {
-        const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.altKey && e.key === 'ArrowLeft') {
-                e.preventDefault();
-                setStudentPreviewIndex((idx) => Math.max(0, idx - 1));
-            } else if (e.altKey && e.key === 'ArrowRight') {
-                e.preventDefault();
-                setStudentPreviewIndex((idx) => Math.min(questions.length - 1, idx + 1));
-            }
-        };
-        window.addEventListener('keydown', handleKeyDown);
-        return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [questions.length]);
-
     const publishedCount = questions.filter((question) => question.status === 'published').length;
     const unpublishedCount = questions.length - publishedCount;
+    const allArchived = questions.length > 0 && questions.every((question) => question.status === 'archived');
     const allPublished = questions.length > 0 && unpublishedCount === 0;
     const allVerifiedByCurrentUser = questions.length > 0 && questions.every((question) => question.verification.currentUserVerified);
-    const previewQuestion = questions[studentPreviewIndex];
-
-    const isQuestionAnswered = (questionId: number) => {
-        return Boolean(
-            (previewOptionAnswers[questionId]?.length || 0) > 0 ||
-            Object.keys(previewMatrixAnswers[questionId] || {}).length > 0 ||
-            Boolean(shortAnswers[questionId]?.trim())
-        );
-    };
-
-    const resetQuestionAnswer = (questionId: number) => {
-        setPreviewOptionAnswers((prev) => {
-            const next = { ...prev };
-            delete next[questionId];
-            return next;
-        });
-        setPreviewMatrixAnswers((prev) => {
-            const next = { ...prev };
-            delete next[questionId];
-            return next;
-        });
-        setShortAnswers((prev) => {
-            const next = { ...prev };
-            delete next[questionId];
-            return next;
-        });
-        setDoubtfulQuestions((prev) => {
-            const next = { ...prev };
-            delete next[questionId];
-            return next;
-        });
-    };
-
     const saveStimulus = (e: FormEvent) => {
         e.preventDefault();
         if (savingStimulus) return;
 
-        router.put(
+        router.post(
             route(`${routePrefix}.update-stimulus`, generation.id),
-            { title: stimulusTitle, story: stimulusStory },
+            { _method: 'put', title: stimulusTitle, story: stimulusStory, math_stimulus: Boolean(mathStimulus),
+                ...Object.fromEntries(Object.entries(mathStimulus || {}).filter(([key]) => key === 'stimulus' || key.startsWith('stimulus_') || key.startsWith('remove_stimulus_'))),
+                stimulus_text_style: stimulusStyle,
+                stimulus_images_updated: true,
+                stimulus_images: stimulusImages.map(({ file, retained_index, alt, x, y, width }) => ({ file, retained_index, alt, x, y, width })),
+            },
             {
                 preserveScroll: true,
+                forceFormData: true,
+                onError: (errors) => setStimulusError(Object.values(errors).join(' ')),
                 onStart: () => setSavingStimulus(true),
                 onFinish: () => setSavingStimulus(false),
                 onSuccess: () => setEditingStimulus(false),
             }
         );
-    };
-
-    const choosePreviewOption = (question: Question, optionId: number) => {
-        setPreviewOptionAnswers((current) => {
-            const selected = current[question.id] || [];
-            return {
-                ...current,
-                [question.id]: question.type === 'multiple_choice'
-                    ? selected.includes(optionId) ? selected.filter((id) => id !== optionId) : [...selected, optionId]
-                    : [optionId],
-            };
-        });
-    };
-
-    const choosePreviewMatrix = (questionId: number, rowId: string, columnId: string) => {
-        setPreviewMatrixAnswers((current) => ({
-            ...current,
-            [questionId]: { ...(current[questionId] || {}), [rowId]: columnId },
-        }));
     };
 
     const verifyBundle = () => {
@@ -521,6 +349,7 @@ export default function StoryShow({
         if (!window.confirm('Hapus seluruh bundle ini beserta seluruh butir soal di dalamnya? Tindakan ini permanen dan tidak dapat dibatalkan.')) return;
 
         router.delete(route(`${routePrefix}.destroy`, generation.id), {
+            onError: (errors) => setDeletionError(Object.values(errors).join(' ')),
             onStart: () => setDeletingBundle(true),
             onFinish: () => setDeletingBundle(false),
         });
@@ -650,7 +479,7 @@ export default function StoryShow({
     const verifyQuestion = (questionId: number) => {
         if (verifyingQuestionId !== null) return;
         if (duplicateResult?.questionId !== questionId || duplicateResult.blocking) return;
-        if (!window.confirm('Pemeriksaan duplikasi selesai. Catat verifikasi Anda untuk soal ini? Soal terbit setelah mencapai tiga guru berbeda.')) return;
+        if (!window.confirm('Pemeriksaan duplikasi selesai. Catat verifikasi Anda untuk soal ini? Soal terbit setelah mencapai batas minimal verifikasi dari akun berbeda.')) return;
 
         router.post(route('questions.approve', questionId), {}, {
             preserveScroll: true,
@@ -662,7 +491,7 @@ export default function StoryShow({
     // Verifikasi soal cerita satu per satu (tanpa cek duplikasi, sudah dicek saat verif bundle)
     const verifyQuestionDirectly = (questionId: number) => {
         if (verifyingQuestionId !== null) return;
-        if (!window.confirm('Catat verifikasi Anda untuk soal ini saja? Soal terbit setelah dicapai jumlah minimal verifikasi guru.')) return;
+        if (!window.confirm('Catat verifikasi Anda untuk soal ini saja? Soal terbit setelah dicapai jumlah minimal verifikasi.')) return;
 
         router.post(route('questions.approve', questionId), {}, {
             preserveScroll: true,
@@ -687,6 +516,7 @@ export default function StoryShow({
 
         router.delete(route('generated-questions.destroy', { generation: generation.id, question: questionId }), {
             preserveScroll: true,
+            onError: (errors) => setDeletionError(Object.values(errors).join(' ')),
             onSuccess: () => {
                 setEditingQuestionId(null);
                 setDuplicateResult(null);
@@ -709,247 +539,6 @@ export default function StoryShow({
         requestIllustration();
     }, [generation.status, storyMode, illustrationRequested, illustration?.id, requestingIllustration]);
 
-    if (isFullPreview && previewQuestion) {
-        const answeredCount = questions.filter((q) => isQuestionAnswered(q.id)).length;
-        const doubtfulCount = Object.values(doubtfulQuestions).filter(Boolean).length;
-
-        return (
-            <div className="flex min-h-[100dvh] flex-col bg-slate-100 lg:h-[100dvh] lg:min-h-0 lg:overflow-hidden font-sans text-slate-900">
-                <Head title={`Pratinjau Siswa: ${generation.result_payload?.title || generation.request_payload.theme || 'Paket Soal'}`} />
-
-                {/* Top Header Bar */}
-                <header className="z-10 shrink-0 border-b border-slate-200 bg-white shadow-sm">
-                    <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
-                        <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                                <span className="inline-flex items-center rounded-md bg-emerald-600 px-2 py-0.5 text-xs font-bold text-white uppercase tracking-wider">
-                                    Simulasi Siswa
-                                </span>
-                                <span className="text-xs font-medium text-slate-500">
-                                    {manualBundle ? 'Paket Cerita Manual' : storyMode ? 'Paket Cerita AI' : 'Paket Soal AI'}
-                                </span>
-                            </div>
-                            <h1 className="mt-0.5 truncate text-base font-bold text-slate-900 max-w-xs sm:max-w-md">
-                                {generation.result_payload?.title || generation.request_payload.theme}
-                            </h1>
-                        </div>
-
-                        {/* Toolbar Aksesibilitas POV Siswa */}
-                        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-                            {/* Ukuran Font */}
-                            <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1" role="toolbar" aria-label="Ukuran font">
-                                <span className="text-[11px] font-semibold text-slate-500 mr-1">Teks:</span>
-                                {([90, 100, 115] as const).map((scale, i) => (
-                                    <button
-                                        key={scale}
-                                        type="button"
-                                        onClick={() => setTextScale(scale)}
-                                        className={`h-7 px-2 rounded text-xs font-bold transition ${
-                                            textScale === scale ? 'bg-indigo-600 text-white shadow-sm' : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
-                                        }`}
-                                        title={scale === 90 ? 'Font Kecil (90%)' : scale === 100 ? 'Font Normal (100%)' : 'Font Besar (115%)'}
-                                    >
-                                        {i === 0 ? 'A−' : i === 1 ? 'A' : 'A+'}
-                                    </button>
-                                ))}
-                            </div>
-
-                            {/* Mode Kontras */}
-                            <button
-                                type="button"
-                                onClick={() => setHighContrast((v) => !v)}
-                                className={`h-9 px-2.5 rounded-lg border text-xs font-bold transition flex items-center gap-1.5 ${
-                                    highContrast ? 'border-amber-500 bg-amber-50 text-amber-900 ring-1 ring-amber-400' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                                }`}
-                                title="Mode Kontras Tinggi"
-                            >
-                                <span>◐</span>
-                                <span className="hidden sm:inline">Kontras</span>
-                            </button>
-
-                            {/* Layar Penuh */}
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    if (!document.fullscreenElement) {
-                                        document.documentElement.requestFullscreen().catch(() => {});
-                                    } else {
-                                        document.exitFullscreen().catch(() => {});
-                                    }
-                                }}
-                                className="hidden md:inline-flex items-center gap-1.5 h-9 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
-                                title="Layar Penuh"
-                            >
-                                <svg viewBox="0 0 24 24" aria-hidden="true" className="h-4 w-4 fill-none stroke-current stroke-2"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
-                                <span>Layar Penuh</span>
-                            </button>
-
-                            {/* Shortcut info */}
-                            <span className="hidden 2xl:inline text-[11px] text-slate-400 font-medium">Alt + ←/→ pindah soal</span>
-
-                            {/* Tombol Nomor Soal */}
-                            <div className="flex max-w-full items-center gap-1.5 overflow-x-auto p-1">
-                                <span className="text-xs font-semibold text-slate-500 mr-0.5 hidden lg:inline">Soal:</span>
-                                {questions.map((q, idx) => {
-                                    const isAnswered = isQuestionAnswered(q.id);
-                                    const isDoubtful = Boolean(doubtfulQuestions[q.id]);
-                                    const isActive = idx === studentPreviewIndex;
-
-                                    let btnStyle = 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50';
-                                    if (isActive) {
-                                        btnStyle = isDoubtful
-                                            ? 'border-2 border-amber-600 bg-amber-400 text-amber-950 font-black ring-2 ring-amber-300'
-                                            : 'border-2 border-indigo-600 bg-indigo-600 text-white font-black ring-2 ring-indigo-300 shadow';
-                                    } else if (isDoubtful) {
-                                        btnStyle = 'border border-amber-400 bg-amber-300 text-amber-950 font-bold';
-                                    } else if (isAnswered) {
-                                        btnStyle = 'border border-emerald-500 bg-emerald-600 text-white font-bold';
-                                    }
-
-                                    return (
-                                        <button
-                                            key={q.id}
-                                            type="button"
-                                            onClick={() => setStudentPreviewIndex(idx)}
-                                            className={`h-11 w-11 shrink-0 rounded-lg text-xs font-bold transition flex items-center justify-center ${btnStyle}`}
-                                            title={`Soal ${idx + 1}${isDoubtful ? ' (Ragu-ragu)' : isAnswered ? ' (Sudah dijawab)' : ' (Belum dijawab)'}`}
-                                        >
-                                            {idx + 1}
-                                        </button>
-                                    );
-                                })}
-                            </div>
-
-                            {/* Kembali ke Detail */}
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    setIsFullPreview(false);
-                                    if (typeof window !== 'undefined') {
-                                        window.history.replaceState({}, '', window.location.pathname);
-                                    }
-                                }}
-                                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
-                            >
-                                ← Kembali ke Detail
-                            </button>
-                        </div>
-                    </div>
-                </header>
-
-                {/* Main Content: Split Screen */}
-                <main className="flex-1 min-h-0 p-3 lg:overflow-hidden sm:p-5">
-                    <div className="mx-auto max-w-7xl lg:h-full">
-                        <div className={`grid lg:h-full overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm ${storyMode ? 'lg:grid-cols-2' : ''}`}>
-                            {storyMode && (
-                                <aside className="lg:h-full lg:overflow-y-auto border-b border-slate-200 bg-slate-50 p-6 lg:border-b-0 lg:border-r lg:p-8">
-                                    <div style={{ zoom: textScale / 100 }}>
-                                        <div className="inline-block rounded-md bg-indigo-100 px-2.5 py-1 text-xs font-bold uppercase tracking-wider text-indigo-700">
-                                            Stimulus Teks
-                                        </div>
-                                        <h2 className="mt-3 text-xl font-bold text-slate-900">{generation.result_payload?.title}</h2>
-                                        <QuestionStimulus question={{ ...previewQuestion, stimulus: previewQuestion.stimulus || generation.result_payload?.story }} className="mt-4" />
-                                    </div>
-                                </aside>
-                            )}
-
-                            <section className="lg:h-full lg:overflow-y-auto p-6 lg:p-8 flex flex-col justify-between">
-                                <div style={{ zoom: textScale / 100 }}>
-                                    {!storyMode && <QuestionStimulus question={previewQuestion} className="mb-5 rounded-xl bg-slate-50 p-5" />}
-                                    <div className="flex items-center gap-2">
-                                        <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-800">
-                                            Soal {studentPreviewIndex + 1} dari {questions.length}
-                                        </span>
-                                        <span className="text-xs text-slate-500">
-                                            {previewQuestion.type === 'single_choice' ? 'Pilihan Ganda (1 jawaban)' :
-                                             previewQuestion.type === 'multiple_choice' ? 'Pilihan Ganda Kompleks (bisa >1 jawaban)' :
-                                             previewQuestion.type === 'category_matrix' ? 'Matriks Kategori' :
-                                             previewQuestion.type === 'short_answer' ? 'Isian Singkat' :
-                                             previewQuestion.type === 'matching' ? 'Menjodohkan' : 'Soal'}
-                                        </span>
-                                    </div>
-                                    <h3 className="mt-3 text-lg font-semibold leading-8 text-slate-900">
-                                        <FormattedText text={previewQuestion.prompt} />
-                                    </h3>
-
-                                    <QuestionInteraction
-                                        question={previewQuestion}
-                                        previewOptionAnswers={previewOptionAnswers}
-                                        previewMatrixAnswers={previewMatrixAnswers}
-                                        shortAnswers={shortAnswers}
-                                        setShortAnswers={setShortAnswers}
-                                        choosePreviewOption={choosePreviewOption}
-                                        choosePreviewMatrix={choosePreviewMatrix}
-                                    />
-                                </div>
-
-                                {/* Bar Ragu-ragu dan Hapus Jawaban */}
-                                <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
-                                    <label className="inline-flex items-center gap-2 cursor-pointer select-none text-xs font-semibold text-amber-900 bg-amber-50 hover:bg-amber-100 px-3 py-1.5 rounded-lg border border-amber-300 transition">
-                                        <input
-                                            type="checkbox"
-                                            checked={Boolean(doubtfulQuestions[previewQuestion.id])}
-                                            onChange={(e) => setDoubtfulQuestions((prev) => ({ ...prev, [previewQuestion.id]: e.target.checked }))}
-                                            className="rounded border-amber-400 text-amber-600 focus:ring-amber-500 h-4 w-4"
-                                        />
-                                        <span>Ragu-ragu</span>
-                                    </label>
-                                    {isQuestionAnswered(previewQuestion.id) && (
-                                        <button
-                                            type="button"
-                                            onClick={() => resetQuestionAnswer(previewQuestion.id)}
-                                            className="text-xs font-semibold text-rose-600 hover:text-rose-700 hover:underline"
-                                        >
-                                            Hapus Pilihan Jawaban
-                                        </button>
-                                    )}
-                                </div>
-                            </section>
-                        </div>
-                    </div>
-                </main>
-
-                {/* Bottom Navigation */}
-                <footer className="shrink-0 border-t border-slate-200 bg-white px-4 py-3 shadow-inner">
-                    <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
-                        <button
-                            type="button"
-                            disabled={studentPreviewIndex === 0}
-                            onClick={() => setStudentPreviewIndex((i) => i - 1)}
-                            className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50 disabled:opacity-40"
-                        >
-                            ← Sebelumnya
-                        </button>
-                        <span className="hidden sm:inline text-xs font-medium text-slate-600">
-                            {answeredCount} dari {questions.length} terjawab{doubtfulCount > 0 ? ` · ${doubtfulCount} ragu-ragu` : ''}
-                        </span>
-                        {studentPreviewIndex < questions.length - 1 ? (
-                            <button
-                                type="button"
-                                onClick={() => setStudentPreviewIndex((i) => i + 1)}
-                                className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-500"
-                            >
-                                Berikutnya →
-                            </button>
-                        ) : (
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    setIsFullPreview(false);
-                                    if (typeof window !== 'undefined') {
-                                        window.history.replaceState({}, '', window.location.pathname);
-                                    }
-                                }}
-                                className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-500"
-                            >
-                                ✓ Selesai Pratinjau
-                            </button>
-                        )}
-                    </div>
-                </footer>
-            </div>
-        );
-    }
 
     return (
         <AuthenticatedLayout
@@ -962,24 +551,15 @@ export default function StoryShow({
                     <div className="flex flex-wrap items-center gap-2">
                         {generation.status === 'completed' && questions.length > 0 && (
                             <>
-                                <button
-                                    type="button"
-                                    onClick={() => { setStudentPreviewIndex(0); setStudentPreviewOpen(true); }}
-                                    className="inline-flex items-center gap-2 rounded-lg border border-sky-300 bg-white px-3.5 py-2 text-sm font-semibold text-sky-700 hover:bg-sky-50"
-                                    title="Lihat pratinjau popup siswa"
-                                >
-                                    <svg viewBox="0 0 24 24" aria-hidden="true" className="h-4 w-4 fill-none stroke-current stroke-2"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6Z" /><circle cx="12" cy="12" r="2.75" /></svg>
-                                    Pratinjau Siswa
-                                </button>
                                 <a
                                     href={`${typeof window !== 'undefined' ? window.location.pathname : ''}?preview=full`}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     className="inline-flex items-center gap-2 rounded-lg bg-sky-600 px-3.5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-sky-500"
-                                    title="Buka pratinjau layar penuh di tab baru"
+                                    title="Buka preview siswa di tab baru"
                                 >
                                     <svg viewBox="0 0 24 24" aria-hidden="true" className="h-4 w-4 fill-none stroke-current stroke-2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /><polyline points="15 3 21 3 21 9" /><line x1="10" y1="14" x2="21" y2="3" /></svg>
-                                    Pratinjau Full (Tab Baru)
+                                    Preview Siswa
                                 </a>
                             </>
                         )}
@@ -990,142 +570,38 @@ export default function StoryShow({
             }
         >
             <Head title={manualBundle ? 'Bundle Soal Manual' : storyMode ? 'Hasil Soal Cerita AI' : 'Hasil Soal AI'} />
-            <Modal show={studentPreviewOpen} maxWidth="5xl" onClose={() => setStudentPreviewOpen(false)}>
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-950 px-5 py-3 text-white">
-                    <div>
-                        <p className="text-xs font-semibold uppercase tracking-widest text-emerald-300">Pratinjau Siswa</p>
-                        <h2 className="mt-0.5 text-sm font-bold text-white">Simulasi tampilan saat siswa mengerjakan</h2>
-                    </div>
-                    <div className="flex items-center gap-2.5">
-                        {/* Ukuran Font di Modal */}
-                        <div className="flex items-center gap-1 rounded border border-slate-800 bg-slate-900 px-1.5 py-0.5">
-                            <span className="text-[10px] text-slate-400 font-semibold mr-0.5">Teks:</span>
-                            {([90, 100, 115] as const).map((scale, i) => (
-                                <button
-                                    key={scale}
-                                    type="button"
-                                    onClick={() => setTextScale(scale)}
-                                    className={`h-6 px-1.5 rounded text-[11px] font-bold transition ${
-                                        textScale === scale ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:text-white hover:bg-white/10'
-                                    }`}
-                                    title={scale === 90 ? 'Font Kecil' : scale === 100 ? 'Font Normal' : 'Font Besar'}
-                                >
-                                    {i === 0 ? 'A−' : i === 1 ? 'A' : 'A+'}
-                                </button>
-                            ))}
-                        </div>
-
-                        <a
-                            href={`${typeof window !== 'undefined' ? window.location.pathname : ''}?preview=full`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700 hover:text-white"
-                            title="Buka pratinjau layar penuh di tab baru"
-                        >
-                            <svg viewBox="0 0 24 24" aria-hidden="true" className="h-3.5 w-3.5 fill-none stroke-current stroke-2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /><polyline points="15 3 21 3 21 9" /><line x1="10" y1="14" x2="21" y2="3" /></svg>
-                            Buka Layar Penuh (Tab Baru)
-                        </a>
-                        <button type="button" onClick={() => setStudentPreviewOpen(false)} aria-label="Tutup pratinjau" className="rounded-lg p-2 text-2xl leading-none text-slate-300 hover:bg-white/10 hover:text-white">×</button>
-                    </div>
-                </div>
-                {previewQuestion && (
-                    <div className="max-h-[78vh] overflow-y-auto bg-slate-100 p-4 sm:p-6">
-                        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3">
-                            <p className="text-sm font-semibold text-slate-700">Soal {studentPreviewIndex + 1} dari {questions.length}</p>
-                            <div className="flex flex-wrap gap-2">
-                                {questions.map((question, index) => {
-                                    const isAnswered = isQuestionAnswered(question.id);
-                                    const isDoubtful = Boolean(doubtfulQuestions[question.id]);
-                                    const isActive = index === studentPreviewIndex;
-
-                                    let btnStyle = 'border border-slate-300 bg-slate-100 text-slate-700 hover:bg-slate-200';
-                                    if (isActive) {
-                                        btnStyle = isDoubtful
-                                            ? 'border-2 border-amber-600 bg-amber-400 text-amber-950 font-black ring-2 ring-amber-300'
-                                            : 'border-2 border-indigo-600 bg-slate-900 text-white font-black ring-2 ring-indigo-300';
-                                    } else if (isDoubtful) {
-                                        btnStyle = 'border border-amber-400 bg-amber-300 text-amber-950 font-bold';
-                                    } else if (isAnswered) {
-                                        btnStyle = 'border border-emerald-500 bg-emerald-600 text-white font-bold';
-                                    }
-
-                                    return (
-                                        <button
-                                            key={question.id}
-                                            type="button"
-                                            onClick={() => setStudentPreviewIndex(index)}
-                                            className={`h-9 w-9 rounded-lg text-sm font-bold transition flex items-center justify-center ${btnStyle}`}
-                                            title={`Soal ${index + 1}${isDoubtful ? ' (Ragu-ragu)' : isAnswered ? ' (Sudah dijawab)' : ''}`}
-                                        >
-                                            {index + 1}
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        </div>
-
-                        <div className={`grid overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm ${storyMode ? 'lg:grid-cols-2' : ''}`}>
-                            {storyMode && (
-                                <aside className="border-b border-slate-200 bg-slate-50 p-5 lg:border-b-0 lg:border-r lg:p-7">
-                                    <div style={{ zoom: textScale / 100 }}>
-                                        <p className="text-xs font-bold uppercase tracking-wider text-indigo-600">Stimulus</p>
-                                        <h3 className="mt-2 text-xl font-bold text-slate-900">{generation.result_payload?.title}</h3>
-                                        <QuestionStimulus question={{ ...previewQuestion, stimulus: previewQuestion.stimulus || generation.result_payload?.story }} className="mt-4" />
-                                    </div>
-                                </aside>
-                            )}
-                            <section className="min-w-0 p-5 lg:p-7 flex flex-col justify-between">
-                                <div style={{ zoom: textScale / 100 }}>
-                                    {!storyMode && <QuestionStimulus question={previewQuestion} className="mb-5 rounded-xl bg-slate-50 p-5" />}
-                                    <p className="text-sm font-semibold text-emerald-600">Soal {studentPreviewIndex + 1}</p>
-                                    <h3 className="mt-3 text-lg font-semibold leading-8 text-slate-900"><FormattedText text={previewQuestion.prompt} /></h3>
-
-                                    <QuestionInteraction
-                                        question={previewQuestion}
-                                        previewOptionAnswers={previewOptionAnswers}
-                                        previewMatrixAnswers={previewMatrixAnswers}
-                                        shortAnswers={shortAnswers}
-                                        setShortAnswers={setShortAnswers}
-                                        choosePreviewOption={choosePreviewOption}
-                                        choosePreviewMatrix={choosePreviewMatrix}
-                                    />
-                                </div>
-
-                                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-2">
-                                    <label className="inline-flex items-center gap-2 cursor-pointer select-none text-xs font-semibold text-amber-900 bg-amber-50 hover:bg-amber-100 px-2.5 py-1 rounded-lg border border-amber-300 transition">
-                                        <input
-                                            type="checkbox"
-                                            checked={Boolean(doubtfulQuestions[previewQuestion.id])}
-                                            onChange={(e) => setDoubtfulQuestions((prev) => ({ ...prev, [previewQuestion.id]: e.target.checked }))}
-                                            className="rounded border-amber-400 text-amber-600 focus:ring-amber-500 h-3.5 w-3.5"
-                                        />
-                                        <span>Ragu-ragu</span>
-                                    </label>
-                                    {isQuestionAnswered(previewQuestion.id) && (
-                                        <button
-                                            type="button"
-                                            onClick={() => resetQuestionAnswer(previewQuestion.id)}
-                                            className="text-xs font-semibold text-rose-600 hover:text-rose-700 hover:underline"
-                                        >
-                                            Hapus Pilihan Jawaban
-                                        </button>
-                                    )}
-                                </div>
-                            </section>
-                        </div>
-
-                        <div className="mt-4 flex items-center justify-between">
-                            <button type="button" disabled={studentPreviewIndex === 0} onClick={() => setStudentPreviewIndex((index) => index - 1)} className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-40">Sebelumnya</button>
-                            {studentPreviewIndex < questions.length - 1 ? (
-                                <button type="button" onClick={() => setStudentPreviewIndex((index) => index + 1)} className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white">Berikutnya</button>
-                            ) : (
-                                <button type="button" onClick={() => setStudentPreviewOpen(false)} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white">Selesai pratinjau</button>
-                            )}
-                        </div>
-                    </div>
-                )}
-            </Modal>
             <div className="mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-6">
+                {deletionError && <p role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-700">{deletionError}</p>}
+                {storyMode && questions.length > 0 && (
+                    <section className="rounded-2xl border border-indigo-200 bg-white p-5 shadow-sm">
+                        <h2 className="font-bold text-slate-900">Paket ujian</h2>
+                        <p className="mt-1 text-sm text-slate-500">Seluruh soal dalam bundle ditambahkan bersama agar bacaan dan urutan soal tetap utuh.</p>
+                        {packageUsage.length > 0 ? (
+                            <ul className="mt-3 space-y-2">
+                                {packageUsage.map((item) => <li key={item.id} className="rounded-lg border border-slate-200 p-3 text-sm">
+                                    <Link href={route('assessments.show', item.id)} className="font-semibold text-indigo-700 hover:underline">{item.title}</Link>
+                                    <span className="ml-2 text-slate-500">{item.status === 'published' ? 'Terbit' : 'Draft'} · {item.bundleQuestionsCount}/{questions.length} soal bundle</span>
+                                </li>)}
+                            </ul>
+                        ) : <p className="mt-3 text-sm text-slate-500">Bundle ini belum masuk paket ujian.</p>}
+                        {canAddToPackage ? availablePackages.length > 0 ? (
+                            <div className="mt-4">
+                                <label htmlFor="bundle-target-package" className="block text-sm font-semibold text-slate-700">Pilih paket tujuan</label>
+                                <div className="mt-2 flex flex-col gap-3 sm:flex-row">
+                                    <select id="bundle-target-package" value={selectedPackageId} onChange={(event) => setSelectedPackageId(event.target.value ? Number(event.target.value) : '')} className="min-w-0 flex-1 rounded-lg border-slate-300 focus:border-indigo-500 focus:ring-indigo-500">
+                                        <option value="">Pilih paket tujuan</option>
+                                        {availablePackages.map((item) => <option key={item.id} value={item.id}>{item.title} · {item.status === 'published' ? 'Terbit' : 'Draft'}</option>)}
+                                    </select>
+                                    <button type="button" onClick={addBundleToPackage} disabled={!selectedPackageId || addingToPackage} className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50">
+                                        {addingToPackage ? 'Menambahkan…' : 'Tambahkan bundle ke paket'}
+                                    </button>
+                                </div>
+                                {packageError && <p className="mt-2 text-sm text-rose-600" role="alert">{packageError}</p>}
+                            </div>
+                        ) : <p className="mt-4 text-sm text-slate-600">Belum ada paket tujuan yang sesuai atau seluruh soal bundle sudah masuk ke paket yang tersedia. <Link href={route('assessments.create')} className="font-semibold text-indigo-700 underline">Buat paket baru</Link>.</p>
+                        : <p className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">Bundle dapat dimasukkan ke paket setelah seluruh soal terbit dan tidak memiliki versi pengganti.</p>}
+                    </section>
+                )}
                 {waiting && (
                     <div className="rounded-2xl border border-amber-200 bg-amber-50 p-8 text-center">
                         <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-amber-200 border-t-amber-600" />
@@ -1153,10 +629,14 @@ export default function StoryShow({
                                     <h2 className="mt-1 text-xl font-bold text-slate-900">{generation.result_payload.title}</h2>
                                 </div>
                                 <div className="flex flex-wrap items-center gap-2">
-                                    {isAuthor && storyMode && !editingStimulus && (
+                                    {draftEditUrl ? (
+                                        <Link href={draftEditUrl} className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 transition">
+                                            Edit Stimulus
+                                        </Link>
+                                    ) : canEditStimulus && storyMode && !editingStimulus && (
                                         <button
                                             type="button"
-                                            onClick={() => setEditingStimulus(true)}
+                                            onClick={startStimulusEdit}
                                             className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 transition"
                                         >
                                             <svg viewBox="0 0 24 24" aria-hidden="true" className="h-3.5 w-3.5 fill-none stroke-current stroke-2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
@@ -1180,10 +660,10 @@ export default function StoryShow({
                                     {storyMode && <span className="rounded-full bg-indigo-50 px-3 py-1 text-sm font-semibold text-indigo-700">{generation.result_payload.paragraph_count || generation.request_payload.paragraph_count || '-'} paragraf</span>}
                                     {!storyMode && <span className="rounded-full bg-violet-50 px-3 py-1 text-sm font-semibold text-violet-700">{generation.request_payload.question_style === 'reasoning' ? 'Penalaran' : 'Langsung'}</span>}
                                     <span className={`rounded-full px-3 py-1 text-sm font-semibold ${verificationLocked ? 'bg-amber-100 text-amber-900 border border-amber-300' : allPublished ? 'bg-emerald-50 text-emerald-700' : 'bg-blue-50 text-blue-700 border border-blue-200'}`}>
-                                        {verificationLocked ? '🔒 Draft Pribadi' : allPublished ? '✓ Terbit' : '⏳ Menunggu Verifikasi'}
+                                        {allArchived ? 'Diarsipkan' : verificationLocked ? '🔒 Draft Pribadi' : allPublished ? '✓ Terbit' : '⏳ Menunggu Verifikasi'}
                                     </span>
                                     <span className={`rounded-full px-3 py-1 text-sm font-semibold ${allPublished ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
-                                        {allPublished ? `${publishedCount} soal terbit` : `${unpublishedCount} belum terbit · ${publishedCount} terbit`}
+                                        {allArchived ? `${questions.length} soal diarsipkan` : allPublished ? `${publishedCount} soal terbit` : `${unpublishedCount} belum terbit · ${publishedCount} terbit`}
                                     </span>
                                 </div>
                             </div>
@@ -1212,20 +692,15 @@ export default function StoryShow({
                                         <label htmlFor="stimulus-story-input" className="block text-xs font-bold uppercase tracking-wider text-slate-700">
                                             Teks Cerita / Stimulus
                                         </label>
-                                        <textarea
-                                            id="stimulus-story-input"
-                                            rows={11}
-                                            value={stimulusStory}
-                                            onChange={(e) => setStimulusStory(e.target.value)}
-                                            required
-                                            className="mt-1 block w-full rounded-lg border-slate-300 text-sm leading-7 text-slate-800 shadow-sm focus:border-indigo-500 focus:ring-indigo-500"
-                                            placeholder="Teks stimulus lengkap..."
-                                        />
+                                        <SharedQuestionEditor stimulusOnly subjects={[]} competencies={[]} questionBlueprints={[]} assessments={[]}
+                                            question={questions[0] as unknown as ExistingQuestion} stimulusSvgTemplates={stimulusSvgTemplates}
+                                            onStimulusChange={(form) => { setMathStimulus(form); setStimulusStory(form.stimulus); }} />
+                                        {stimulusError && <p role="alert" className="mt-2 text-sm text-rose-700">{stimulusError}</p>}
                                     </div>
                                     <div className="flex items-center gap-2 pt-1">
                                         <button
                                             type="submit"
-                                            disabled={savingStimulus || !stimulusTitle.trim() || !stimulusStory.trim()}
+                                            disabled={savingStimulus || !stimulusTitle.trim() || !stimulusPlainText(stimulusStory).trim()}
                                             className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-500 disabled:opacity-50 transition"
                                         >
                                             {savingStimulus ? 'Menyimpan...' : 'Simpan Perubahan Stimulus'}
@@ -1255,7 +730,9 @@ export default function StoryShow({
                             verificationLocked ? 'border-amber-200 bg-amber-50/70' : allPublished ? 'border-emerald-200 bg-emerald-50/70' : 'border-blue-200 bg-blue-50/70'
                         }`}>
                             <div className="space-y-1">
-                                {verificationLocked ? (
+                                {allArchived ? (
+                                    <p className="text-sm text-slate-700">Bundel ini telah diarsipkan dan disembunyikan dari daftar aktif bank soal.</p>
+                                ) : verificationLocked ? (
                                     <>
                                         <div className="flex items-center gap-2">
                                             <span className="inline-flex items-center rounded-full bg-amber-200 px-2.5 py-0.5 text-xs font-bold text-amber-900">
@@ -1276,7 +753,7 @@ export default function StoryShow({
                                             <p className="text-sm font-bold text-emerald-950">Status: Terbit</p>
                                         </div>
                                         <p className="text-xs text-emerald-900 max-w-2xl">
-                                            Seluruh butir soal dalam bundel ini telah memenuhi syarat minimal verifikasi guru dan siap digunakan dalam simulasi ujian.
+                                            Seluruh butir soal dalam bundel ini telah memenuhi syarat minimal verifikasi dan siap digunakan dalam simulasi ujian.
                                         </p>
                                     </>
                                 ) : (
@@ -1288,7 +765,7 @@ export default function StoryShow({
                                             <p className="text-sm font-bold text-blue-950">Status: Terbuka untuk Peninjauan Guru</p>
                                         </div>
                                         <p className="text-xs text-blue-900 max-w-2xl">
-                                            Bundle ini dapat ditinjau dan diverifikasi oleh rekan guru. Soal otomatis terbit setelah mencapai batas minimal verifikasi guru yang ditentukan.
+                                            Bundle ini dapat ditinjau dan diverifikasi oleh guru atau admin. Soal otomatis terbit setelah mencapai batas minimal verifikasi yang ditentukan.
                                         </p>
                                     </>
                                 )}
@@ -1324,12 +801,12 @@ export default function StoryShow({
                                     </button>
                                 )}
 
-                                {verificationLocked && manualBundle && (
+                                {draftEditUrl && (
                                     <Link
-                                        href={route('manual-story-bundles.create', { subject_id: generation.request_payload.subject_id, draft_id: generation.id })}
+                                        href={draftEditUrl}
                                         className="rounded-lg border border-amber-300 bg-white px-4 py-2 text-sm font-semibold text-amber-800 hover:bg-amber-50 text-center transition"
                                     >
-                                        Lanjutkan Isi Draft
+                                        Edit Draft
                                     </Link>
                                 )}
 
@@ -1446,6 +923,7 @@ export default function StoryShow({
                                                     {question.status === 'published' ? 'Terbit' : question.status === 'review' ? 'Menunggu verifikasi' : 'Draft'}
                                                 </span>
                                             </div>
+                                            {question.can_edit && <Link href={route('questions.edit', question.id)} className="mt-2 inline-block rounded-lg border border-indigo-300 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50">Edit soal & stimulus</Link>}
                                             <p className="mt-2 text-xs text-slate-500">Kelas {question.grade_level} · Kesulitan {question.difficulty} · {question.verification.count}/{question.verification.required} verifikasi</p>
                                             {!storyMode && <QuestionStimulus question={question} className="mt-2 rounded-lg bg-slate-50 px-3 py-2" />}
                                             <h3 className="mt-2 text-base font-semibold leading-7 text-slate-900"><FormattedText text={question.prompt} /></h3>
@@ -1453,6 +931,7 @@ export default function StoryShow({
                                         {question.status === 'published' ? (
                                             <div className="flex shrink-0 flex-wrap items-center gap-2">
                                                 <span className="rounded-lg bg-emerald-50 px-2.5 py-1.5 text-center text-xs font-semibold text-emerald-700">✓ Terbit</span>
+                                                {question.can_delete && <button type="button" onClick={() => deleteQuestion(question.id)} className="rounded-lg border border-rose-300 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50">Hapus soal</button>}
                                                 {canVerify && !question.verification.currentUserVerified && (
                                                     <button type="button" disabled={verifyingQuestionId !== null} onClick={() => storyMode ? verifyQuestionDirectly(question.id) : addPublishedVerification(question.id)} className="rounded-lg border border-blue-300 bg-white px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50 disabled:opacity-50 transition">
                                                         {verifyingQuestionId === question.id ? 'Menyimpan...' : 'Tambah Verifikasi'}
@@ -1519,7 +998,7 @@ export default function StoryShow({
                                                                 >
                                                                     ✨ Generate ulang
                                                                 </button>}
-                                                                <button
+                                                                {question.can_edit && <button
                                                                     type="button"
                                                                     onClick={() => {
                                                                         setQuestionActionMenuId(null);
@@ -1528,8 +1007,8 @@ export default function StoryShow({
                                                                     className="block w-full px-3 py-2 text-left text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
                                                                 >
                                                                     {editingQuestionId === question.id ? 'Tutup editor' : 'Edit langsung'}
-                                                                </button>
-                                                                <button
+                                                                </button>}
+                                                                {question.can_delete && <button
                                                                     type="button"
                                                                     onClick={() => {
                                                                         setQuestionActionMenuId(null);
@@ -1538,7 +1017,7 @@ export default function StoryShow({
                                                                     className="block w-full border-t border-slate-100 px-3 py-2 text-left text-xs font-semibold text-rose-700 hover:bg-rose-50"
                                                                 >
                                                                     Hapus soal
-                                                                </button>
+                                                                </button>}
                                                             </div>
                                                         )}
                                                 </>

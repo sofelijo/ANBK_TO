@@ -8,6 +8,7 @@ use App\Enums\QuestionStatus;
 use App\Enums\QuestionType;
 use App\Enums\UserRole;
 use App\Models\AiGeneration;
+use App\Models\Assessment;
 use App\Models\Competency;
 use App\Models\Question;
 use App\Models\QuestionBlueprint;
@@ -351,7 +352,7 @@ class IndonesianBundleWorkflowTest extends TestCase
 
     public function test_teacher_can_save_and_resume_a_manual_bundle_draft_with_only_one_text_field(): void
     {
-        [$school, , $teacher, $subject, $competency, $blueprints] = $this->context();
+        [$school, $admin, $teacher, $subject, $competency, $blueprints] = $this->context();
         $otherTeacher = $this->user($school, 'Guru Lain', 'guru-lain-partial@example.com', UserRole::Teacher);
         $slots = [
             ['question_blueprint_id' => $blueprints[0]->id, 'answer_format' => 'single_choice', 'cognitive_level' => 'textual'],
@@ -379,6 +380,13 @@ class IndonesianBundleWorkflowTest extends TestCase
         $generation = AiGeneration::sole();
         $this->assertFalse($generation->request_payload['draft_complete']);
         $this->assertSame(3, Question::query()->where('story_generation_id', $generation->id)->count());
+
+        $this->actingAs($teacher)->get(route('story-questions.show', $generation))
+            ->assertInertia(fn (Assert $page) => $page->where('draftEditUrl', route('manual-story-bundles.create', [
+                'subject_id' => $subject->id, 'draft_id' => $generation->id,
+            ], absolute: false)));
+        $this->actingAs($admin)->get(route('story-questions.show', $generation))
+            ->assertInertia(fn (Assert $page) => $page->where('draftEditUrl', null));
 
         $this->actingAs($teacher)
             ->get(route('manual-story-bundles.create', ['subject_id' => $subject->id, 'draft_id' => $generation->id]))
@@ -665,7 +673,7 @@ class IndonesianBundleWorkflowTest extends TestCase
         $this->assertDatabaseMissing('questions', ['id' => $questionId]);
     }
 
-    public function test_bundle_cannot_be_deleted_if_any_question_is_published(): void
+    public function test_author_can_delete_bundle_even_if_a_question_is_published(): void
     {
         config()->set('ai.driver', 'fake');
         config()->set('queue.default', 'sync');
@@ -694,10 +702,51 @@ class IndonesianBundleWorkflowTest extends TestCase
 
         $this->actingAs($teacher)
             ->delete(route('story-questions.destroy', $generation))
-            ->assertSessionHasErrors('generation');
+            ->assertSessionHasNoErrors()->assertRedirect(route('questions.index'));
 
-        $this->assertDatabaseHas('ai_generations', ['id' => $generation->id]);
-        $this->assertDatabaseHas('questions', ['id' => $question->id]);
+        $this->assertDatabaseMissing('ai_generations', ['id' => $generation->id]);
+        $this->assertDatabaseMissing('questions', ['id' => $question->id]);
+    }
+
+    public function test_used_bundle_is_not_partially_deleted(): void
+    {
+        [, , $author, $subject, $competency] = $this->context();
+        $generation = AiGeneration::create([
+            'school_id' => $author->school_id,
+            'requested_by' => $author->id,
+            'type' => AiGenerationType::StoryQuestions,
+            'status' => AiGenerationStatus::Completed,
+            'provider' => 'manual',
+            'model' => 'manual',
+            'input_hash' => hash('sha256', 'toa-protected-bundle'),
+            'request_payload' => ['format' => 'story', 'subject_id' => $subject->id],
+            'result_payload' => [],
+        ]);
+        $questions = collect(range(1, 3))->map(fn ($index) => Question::create([
+            'author_id' => $author->id,
+            'story_generation_id' => $generation->id,
+            'competency_id' => $competency->id,
+            'type' => 'single_choice',
+            'status' => QuestionStatus::Published,
+            'prompt' => "Soal bundle TOA {$index}",
+            'grade_level' => 6,
+            'difficulty' => 1,
+        ]));
+        $payload = ['question_ids' => $questions->pluck('id')->all(), 'question_count' => 3];
+        $generation->update(['result_payload' => $payload]);
+        $assessment = Assessment::create([
+            'created_by' => $author->id,
+            'title' => 'Paket TOA berisi bundle',
+            'grade_level' => 6,
+            'duration_minutes' => 60,
+            'status' => 'draft',
+        ]);
+        $assessment->questions()->attach($questions->last()->id, ['position' => 1, 'points' => 1]);
+
+        $this->actingAs($author)->delete(route('story-questions.destroy', $generation))->assertSessionHasErrors('deletion');
+        $this->assertSame(3, Question::where('story_generation_id', $generation->id)->count());
+        $this->assertSame($payload, $generation->fresh()->result_payload);
+        $this->assertDatabaseMissing('audit_logs', ['action' => 'question.deleted']);
     }
 
     public function test_author_can_add_question_manually_to_bundle(): void
@@ -925,6 +974,197 @@ class IndonesianBundleWorkflowTest extends TestCase
                 'difficulty' => 2,
             ])
             ->assertSessionHasErrors('answer_format');
+    }
+
+    public function test_manual_editor_saves_formatted_text_multiple_images_and_resumes_without_losing_layout(): void
+    {
+        Storage::fake('public');
+        [, , $teacher, $subject, $competency, $blueprints] = $this->context();
+        $payload = $this->editorDraftPayload($subject, $competency, $blueprints);
+        $payload['stimulus_images'] = collect(range(0, 2))->map(fn ($index): array => [
+            'file' => UploadedFile::fake()->image("stimulus-{$index}.png", 400, 300),
+            'retained_index' => null,
+            'alt' => "Ilustrasi {$index}",
+            'x' => 5 + $index * 5, 'y' => 20 + $index * 20, 'width' => 220 + $index * 40,
+        ])->all();
+        $this->actingAs($teacher)->post(route('manual-story-bundles.store'), $payload)->assertSessionHasNoErrors();
+        $generation = AiGeneration::sole();
+        $questions = Question::where('story_generation_id', $generation->id)->get();
+        $this->assertCount(3, $questions);
+        $metadata = $questions->first()->metadata;
+        $this->assertTrue($questions->every(fn ($question) => $question->stimulus === $payload['story'] && $question->metadata === $metadata));
+        $this->assertSame($payload['stimulus_text_style'], $metadata['stimulus_text_style']);
+        $images = [$metadata['illustration'], $metadata['secondary_illustration'], $metadata['additional_illustrations'][0]];
+        foreach ($images as $index => $image) {
+            Storage::disk('public')->assertExists($image['path']);
+            $this->assertEquals(220 + $index * 40, $image['display_width']);
+            $this->assertEquals(20 + $index * 20, $image['document_y']);
+        }
+        $this->actingAs($teacher)->get(route('manual-story-bundles.create', ['subject_id' => $subject->id, 'draft_id' => $generation->id]))
+            ->assertInertia(fn (Assert $page) => $page->has('draft.stimulus_images', 3)
+                ->where('draft.story', $payload['story'])
+                ->where('draft.stimulus_text_style', $payload['stimulus_text_style'])
+                ->where('draft.stimulus_images.2.retained_index', 2));
+
+        $payload['draft_generation_id'] = $generation->id;
+        $payload['story'] = '<!--toa-rich--><p><strong>Bacaan yang sudah diedit.</strong></p>';
+        $payload['stimulus_text_style']['font_size'] = 'xl';
+        $payload['stimulus_images'] = [
+            ['retained_index' => 2, 'alt' => 'Gambar dipindahkan', 'x' => 12, 'y' => 30, 'width' => 360],
+            ['retained_index' => 0, 'alt' => 'Gambar pertama', 'x' => 40, 'y' => 60, 'width' => 240],
+        ];
+        $this->actingAs($teacher)->post(route('manual-story-bundles.store'), $payload)->assertSessionHasNoErrors();
+        $replacement = AiGeneration::sole();
+        $this->assertNotEquals($generation->id, $replacement->id);
+        $this->assertSame('draft', $replacement->request_payload['submission_mode']);
+        $this->assertTrue(Question::where('story_generation_id', $replacement->id)->get()
+            ->every(fn ($question) => $question->stimulus === $payload['story']
+                && $question->status === QuestionStatus::Draft
+                && $question->metadata['stimulus_text_style']['font_size'] === 'xl'));
+        $metadata = Question::where('story_generation_id', $replacement->id)->firstOrFail()->metadata;
+        $this->assertSame($images[2]['path'], $metadata['illustration']['path']);
+        $this->assertSame($images[0]['path'], $metadata['secondary_illustration']['path']);
+        $this->assertArrayNotHasKey('additional_illustrations', $metadata);
+        $this->assertEquals(360, $metadata['illustration']['display_width']);
+        $this->assertCount(3, Storage::disk('public')->allFiles());
+
+        $payload['draft_generation_id'] = $replacement->id;
+        // Empty arrays are omitted by multipart form serialization; the update flag still clears all images.
+        unset($payload['stimulus_images']);
+        $this->actingAs($teacher)->post(route('manual-story-bundles.store'), $payload)->assertSessionHasNoErrors();
+        $generation = AiGeneration::sole();
+        $this->assertFalse($generation->request_payload['has_stimulus_image']);
+        $this->assertArrayNotHasKey('illustration', Question::where('story_generation_id', $generation->id)->firstOrFail()->metadata);
+    }
+
+    public function test_manual_editor_rejects_foreign_image_references_and_cleans_up_new_uploads_on_failure(): void
+    {
+        Storage::fake('public');
+        [, , $teacher, $subject, $competency, $blueprints] = $this->context();
+        $payload = $this->editorDraftPayload($subject, $competency, $blueprints);
+        $payload['stimulus_images'] = [
+            ['file' => UploadedFile::fake()->image('baru.png'), 'retained_index' => null, 'x' => 8, 'y' => 20, 'width' => 220],
+            ['retained_index' => 5, 'x' => 10, 'y' => 40, 'width' => 220],
+        ];
+        $this->actingAs($teacher)->post(route('manual-story-bundles.store'), $payload)->assertSessionHasErrors('stimulus_images.1.file');
+        $this->assertSame(0, AiGeneration::count());
+        $this->assertCount(0, Storage::disk('public')->allFiles());
+    }
+
+    public function test_manual_editor_counts_visible_words_and_rejects_empty_formatted_reading(): void
+    {
+        [, , $teacher, $subject, $competency, $blueprints] = $this->context();
+        $payload = $this->editorDraftPayload($subject, $competency, $blueprints);
+        $payload['story'] = '<!--toa-rich--><p>'.str_repeat('kata ', 51).'</p>';
+        $this->actingAs($teacher)->post(route('manual-story-bundles.store'), $payload)->assertSessionHasErrors('story');
+        $payload['story'] = '<!--toa-rich--><p><br></p>';
+        $payload['submission_mode'] = 'review';
+        $payload['questions'] = array_fill(0, 3, ['prompt' => 'Pertanyaan lengkap', 'options' => [], 'statements' => []]);
+        $this->actingAs($teacher)->post(route('manual-story-bundles.store'), $payload)->assertSessionHasErrors('story');
+        $this->assertSame(0, AiGeneration::count());
+    }
+
+    public function test_bundle_accepts_the_same_table_and_template_stimulus_as_mathematics(): void
+    {
+        Storage::fake('public');
+        [, , $author, $subject, $competency, $blueprints] = $this->context();
+        $payload = $this->editorDraftPayload($subject, $competency, $blueprints);
+        $payload = [...$payload,
+            'math_stimulus' => true, 'stimulus' => $payload['story'],
+            'stimulus_font_family' => 'serif', 'stimulus_font_size' => 'lg',
+            'stimulus_visual_type' => 'table', 'stimulus_visual_title' => 'Hasil pengamatan',
+            'stimulus_table_headers' => ['Hari', 'Jumlah'], 'stimulus_table_rows' => [['Senin', '10'], ['Selasa', '20']],
+            'stimulus_image_source' => 'template', 'stimulus_svg_template' => 'square', 'stimulus_svg_dimension_a' => 4,
+        ];
+        $this->actingAs($author)->post(route('manual-story-bundles.store'), $payload)->assertSessionHasNoErrors();
+        $generation = AiGeneration::sole();
+        $questions = Question::where('story_generation_id', $generation->id)->get();
+        $this->assertCount(3, $questions);
+        $this->assertTrue($questions->every(fn ($question) => $question->metadata['stimulus_visual']['type'] === 'table'
+            && $question->metadata['illustration']['source'] === 'template-svg'
+            && $question->metadata['stimulus_text_style']['font_family'] === 'serif'));
+        Storage::disk('public')->assertExists($questions->first()->metadata['illustration']['path']);
+        $this->actingAs($author)->get(route('manual-story-bundles.create', ['subject_id' => $subject->id, 'draft_id' => $generation->id]))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('stimulusSvgTemplates', fn ($templates) => collect($templates)->contains('value', 'square'))
+                ->where('draft.stimulus_question.metadata.stimulus_visual.type', 'table'));
+        $payload['stimulus_table_rows'] = [['Sel tidak lengkap']];
+        $this->actingAs($author)->post(route('manual-story-bundles.store'), $payload)->assertSessionHasErrors('stimulus_table_rows');
+        $this->assertSame(1, AiGeneration::count());
+    }
+
+    public function test_verifier_can_edit_shared_stimulus_and_published_bundle_is_revised_safely(): void
+    {
+        Storage::fake('public');
+        [$school, , $author, $subject, $competency, $blueprints] = $this->context();
+        $reviewer = $this->user($school, 'Guru Pemeriksa', 'pemeriksa@toa.local', UserRole::Teacher);
+        $third = $this->user($school, 'Guru Pemeriksa Kedua', 'pemeriksa2@toa.local', UserRole::Teacher);
+        $payload = $this->editorDraftPayload($subject, $competency, $blueprints);
+        $this->actingAs($author)->post(route('manual-story-bundles.store'), $payload)->assertSessionHasNoErrors();
+        $generation = AiGeneration::sole();
+        $this->actingAs($reviewer)->put(route('story-questions.update-stimulus', $generation), ['title' => 'Tidak boleh', 'story' => 'Draft pribadi'])
+            ->assertNotFound();
+        $generation->update(['request_payload' => [...$generation->request_payload, 'submission_mode' => 'review']]);
+        $questions = Question::where('story_generation_id', $generation->id)->get();
+        foreach ($questions as $question) {
+            $question->update(['status' => QuestionStatus::Review, 'metadata' => [...$question->metadata, 'verification_locked' => false]]);
+            $question->verifications()->create(['verifier_id' => $author->id, 'verified_at' => now()]);
+            $question->options()->createMany([
+                ['label' => 'A', 'content' => 'Benar', 'position' => 1, 'is_correct' => true],
+                ['label' => 'B', 'content' => 'Salah', 'position' => 2, 'is_correct' => false],
+            ]);
+        }
+        $this->actingAs($reviewer)->get(route('story-questions.show', $generation))
+            ->assertInertia(fn (Assert $page) => $page->where('canEditStimulus', true)->where('questions.0.can_edit', true));
+        $this->actingAs($reviewer)->put(route('story-questions.update-stimulus', $generation), [
+            'title' => 'Judul dikoreksi guru', 'story' => 'Bacaan diperbaiki guru pemeriksa.',
+            'stimulus_image' => UploadedFile::fake()->image('bacaan.png'),
+        ])->assertSessionHasNoErrors();
+        foreach ($questions as $question) {
+            $this->assertSame($author->id, $question->fresh()->author_id);
+            $this->assertSame(QuestionStatus::Review, $question->fresh()->status);
+            $this->assertSame(0, $question->verifications()->count());
+            $this->assertSame('Bacaan diperbaiki guru pemeriksa.', $question->fresh()->stimulus);
+            $question->update(['status' => QuestionStatus::Published]);
+            foreach ([$author, $reviewer, $third] as $verifier) {
+                $question->verifications()->create(['verifier_id' => $verifier->id, 'verified_at' => now()]);
+            }
+        }
+        $oldPayload = $generation->fresh()->result_payload;
+        $this->actingAs($reviewer)->put(route('story-questions.update-stimulus', $generation), [
+            'title' => 'Revisi bacaan terbit', 'story' => 'Bacaan versi baru untuk diperiksa ulang.',
+        ])->assertSessionHasNoErrors()->assertRedirect();
+        $replacement = AiGeneration::where('id', '!=', $generation->id)->sole();
+        $this->assertSame($oldPayload, $generation->fresh()->result_payload);
+        $this->assertSame($author->id, $replacement->requested_by);
+        $revisions = Question::where('story_generation_id', $replacement->id)->get();
+        $this->assertCount(3, $revisions);
+        foreach ($questions as $question) {
+            $this->assertSame(QuestionStatus::Published, $question->fresh()->status);
+            $this->assertSame(3, $question->verifications()->count());
+            $revision = $revisions->firstWhere('revision_of_id', $question->id);
+            $this->assertNotNull($revision);
+            $this->assertSame($author->id, $revision->author_id);
+            $this->assertSame(QuestionStatus::Review, $revision->status);
+            $this->assertSame(2, $revision->options()->count());
+            $this->assertSame(0, $revision->verifications()->count());
+        }
+        $this->assertDatabaseHas('audit_logs', ['action' => 'story_generation.stimulus_updated', 'actor_id' => $reviewer->id]);
+    }
+
+    private function editorDraftPayload(Subject $subject, Competency $competency, $blueprints): array
+    {
+        return [
+            'subject_id' => $subject->id, 'competency_id' => $competency->id,
+            'title' => 'Bacaan TOA dengan format dan gambar',
+            'story' => '<!--toa-rich-->'.str_repeat('<p style="text-align: justify"><strong>satu dua tiga empat lima</strong></p>', 10),
+            'max_words' => 50, 'submission_mode' => 'draft', 'stimulus_images_updated' => true,
+            'stimulus_text_style' => ['font_family' => 'serif', 'font_size' => 'lg', 'text_align' => 'justify', 'line_spacing' => 'loose'],
+            'bundle_slots' => $blueprints->map(fn ($blueprint) => [
+                'question_blueprint_id' => $blueprint->id, 'answer_format' => 'single_choice', 'cognitive_level' => 'textual',
+            ])->all(),
+            'questions' => array_fill(0, 3, ['prompt' => '', 'explanation' => '', 'options' => [], 'statements' => []]),
+        ];
     }
 
     private function context(): array

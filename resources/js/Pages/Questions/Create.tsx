@@ -1,3 +1,4 @@
+import { STIMULUS_FONT_FAMILIES } from '@/Components/StimulusText';
 import McmaOptionControls from '@/Components/McmaOptionControls';
 import InputError from '@/Components/InputError';
 import GeometryTemplatePreview, { GeometryTemplate } from '@/Components/GeometryTemplatePreview';
@@ -10,7 +11,7 @@ import StimulusText, { RICH_STIMULUS_PREFIX, StimulusTextStyle, stimulusEditorHt
 import FreeformStimulusDocument from '@/Components/FreeformStimulusDocument';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link, useForm } from '@inertiajs/react';
-import { FormEvent, PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { FormEvent, ReactNode, PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from 'react';
 
 type Competency = {
     id: number;
@@ -58,7 +59,7 @@ type SavedStimulusTemplate = {
 };
 type DocumentImageSlot = 'primary' | 'secondary' | `additional:${number}`;
 type AdditionalImageLayout = { source: 'existing' | 'upload'; source_index: number; x: number; y: number; width: number; alt: string };
-type StimulusSvgTemplateOption = {
+export type StimulusSvgTemplateOption = {
     value: GeometryTemplate;
     category: string;
     category_label: string;
@@ -123,7 +124,7 @@ type Assessment = {
     competency_coverage: Record<number, number>; // sub-competency_id => count
 };
 
-type QuestionForm = {
+export type QuestionForm = {
     return_generation_id: number | null;
     subject_id: string;
     root_competency_id: string;
@@ -325,7 +326,7 @@ const stimulusTemplateFromForm = (data: QuestionForm): SavedStimulusTemplate => 
 const stimulusTemplateLabel = (template: SavedStimulusTemplate, options: StimulusSvgTemplateOption[]): string =>
     options.find((option) => option.value === template.template)?.label || template.template;
 
-type ExistingQuestion = {
+export type ExistingQuestion = {
     id: number;
     status: string;
     version: number;
@@ -364,17 +365,17 @@ type ExistingQuestion = {
     };
 };
 
-export default function Create({ subjects, competencies, questionBlueprints, assessments, questionTypes = defaultQuestionTypes, question, selectedSubjectId, returnGeneration, stimulusSvgTemplates = [], requiredVerifications = 3 }: { subjects: { id: number; code: string; name: string }[]; competencies: Competency[]; questionBlueprints: QuestionBlueprint[]; assessments: Assessment[]; questionTypes?: QuestionTypeOption[]; question?: ExistingQuestion; selectedSubjectId?: number | null; returnGeneration?: { id: number; format: 'direct' | 'story' } | null; stimulusSvgTemplates?: StimulusSvgTemplateOption[]; requiredVerifications?: number }) {
+export default function Create({ subjects, competencies, questionBlueprints, assessments, questionTypes = defaultQuestionTypes, question, selectedSubjectId, returnGeneration, stimulusSvgTemplates = [], requiredVerifications = 3, reviewerEditing = false, stimulusOnly = false, onStimulusChange, externalErrors = {} }: { subjects: { id: number; code: string; name: string }[]; competencies: Competency[]; questionBlueprints: QuestionBlueprint[]; assessments: Assessment[]; questionTypes?: QuestionTypeOption[]; question?: ExistingQuestion; selectedSubjectId?: number | null; returnGeneration?: { id: number; format: 'direct' | 'story' } | null; stimulusSvgTemplates?: StimulusSvgTemplateOption[]; requiredVerifications?: number; reviewerEditing?: boolean; stimulusOnly?: boolean; onStimulusChange?: (data: QuestionForm, preview: ReactNode) => void; externalErrors?: Record<string, string> }) {
     const [previewOpen, setPreviewOpen] = useState(false);
     const [submitIntent, setSubmitIntent] = useState<'draft' | 'review'>('draft');
     const [saveError, setSaveError] = useState<string | null>(null);
     const [activeStimulusTab, setActiveStimulusTab] = useState<'text' | 'visual' | 'template' | null>(() => {
-        if (!question) return null;
+        if (!question) return stimulusOnly ? 'text' : null;
         if (question.metadata?.illustration?.source === 'template-svg') return 'template';
         if (question.stimulus || question.illustration_url || question.secondary_illustration_url || question.additional_illustration_urls?.length) return 'text';
         if (question.metadata?.stimulus_visual) return 'visual';
 
-        return null;
+        return stimulusOnly ? 'text' : null;
     });
     const bundleTrueFalse = question?.metadata?.bundle_answer_format === 'true_false';
     const defaultOptions = [
@@ -428,7 +429,7 @@ export default function Create({ subjects, competencies, questionBlueprints, ass
             ? recalculateAskedAngle(existingProtractorAngles, protractorSpanFor(existingProtractorTemplate))
             : defaultProtractorAngles(protractorSpanFor(existingProtractorTemplate), Number(question?.metadata?.illustration?.dimension_a) || 45)
         : [];
-    const { data, setData, post, transform, processing, errors, clearErrors } = useForm<QuestionForm>({
+    const { data, setData, post, transform, processing, errors: localErrors, clearErrors } = useForm<QuestionForm>({
         return_generation_id: returnGeneration?.id || null,
         subject_id: questionCompetency ? String(questionCompetency.subject_id) : selectedSubjectId ? String(selectedSubjectId) : '',
         root_competency_id: initialRootCompetencyId ? String(initialRootCompetencyId) : '',
@@ -570,6 +571,7 @@ export default function Create({ subjects, competencies, questionBlueprints, ass
         matrix_rows: initialMatrixRows,
         target_assessment_id: '',
     });
+    const errors = { ...localErrors, ...externalErrors };
     const formErrors = errors as Record<string, string>;
     const [selectedIllustrationUrl, setSelectedIllustrationUrl] = useState<string>();
     const [selectedSecondaryIllustrationUrl, setSelectedSecondaryIllustrationUrl] = useState<string>();
@@ -969,7 +971,7 @@ export default function Create({ subjects, competencies, questionBlueprints, ass
     const submit = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
         const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
-        const intent = submitter?.value === 'review' ? 'review' : 'draft';
+        const intent = reviewerEditing || submitter?.value === 'review' ? 'review' : 'draft';
         const actionLabel = intent === 'review' ? 'mengajukan soal' : 'menyimpan draft';
         setSubmitIntent(intent);
         setSaveError(null);
@@ -1056,219 +1058,12 @@ export default function Create({ subjects, competencies, questionBlueprints, ass
         </figure>
     );
 
-    return (
-        <AuthenticatedLayout
-            header={
-                <div>
-                    <p className="text-sm font-medium text-emerald-600">Bank Soal</p>
-                    <h1 className="mt-1 text-2xl font-bold text-slate-900">{question ? 'Edit Soal' : 'Buat Soal'}</h1>
-                </div>
-            }
-        >
-            <Head title={question ? 'Edit Soal' : 'Buat Soal'} />
-            <form onSubmit={submit} className="mx-auto max-w-4xl space-y-6 px-4 py-8 sm:px-6">
-                {question?.status === 'published' && (
-                    <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-sm leading-6 text-indigo-900">
-                        Anda sedang mengedit soal terbit versi {question.version}. Saat disimpan, sistem membuat revisi draft baru dan tidak mengubah soal pada paket yang sudah terbit.
-                    </div>
-                )}
-                {question && returnGeneration && (
-                    <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm leading-6 text-emerald-900">
-                        Edit pertanyaan, kunci jawaban, dan pembahasan. Setelah disimpan, Anda akan kembali ke paket soal AI ini.
-                    </div>
-                )}
-                {subjects.length === 0 && <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Belum ada mata pelajaran. <Link href={route('subjects.create')} className="font-bold underline">Tambahkan mata pelajaran</Link> sebelum membuat soal.</div>}
-                <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-                    <h2 className="font-semibold text-slate-900">Klasifikasi</h2>
-                    <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                        <label className="text-sm font-medium text-slate-700">
-                            Mata pelajaran
-                            <select value={data.subject_id} onChange={(event) => setData((current) => ({ ...current, subject_id: event.target.value, root_competency_id: '', competency_id: '', question_blueprint_id: '' }))} className="mt-1 block w-full rounded-lg border-slate-300 focus:border-emerald-500 focus:ring-emerald-500">
-                                <option value="">Pilih mata pelajaran terlebih dahulu</option>
-                                {subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.code} · {subject.name}</option>)}
-                            </select>
-                            <InputError message={errors.subject_id} className="mt-1" />
-                        </label>
-                        <label className="text-sm font-medium text-slate-700">
-                            Kompetensi
-                            <select
-                                value={data.root_competency_id}
-                                onChange={(event) => {
-                                    const competency = competencies.find((item) => item.id === Number(event.target.value));
-                                    const defaults = questionBlueprints.filter((item) => item.competency_ids.includes(Number(event.target.value)));
-                                    setData((current) => ({ ...current, root_competency_id: event.target.value, competency_id: event.target.value, question_blueprint_id: defaults[0] ? String(defaults[0].id) : '', grade_level: competency?.grade_level || current.grade_level }));
-                                }}
-                                className="mt-1 block w-full rounded-lg border-slate-300 focus:border-emerald-500 focus:ring-emerald-500"
-                            >
-                                <option value="">Pilih kompetensi</option>
-                                {availableCompetencies.map((competency) => {
-                                    const displayName = competency.name.length > 70 ? competency.name.substring(0, 70) + '…' : competency.name;
-                                    return (
-                                        <option key={competency.id} value={competency.id}>
-                                            Kelas {competency.grade_level} · {displayName}
-                                        </option>
-                                    );
-                                })}
-                            </select>
-                            {data.subject_id && availableCompetencies.length === 0 && <p className="mt-1 text-xs text-amber-700">Mapel ini belum memiliki kompetensi. <Link href={route('competencies.create')} className="font-bold underline">Tambahkan kompetensi</Link>.</p>}
-                            <InputError message={errors.competency_id} className="mt-1" />
-                        </label>
-                        {!usesQuestionBlueprints && <label className="text-sm font-medium text-slate-700">
-                            Subkompetensi <span className="font-normal text-slate-500">(opsional)</span>
-                            <select
-                                value={availableSubcompetencies.some((item) => item.id === Number(data.competency_id)) ? data.competency_id : ''}
-                                onChange={(event) => {
-                                    const newCompId = event.target.value || data.root_competency_id;
-                                    // When sub-competency changes, auto-suggest a new assessment
-                                    const cid = Number(newCompId);
-                                    const comp = competencies.find((c) => c.id === cid);
-                                    const isSubComp = !!comp?.parent_id;
-                                    let newTargetId: number | '' = '';
-                                    if (isSubComp) {
-                                        const gradeMatched = assessments.filter((a) => a.grade_level === Number(data.grade_level));
-                                        const without = gradeMatched.filter((a) => !(a.competency_coverage[cid] > 0));
-                                        if (without.length > 0) newTargetId = without[0].id;
-                                        else if (gradeMatched.length > 0) {
-                                            newTargetId = [...gradeMatched].sort((a, b) =>
-                                                (a.competency_coverage[cid] ?? 0) - (b.competency_coverage[cid] ?? 0)
-                                            )[0].id;
-                                        }
-                                    }
-                                    setData((current) => ({ ...current, competency_id: newCompId, target_assessment_id: newTargetId }));
-                                }}
-                                disabled={!data.root_competency_id || availableSubcompetencies.length === 0}
-                                className="mt-1 block w-full rounded-lg border-slate-300 focus:border-emerald-500 focus:ring-emerald-500 disabled:bg-slate-100"
-                            >
-                                <option value="">{availableSubcompetencies.length === 0 ? 'Belum ada subkompetensi' : 'Gunakan kompetensi utama'}</option>
-                                {availableSubcompetencies.map((competency) => {
-                                    const displayName = competency.name.length > 70 ? competency.name.substring(0, 70) + '…' : competency.name;
-                                    return (
-                                        <option key={competency.id} value={competency.id}>
-                                            {displayName}
-                                        </option>
-                                    );
-                                })}
-                            </select>
-                            {data.root_competency_id && availableSubcompetencies.length === 0 && <p className="mt-1 text-xs text-slate-500">Soal akan diklasifikasikan langsung ke kompetensi utama.</p>}
-                        </label>}
-
-                        {/* ── Dropdown: Masukkan ke paket ── */}
-                        {activeSubCompetencyId && assessments.length > 0 && (
-                            <label className="text-sm font-medium text-slate-700 sm:col-span-2">
-                                Masukkan ke paket{' '}
-                                <span className="font-normal text-slate-500">(opsional)</span>
-                                <select
-                                    value={data.target_assessment_id === '' ? (suggestedAssessmentId ?? '') : data.target_assessment_id}
-                                    onChange={(e) =>
-                                        setData('target_assessment_id', e.target.value === '' ? '' : Number(e.target.value))
-                                    }
-                                    className="mt-1 block w-full rounded-lg border-slate-300 focus:border-emerald-500 focus:ring-emerald-500"
-                                >
-                                    <option value="">— Tidak dimasukkan ke paket —</option>
-                                    {assessments
-                                        .filter((a) => a.grade_level === Number(data.grade_level))
-                                        .map((a) => {
-                                            const count = a.competency_coverage[activeSubCompetencyId] ?? 0;
-                                            const isSuggested = a.id === suggestedAssessmentId;
-                                            return (
-                                                <option key={a.id} value={a.id}>
-                                                    {isSuggested ? '★ ' : ''}{a.title}
-                                                    {count === 0
-                                                        ? ' — belum ada soal sub-kompetensi ini'
-                                                        : ` — sudah ${count} soal`}
-                                                </option>
-                                            );
-                                        })}
-                                </select>
-                                <p className="mt-1 text-xs text-slate-400">
-                                    ★ = disarankan (paket terlama yang belum punya soal sub-kompetensi ini)
-                                </p>
-                            </label>
-                        )}
-
-                        {usesQuestionBlueprints && <label className="text-sm font-medium text-slate-700">
-                            <div className="flex items-center justify-between">
-                                <span>Tipe soal <span className="font-normal text-slate-500">(dapat disesuaikan)</span></span>
-                                {data.question_blueprint_id && (
-                                    <a
-                                        href={route('question-types.edit', data.question_blueprint_id)}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:text-emerald-900"
-                                        title="Buka customize tipe soal di tab baru"
-                                    >
-                                        <svg className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor">
-                                            <path d="m13.586 3.586a2 2 0 112.828 2.828l-.793.793-2.828-2.828.793-.793zM11.379 5.793L3 14.172V17h2.828l8.38-8.379-2.83-2.828z" />
-                                        </svg>
-                                        <span>Customize</span>
-                                    </a>
-                                )}
-                            </div>
-                            <div className="mt-1 flex items-center gap-2">
-                                <select value={data.question_blueprint_id} onChange={(event) => setData('question_blueprint_id', event.target.value)} disabled={!data.competency_id} className="block w-full rounded-lg border-slate-300 focus:border-emerald-500 focus:ring-emerald-500 disabled:bg-slate-100">
-                                    <option value="">Tanpa tipe khusus</option>
-                                    {availableQuestionBlueprints.map((blueprint) => <option key={blueprint.id} value={blueprint.id}>{defaultQuestionBlueprints.some((item) => item.id === blueprint.id) ? 'Default · ' : ''}{blueprint.name}</option>)}
-                                </select>
-                                {data.question_blueprint_id && (
-                                    <a
-                                        href={route('question-types.edit', data.question_blueprint_id)}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        className="inline-flex shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white p-2.5 text-slate-700 shadow-sm hover:bg-slate-50 hover:text-emerald-700"
-                                        title="Customize tipe soal ini di tab baru"
-                                    >
-                                        <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
-                                            <path d="m13.586 3.586a2 2 0 112.828 2.828l-.793.793-2.828-2.828.793-.793zM11.379 5.793L3 14.172V17h2.828l8.38-8.379-2.83-2.828z" />
-                                        </svg>
-                                    </a>
-                                )}
-                            </div>
-                            <InputError message={errors.question_blueprint_id} className="mt-1" />
-                        </label>}
-
-                        <label className="text-sm font-medium text-slate-700">
-                            Bentuk soal
-                            <select
-                                value={data.type}
-                                onChange={(event) => setData('type', event.target.value as QuestionForm['type'])}
-                                disabled={Boolean(question?.metadata?.bundle_answer_format)}
-                                className="mt-1 block w-full rounded-lg border-slate-300 focus:border-emerald-500 focus:ring-emerald-500"
-                            >
-                                {questionTypes.map((type) => <option key={type.value} value={type.value}>{type.label}{type.active ? '' : ' · nonaktif (soal lama)'}</option>)}
-                            </select>
-                        </label>
-                        <label className="text-sm font-medium text-slate-700">
-                            Level soal
-                            <select
-                                value={data.difficulty}
-                                onChange={(event) => setData('difficulty', Number(event.target.value))}
-                                className="mt-1 block w-full rounded-lg border-slate-300 focus:border-emerald-500 focus:ring-emerald-500"
-                            >
-                                <option value={1}>Level 1 · Mudah</option>
-                                <option value={2}>Level 2 · Sedang</option>
-                                <option value={3}>Level 3 · Sulit</option>
-                            </select>
-                        </label>
-                        <label className="text-sm font-medium text-slate-700">
-                            Level kognitif
-                            <input
-                                value={data.cognitive_level}
-                                onChange={(event) => setData('cognitive_level', event.target.value)}
-                                placeholder="Contoh: interpretasi dan integrasi"
-                                className="mt-1 block w-full rounded-lg border-slate-300 focus:border-emerald-500 focus:ring-emerald-500"
-                            />
-                        </label>
-                    </div>
-                </section>
-
-                <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-                    <h2 className="font-semibold text-slate-900">Isi soal</h2>
-                    <div className="mt-4 space-y-4">
-                        <label className="block text-sm font-medium text-slate-700">
-                            Judul internal <span className="font-normal text-slate-500">(opsional)</span>
-                            <input value={data.title} onChange={(event) => setData('title', event.target.value)} placeholder="Contoh: Diagram kandungan makanan" className="mt-1 block w-full rounded-lg border-slate-300 focus:border-emerald-500 focus:ring-emerald-500" />
-                            <span className="mt-1 block text-xs font-normal text-slate-500">Hanya untuk membantu guru mengenali soal di bank soal. Tidak ditampilkan kepada siswa.</span>
-                        </label>
+    const stimulusChange = useRef(onStimulusChange);
+    stimulusChange.current = onStimulusChange;
+    useEffect(() => {
+        if (stimulusOnly) stimulusChange.current?.(data, <SharedStimulusPreview data={data} existingIllustrationUrl={question?.illustration_url} uploadedIllustrationUrl={selectedIllustrationUrl} existingSecondaryIllustrationUrl={question?.secondary_illustration_url} uploadedSecondaryIllustrationUrl={selectedSecondaryIllustrationUrl} existingAdditionalIllustrationUrls={question?.additional_illustration_urls} uploadedAdditionalIllustrationUrls={additionalUploadUrls} />);
+    }, [stimulusOnly, data, selectedIllustrationUrl, selectedSecondaryIllustrationUrl, additionalUploadUrls]);
+    const stimulusEditorContent = <>
                         <div className="space-y-3">
                             <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Stimulus opsional</p>
                             <div role="tablist" aria-label="Jenis stimulus" className="grid grid-cols-3 overflow-hidden rounded-xl border border-slate-200 bg-slate-50 p-1">
@@ -1291,7 +1086,7 @@ export default function Create({ subjects, competencies, questionBlueprints, ass
                                         <select aria-label="Jenis font untuk teks terpilih" value={editorFontFamily} onMouseDown={captureStimulusSelection} onChange={(event) => {
                                             const family = event.target.value as QuestionForm['stimulus_font_family'];
                                             setEditorFontFamily(family);
-                                            applyStimulusInlineStyle('font-family', { sans: 'ui-sans-serif, system-ui, sans-serif', serif: 'ui-serif, Georgia, serif', mono: 'ui-monospace, monospace' }[family]);
+                                            applyStimulusInlineStyle('font-family', STIMULUS_FONT_FAMILIES[family]);
                                         }} className="h-9 rounded-md border-slate-300 py-1 pl-2 pr-8 text-sm">
                                             <option value="sans">Sans serif</option>
                                             <option value="serif">Serif</option>
@@ -1920,6 +1715,231 @@ export default function Create({ subjects, competencies, questionBlueprints, ass
                                     </label>
                                 )}
                             </div>}
+    </>;
+    const stimulusCanvasModal = <>
+            <Modal show={canvasFullscreen} maxWidth="7xl" onClose={() => setCanvasFullscreen(false)}>
+                <div className="rounded-xl bg-slate-100">
+                    <div className="sr-only">Editor kanvas layar penuh</div>
+                    {renderCanvasEditor(true)}
+                </div>
+            </Modal>
+    </>;
+    if (stimulusOnly) return <>{stimulusEditorContent}{stimulusCanvasModal}</>;
+
+    return (
+        <AuthenticatedLayout
+            header={
+                <div>
+                    <p className="text-sm font-medium text-emerald-600">Bank Soal</p>
+                    <h1 className="mt-1 text-2xl font-bold text-slate-900">{question ? 'Edit Soal' : 'Buat Soal'}</h1>
+                </div>
+            }
+        >
+            <Head title={question ? 'Edit Soal' : 'Buat Soal'} />
+            <form onSubmit={submit} className="mx-auto max-w-4xl space-y-6 px-4 py-8 sm:px-6">
+                {question?.status === 'published' && (
+                    <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-sm leading-6 text-indigo-900">
+                        Anda sedang mengedit soal terbit versi {question.version}. Saat disimpan, sistem membuat revisi draft baru dan tidak mengubah soal pada paket yang sudah terbit.
+                    </div>
+                )}
+                {question && returnGeneration && (
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm leading-6 text-emerald-900">
+                        Edit pertanyaan, kunci jawaban, dan pembahasan. Setelah disimpan, Anda akan kembali ke paket soal AI ini.
+                    </div>
+                )}
+                {subjects.length === 0 && <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Belum ada mata pelajaran. <Link href={route('subjects.create')} className="font-bold underline">Tambahkan mata pelajaran</Link> sebelum membuat soal.</div>}
+                <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+                    <h2 className="font-semibold text-slate-900">Klasifikasi</h2>
+                    <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                        <label className="text-sm font-medium text-slate-700">
+                            Mata pelajaran
+                            <select value={data.subject_id} onChange={(event) => setData((current) => ({ ...current, subject_id: event.target.value, root_competency_id: '', competency_id: '', question_blueprint_id: '' }))} className="mt-1 block w-full rounded-lg border-slate-300 focus:border-emerald-500 focus:ring-emerald-500">
+                                <option value="">Pilih mata pelajaran terlebih dahulu</option>
+                                {subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.code} · {subject.name}</option>)}
+                            </select>
+                            <InputError message={errors.subject_id} className="mt-1" />
+                        </label>
+                        <label className="text-sm font-medium text-slate-700">
+                            Kompetensi
+                            <select
+                                value={data.root_competency_id}
+                                onChange={(event) => {
+                                    const competency = competencies.find((item) => item.id === Number(event.target.value));
+                                    const defaults = questionBlueprints.filter((item) => item.competency_ids.includes(Number(event.target.value)));
+                                    setData((current) => ({ ...current, root_competency_id: event.target.value, competency_id: event.target.value, question_blueprint_id: defaults[0] ? String(defaults[0].id) : '', grade_level: competency?.grade_level || current.grade_level }));
+                                }}
+                                className="mt-1 block w-full rounded-lg border-slate-300 focus:border-emerald-500 focus:ring-emerald-500"
+                            >
+                                <option value="">Pilih kompetensi</option>
+                                {availableCompetencies.map((competency) => {
+                                    const displayName = competency.name.length > 70 ? competency.name.substring(0, 70) + '…' : competency.name;
+                                    return (
+                                        <option key={competency.id} value={competency.id}>
+                                            Kelas {competency.grade_level} · {displayName}
+                                        </option>
+                                    );
+                                })}
+                            </select>
+                            {data.subject_id && availableCompetencies.length === 0 && <p className="mt-1 text-xs text-amber-700">Mapel ini belum memiliki kompetensi. <Link href={route('competencies.create')} className="font-bold underline">Tambahkan kompetensi</Link>.</p>}
+                            <InputError message={errors.competency_id} className="mt-1" />
+                        </label>
+                        {!usesQuestionBlueprints && <label className="text-sm font-medium text-slate-700">
+                            Subkompetensi <span className="font-normal text-slate-500">(opsional)</span>
+                            <select
+                                value={availableSubcompetencies.some((item) => item.id === Number(data.competency_id)) ? data.competency_id : ''}
+                                onChange={(event) => {
+                                    const newCompId = event.target.value || data.root_competency_id;
+                                    // When sub-competency changes, auto-suggest a new assessment
+                                    const cid = Number(newCompId);
+                                    const comp = competencies.find((c) => c.id === cid);
+                                    const isSubComp = !!comp?.parent_id;
+                                    let newTargetId: number | '' = '';
+                                    if (isSubComp) {
+                                        const gradeMatched = assessments.filter((a) => a.grade_level === Number(data.grade_level));
+                                        const without = gradeMatched.filter((a) => !(a.competency_coverage[cid] > 0));
+                                        if (without.length > 0) newTargetId = without[0].id;
+                                        else if (gradeMatched.length > 0) {
+                                            newTargetId = [...gradeMatched].sort((a, b) =>
+                                                (a.competency_coverage[cid] ?? 0) - (b.competency_coverage[cid] ?? 0)
+                                            )[0].id;
+                                        }
+                                    }
+                                    setData((current) => ({ ...current, competency_id: newCompId, target_assessment_id: newTargetId }));
+                                }}
+                                disabled={!data.root_competency_id || availableSubcompetencies.length === 0}
+                                className="mt-1 block w-full rounded-lg border-slate-300 focus:border-emerald-500 focus:ring-emerald-500 disabled:bg-slate-100"
+                            >
+                                <option value="">{availableSubcompetencies.length === 0 ? 'Belum ada subkompetensi' : 'Gunakan kompetensi utama'}</option>
+                                {availableSubcompetencies.map((competency) => {
+                                    const displayName = competency.name.length > 70 ? competency.name.substring(0, 70) + '…' : competency.name;
+                                    return (
+                                        <option key={competency.id} value={competency.id}>
+                                            {displayName}
+                                        </option>
+                                    );
+                                })}
+                            </select>
+                            {data.root_competency_id && availableSubcompetencies.length === 0 && <p className="mt-1 text-xs text-slate-500">Soal akan diklasifikasikan langsung ke kompetensi utama.</p>}
+                        </label>}
+
+                        {/* ── Dropdown: Masukkan ke paket ── */}
+                        {activeSubCompetencyId && assessments.length > 0 && (
+                            <label className="text-sm font-medium text-slate-700 sm:col-span-2">
+                                Masukkan ke paket{' '}
+                                <span className="font-normal text-slate-500">(opsional)</span>
+                                <select
+                                    value={data.target_assessment_id === '' ? (suggestedAssessmentId ?? '') : data.target_assessment_id}
+                                    onChange={(e) =>
+                                        setData('target_assessment_id', e.target.value === '' ? '' : Number(e.target.value))
+                                    }
+                                    className="mt-1 block w-full rounded-lg border-slate-300 focus:border-emerald-500 focus:ring-emerald-500"
+                                >
+                                    <option value="">— Tidak dimasukkan ke paket —</option>
+                                    {assessments
+                                        .filter((a) => a.grade_level === Number(data.grade_level))
+                                        .map((a) => {
+                                            const count = a.competency_coverage[activeSubCompetencyId] ?? 0;
+                                            const isSuggested = a.id === suggestedAssessmentId;
+                                            return (
+                                                <option key={a.id} value={a.id}>
+                                                    {isSuggested ? '★ ' : ''}{a.title}
+                                                    {count === 0
+                                                        ? ' — belum ada soal sub-kompetensi ini'
+                                                        : ` — sudah ${count} soal`}
+                                                </option>
+                                            );
+                                        })}
+                                </select>
+                                <p className="mt-1 text-xs text-slate-400">
+                                    ★ = disarankan (paket terlama yang belum punya soal sub-kompetensi ini)
+                                </p>
+                            </label>
+                        )}
+
+                        {usesQuestionBlueprints && <label className="text-sm font-medium text-slate-700">
+                            <div className="flex items-center justify-between">
+                                <span>Tipe soal <span className="font-normal text-slate-500">(dapat disesuaikan)</span></span>
+                                {data.question_blueprint_id && (
+                                    <a
+                                        href={route('question-types.edit', data.question_blueprint_id)}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:text-emerald-900"
+                                        title="Buka customize tipe soal di tab baru"
+                                    >
+                                        <svg className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor">
+                                            <path d="m13.586 3.586a2 2 0 112.828 2.828l-.793.793-2.828-2.828.793-.793zM11.379 5.793L3 14.172V17h2.828l8.38-8.379-2.83-2.828z" />
+                                        </svg>
+                                        <span>Customize</span>
+                                    </a>
+                                )}
+                            </div>
+                            <div className="mt-1 flex items-center gap-2">
+                                <select value={data.question_blueprint_id} onChange={(event) => setData('question_blueprint_id', event.target.value)} disabled={!data.competency_id} className="block w-full rounded-lg border-slate-300 focus:border-emerald-500 focus:ring-emerald-500 disabled:bg-slate-100">
+                                    <option value="">Tanpa tipe khusus</option>
+                                    {availableQuestionBlueprints.map((blueprint) => <option key={blueprint.id} value={blueprint.id}>{defaultQuestionBlueprints.some((item) => item.id === blueprint.id) ? 'Default · ' : ''}{blueprint.name}</option>)}
+                                </select>
+                                {data.question_blueprint_id && (
+                                    <a
+                                        href={route('question-types.edit', data.question_blueprint_id)}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="inline-flex shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white p-2.5 text-slate-700 shadow-sm hover:bg-slate-50 hover:text-emerald-700"
+                                        title="Customize tipe soal ini di tab baru"
+                                    >
+                                        <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+                                            <path d="m13.586 3.586a2 2 0 112.828 2.828l-.793.793-2.828-2.828.793-.793zM11.379 5.793L3 14.172V17h2.828l8.38-8.379-2.83-2.828z" />
+                                        </svg>
+                                    </a>
+                                )}
+                            </div>
+                            <InputError message={errors.question_blueprint_id} className="mt-1" />
+                        </label>}
+
+                        <label className="text-sm font-medium text-slate-700">
+                            Bentuk soal
+                            <select
+                                value={data.type}
+                                onChange={(event) => setData('type', event.target.value as QuestionForm['type'])}
+                                disabled={Boolean(question?.metadata?.bundle_answer_format)}
+                                className="mt-1 block w-full rounded-lg border-slate-300 focus:border-emerald-500 focus:ring-emerald-500"
+                            >
+                                {questionTypes.map((type) => <option key={type.value} value={type.value}>{type.label}{type.active ? '' : ' · nonaktif (soal lama)'}</option>)}
+                            </select>
+                        </label>
+                        <label className="text-sm font-medium text-slate-700">
+                            Level soal
+                            <select
+                                value={data.difficulty}
+                                onChange={(event) => setData('difficulty', Number(event.target.value))}
+                                className="mt-1 block w-full rounded-lg border-slate-300 focus:border-emerald-500 focus:ring-emerald-500"
+                            >
+                                <option value={1}>Level 1 · Mudah</option>
+                                <option value={2}>Level 2 · Sedang</option>
+                                <option value={3}>Level 3 · Sulit</option>
+                            </select>
+                        </label>
+                        <label className="text-sm font-medium text-slate-700">
+                            Level kognitif
+                            <input
+                                value={data.cognitive_level}
+                                onChange={(event) => setData('cognitive_level', event.target.value)}
+                                placeholder="Contoh: interpretasi dan integrasi"
+                                className="mt-1 block w-full rounded-lg border-slate-300 focus:border-emerald-500 focus:ring-emerald-500"
+                            />
+                        </label>
+                    </div>
+                </section>
+
+                <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+                    <h2 className="font-semibold text-slate-900">Isi soal</h2>
+                    <div className="mt-4 space-y-4">
+                        <label className="block text-sm font-medium text-slate-700">
+                            Indikator Soal <span className="font-normal text-slate-500">(opsional)</span>
+                            <input value={data.title} onChange={(event) => setData('title', event.target.value)} placeholder="Contoh: Diagram kandungan makanan" className="mt-1 block w-full rounded-lg border-slate-300 focus:border-emerald-500 focus:ring-emerald-500" />
+                            <span className="mt-1 block text-xs font-normal text-slate-500">Hanya untuk membantu guru mengenali soal di bank soal. Tidak ditampilkan kepada siswa.</span>
+                        </label>
+                        {stimulusEditorContent}
                         <label className="block text-sm font-medium text-slate-700">
                             Pertanyaan
                             <textarea value={data.prompt} onChange={(event) => setData('prompt', event.target.value)} rows={3} className="mt-1 block w-full rounded-lg border-slate-300 focus:border-emerald-500 focus:ring-emerald-500" />
@@ -2242,7 +2262,7 @@ export default function Create({ subjects, competencies, questionBlueprints, ass
                         disabled={processing}
                         className="rounded-lg border border-slate-300 bg-white px-5 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
                     >
-                        {processing && submitIntent === 'draft' ? 'Menyimpan...' : question ? 'Simpan sebagai draft' : 'Simpan draft'}
+                        {processing && submitIntent === 'draft' ? 'Menyimpan...' : reviewerEditing ? 'Simpan & verifikasi ulang' : question ? 'Simpan sebagai draft' : 'Simpan draft'}
                     </button>
                     <button
                         type="submit"
@@ -2257,12 +2277,7 @@ export default function Create({ subjects, competencies, questionBlueprints, ass
                 </div>
             </form>
 
-            <Modal show={canvasFullscreen} maxWidth="7xl" onClose={() => setCanvasFullscreen(false)}>
-                <div className="rounded-xl bg-slate-100">
-                    <div className="sr-only">Editor kanvas layar penuh</div>
-                    {renderCanvasEditor(true)}
-                </div>
-            </Modal>
+            {stimulusCanvasModal}
 
             <Modal show={previewOpen} maxWidth="5xl" onClose={() => setPreviewOpen(false)}>
                 <StudentQuestionPreview
@@ -2355,23 +2370,7 @@ function StudentQuestionPreview({ data, existingIllustrationUrl, uploadedIllustr
                     {hasStimulus && (
                         <aside className="border-b border-slate-200 bg-slate-50/60 p-5 lg:border-b-0 lg:border-r">
                             <p className="text-xs font-semibold uppercase tracking-wider text-indigo-600">Stimulus</p>
-                            {data.stimulus_templates_extra.map((template, index) => <GeometryTemplatePreview key={`${template.template}-${index}`} template={template.template} dimensionA={template.dimension_a} dimensionB={template.dimension_b} dimensionC={template.dimension_c} dimensionAAsked={template.dimension_a_asked} dimensionBAsked={template.dimension_b_asked} dimensionCAsked={template.dimension_c_asked} showArea={template.show_area} areaAsked={template.area_asked} showPerimeter={template.show_perimeter} perimeterAsked={template.perimeter_asked} unit={template.unit} fractionModels={template.fraction_models} protractorAngles={template.protractor_angles} overlays={template.overlays} zoom={template.zoom} offsetX={template.offset_x} offsetY={template.offset_y} className="mx-auto mt-3 h-auto w-full rounded-lg border border-slate-200 bg-white" />)}
-                            {usesGeometryTemplate && <GeometryTemplatePreview template={data.stimulus_svg_template} dimensionA={data.stimulus_svg_dimension_a} dimensionB={data.stimulus_svg_dimension_b} dimensionC={data.stimulus_svg_dimension_c} dimensionAAsked={data.stimulus_svg_dimension_a_asked} dimensionBAsked={data.stimulus_svg_dimension_b_asked} dimensionCAsked={data.stimulus_svg_dimension_c_asked} showArea={data.stimulus_svg_show_area} areaAsked={data.stimulus_svg_area_asked} showPerimeter={data.stimulus_svg_show_perimeter} perimeterAsked={data.stimulus_svg_perimeter_asked} unit={data.stimulus_svg_unit} fractionModels={data.stimulus_fraction_models} protractorAngles={data.stimulus_protractor_angles} overlays={data.stimulus_svg_overlays} zoom={data.stimulus_svg_zoom} offsetX={data.stimulus_svg_offset_x} offsetY={data.stimulus_svg_offset_y} className="mx-auto mt-3 h-auto w-full rounded-lg border border-slate-200 bg-white" />}
-                            {data.stimulus_visuals_extra.map((visual, index) => <StimulusVisual key={`${visual.type}-${index}`} visual={visual} className="mt-3" />)}
-                            {stimulusVisual && <StimulusVisual visual={stimulusVisual} className="mt-3" />}
-                            {!usesGeometryTemplate && (data.stimulus.trim() || illustrationUrl) && <FreeformStimulusDocument
-                                text={data.stimulus}
-                                style={{ font_family: data.stimulus_font_family, font_size: data.stimulus_font_size, text_align: data.stimulus_text_align, line_spacing: data.stimulus_line_spacing }}
-                                imageUrl={illustrationUrl}
-                                imageAlt={data.stimulus_image_alt || 'Ilustrasi soal'}
-                                imageLayout={{ x: data.stimulus_image_document_x, y: data.stimulus_image_document_y, width: data.stimulus_image_width }}
-                                secondaryImageUrl={secondaryIllustrationUrl}
-                                secondaryImageAlt={data.stimulus_image_secondary_alt || 'Gambar stimulus kedua'}
-                                secondaryImageLayout={{ x: data.stimulus_image_secondary_x, y: data.stimulus_image_secondary_y, width: data.stimulus_image_secondary_width }}
-                                additionalImages={additionalIllustrations}
-                                className="mt-3"
-                            />}
-                            {usesGeometryTemplate && data.stimulus.trim() && <StimulusText text={data.stimulus} style={{ font_family: data.stimulus_font_family, font_size: data.stimulus_font_size, text_align: data.stimulus_text_align, line_spacing: data.stimulus_line_spacing }} className="mt-3 block text-slate-700" />}
+                            <SharedStimulusPreview data={data} existingIllustrationUrl={existingIllustrationUrl} uploadedIllustrationUrl={uploadedIllustrationUrl} existingSecondaryIllustrationUrl={existingSecondaryIllustrationUrl} uploadedSecondaryIllustrationUrl={uploadedSecondaryIllustrationUrl} existingAdditionalIllustrationUrls={existingAdditionalIllustrationUrls} uploadedAdditionalIllustrationUrls={uploadedAdditionalIllustrationUrls} />
                         </aside>
                     )}
 
@@ -2433,4 +2432,37 @@ function StudentQuestionPreview({ data, existingIllustrationUrl, uploadedIllustr
             </div>
         </div>
     );
+}
+
+export function SharedStimulusPreview({ data, existingIllustrationUrl, uploadedIllustrationUrl, existingSecondaryIllustrationUrl, uploadedSecondaryIllustrationUrl, existingAdditionalIllustrationUrls = [], uploadedAdditionalIllustrationUrls = [] }: { data: QuestionForm; existingIllustrationUrl?: string; uploadedIllustrationUrl?: string; existingSecondaryIllustrationUrl?: string; uploadedSecondaryIllustrationUrl?: string; existingAdditionalIllustrationUrls?: string[]; uploadedAdditionalIllustrationUrls?: string[] }) {
+    const usesGeometryTemplate = data.stimulus_image_source === 'template';
+    const illustrationUrl = usesGeometryTemplate ? undefined : uploadedIllustrationUrl
+        || (!data.remove_stimulus_image ? existingIllustrationUrl : undefined);
+    const secondaryIllustrationUrl = uploadedSecondaryIllustrationUrl
+        || (!data.remove_stimulus_image_secondary ? existingSecondaryIllustrationUrl : undefined);
+    const additionalIllustrations = data.stimulus_images_additional_layouts.map((layout) => ({
+        url: layout.source === 'existing' ? existingAdditionalIllustrationUrls[layout.source_index] : uploadedAdditionalIllustrationUrls[layout.source_index],
+        alt: layout.alt,
+        layout: { x: layout.x, y: layout.y, width: layout.width },
+    })).filter((image): image is { url: string; alt: string; layout: { x: number; y: number; width: number } } => Boolean(image.url));
+    const stimulusVisual = stimulusVisualFromForm(data);
+    return <>
+                            {data.stimulus_templates_extra.map((template, index) => <GeometryTemplatePreview key={`${template.template}-${index}`} template={template.template} dimensionA={template.dimension_a} dimensionB={template.dimension_b} dimensionC={template.dimension_c} dimensionAAsked={template.dimension_a_asked} dimensionBAsked={template.dimension_b_asked} dimensionCAsked={template.dimension_c_asked} showArea={template.show_area} areaAsked={template.area_asked} showPerimeter={template.show_perimeter} perimeterAsked={template.perimeter_asked} unit={template.unit} fractionModels={template.fraction_models} protractorAngles={template.protractor_angles} overlays={template.overlays} zoom={template.zoom} offsetX={template.offset_x} offsetY={template.offset_y} className="mx-auto mt-3 h-auto w-full rounded-lg border border-slate-200 bg-white" />)}
+                            {usesGeometryTemplate && <GeometryTemplatePreview template={data.stimulus_svg_template} dimensionA={data.stimulus_svg_dimension_a} dimensionB={data.stimulus_svg_dimension_b} dimensionC={data.stimulus_svg_dimension_c} dimensionAAsked={data.stimulus_svg_dimension_a_asked} dimensionBAsked={data.stimulus_svg_dimension_b_asked} dimensionCAsked={data.stimulus_svg_dimension_c_asked} showArea={data.stimulus_svg_show_area} areaAsked={data.stimulus_svg_area_asked} showPerimeter={data.stimulus_svg_show_perimeter} perimeterAsked={data.stimulus_svg_perimeter_asked} unit={data.stimulus_svg_unit} fractionModels={data.stimulus_fraction_models} protractorAngles={data.stimulus_protractor_angles} overlays={data.stimulus_svg_overlays} zoom={data.stimulus_svg_zoom} offsetX={data.stimulus_svg_offset_x} offsetY={data.stimulus_svg_offset_y} className="mx-auto mt-3 h-auto w-full rounded-lg border border-slate-200 bg-white" />}
+                            {data.stimulus_visuals_extra.map((visual, index) => <StimulusVisual key={`${visual.type}-${index}`} visual={visual} className="mt-3" />)}
+                            {stimulusVisual && <StimulusVisual visual={stimulusVisual} className="mt-3" />}
+                            {!usesGeometryTemplate && (data.stimulus.trim() || illustrationUrl) && <FreeformStimulusDocument readingLayout
+                                text={data.stimulus}
+                                style={{ font_family: data.stimulus_font_family, font_size: data.stimulus_font_size, text_align: data.stimulus_text_align, line_spacing: data.stimulus_line_spacing }}
+                                imageUrl={illustrationUrl}
+                                imageAlt={data.stimulus_image_alt || 'Ilustrasi soal'}
+                                imageLayout={{ x: data.stimulus_image_document_x, y: data.stimulus_image_document_y, width: data.stimulus_image_width }}
+                                secondaryImageUrl={secondaryIllustrationUrl}
+                                secondaryImageAlt={data.stimulus_image_secondary_alt || 'Gambar stimulus kedua'}
+                                secondaryImageLayout={{ x: data.stimulus_image_secondary_x, y: data.stimulus_image_secondary_y, width: data.stimulus_image_secondary_width }}
+                                additionalImages={additionalIllustrations}
+                                className="mt-3"
+                            />}
+                            {usesGeometryTemplate && data.stimulus.trim() && <StimulusText text={data.stimulus} style={{ font_family: data.stimulus_font_family, font_size: data.stimulus_font_size, text_align: data.stimulus_text_align, line_spacing: data.stimulus_line_spacing }} className="mt-3 block text-slate-700" />}
+    </>;
 }

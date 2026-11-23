@@ -21,7 +21,7 @@ export type QuestionStimulusData = {
     };
 };
 
-export default function QuestionStimulus({ question, className = '' }: { question: QuestionStimulusData; className?: string }) {
+export default function QuestionStimulus({ question, className = '', readingLayout = true }: { question: QuestionStimulusData; className?: string; readingLayout?: boolean }) {
     const metadata = question.metadata;
     const images = [
         { url: question.illustration_url, ...metadata?.illustration },
@@ -37,6 +37,7 @@ export default function QuestionStimulus({ question, className = '' }: { questio
             {metadata?.illustration?.source === 'template-svg'
                 ? <StimulusDocument text={question.stimulus} style={metadata?.stimulus_text_style} image={<>{images.map((image, index) => image.url && <PositionedImage key={index} src={image.url} alt={image.alt || 'Gambar stimulus'} width={image.display_width || 800} height={image.display_height || 450} className="my-3" />)}</>} />
                 : <FreeformStimulusDocument
+                    readingLayout={readingLayout}
                     text={question.stimulus}
                     style={metadata?.stimulus_text_style}
                     imageUrl={question.illustration_url}
