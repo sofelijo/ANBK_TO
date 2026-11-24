@@ -673,6 +673,7 @@ export default function Create({ subjects, competencies, questionBlueprints, ass
         syncStimulusEditor();
     };
     const startDocumentImageDrag = (slot: DocumentImageSlot, event: ReactPointerEvent<HTMLDivElement>) => {
+        if (event.button !== 0 || (event.pointerType === 'touch' && !(event.target as HTMLElement).closest('[data-image-drag-handle]'))) return;
         event.preventDefault();
         event.currentTarget.setPointerCapture(event.pointerId);
         const additionalIndex = slot.startsWith('additional:') ? Number(slot.split(':')[1]) : -1;
@@ -1185,94 +1186,99 @@ export default function Create({ subjects, competencies, questionBlueprints, ass
                                         </button>
                                     </div>
                                     <div className="p-4 sm:p-6">
-                                        <div ref={stimulusDocumentRef} className="relative mx-auto min-h-[620px] max-w-3xl overflow-hidden rounded-sm border border-slate-200 bg-white px-6 py-7 shadow-sm sm:px-10">
-                                            <span className="mb-3 block text-xs font-semibold uppercase tracking-wide text-slate-400">Dokumen stimulus · gambar dapat ditarik bebas</span>
-                                            <div
-                                                ref={stimulusEditorRef}
-                                                contentEditable
-                                                suppressContentEditableWarning
-                                                aria-label="Teks stimulus"
-                                                data-placeholder="Mulai tulis bacaan, cerita, atau informasi pendamping soal…"
-                                                onInput={syncStimulusEditor}
-                                                onMouseUp={captureStimulusSelection}
-                                                onKeyUp={captureStimulusSelection}
-                                                onBlur={captureStimulusSelection}
-                                                className={`relative z-0 block min-h-[500px] w-full border-0 bg-transparent p-0 text-slate-800 outline-none empty:before:pointer-events-none empty:before:text-slate-300 empty:before:content-[attr(data-placeholder)] focus:ring-0 ${stimulusTextClasses(stimulusTextStyle)}`}
-                                            />
-                                            {editableUploadIllustrationUrl && <div
-                                                role="application"
-                                                aria-label="Gambar stimulus yang dapat dipindahkan"
-                                                onPointerDown={(event) => startDocumentImageDrag('primary', event)}
-                                                onPointerMove={moveDocumentImage}
-                                                onPointerUp={stopDocumentImageDrag}
-                                                onPointerCancel={stopDocumentImageDrag}
-                                                style={{ left: `${data.stimulus_image_document_x}%`, top: `${data.stimulus_image_document_y}%`, width: `${data.stimulus_image_width}px` }}
-                                                className={`absolute z-10 max-w-[90%] touch-none rounded-lg border-2 bg-white p-1 shadow-lg ${draggingDocumentImage && documentImageDrag.current.slot === 'primary' ? 'cursor-grabbing border-indigo-500 ring-4 ring-indigo-100' : 'cursor-grab border-indigo-300'} ${resizingDocumentImage && documentImageResize.current.slot === 'primary' ? 'ring-4 ring-emerald-100' : ''}`}
-                                            >
-                                                <img src={editableUploadIllustrationUrl} alt={data.stimulus_image_alt || 'Gambar stimulus'} draggable={false} className="pointer-events-none h-auto w-full rounded object-contain" />
-                                                <span className="pointer-events-none absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-bold text-white shadow">Tarik</span>
-                                                <button type="button" aria-label="Hapus gambar pertama" onPointerDown={(event) => event.stopPropagation()} onClick={() => setData((current) => ({ ...current, stimulus_image: null, remove_stimulus_image: true }))} className="absolute -right-3 -top-3 flex h-7 w-7 items-center justify-center rounded-full border-2 border-white bg-rose-600 text-sm font-black text-white shadow-lg">×</button>
-                                                <button
-                                                    type="button"
-                                                    aria-label="Tarik untuk mengubah ukuran gambar"
-                                                    title="Tarik untuk memperbesar atau memperkecil"
-                                                    onPointerDown={(event) => startDocumentImageResize('primary', event)}
-                                                    onPointerMove={resizeDocumentImage}
-                                                    onPointerUp={stopDocumentImageResize}
-                                                    onPointerCancel={stopDocumentImageResize}
-                                                    className="absolute -bottom-3 -right-3 flex h-7 w-7 touch-none cursor-nwse-resize items-center justify-center rounded-full border-2 border-white bg-emerald-600 text-sm font-black text-white shadow-lg"
-                                                >↘</button>
-                                            </div>}
-                                            {editableSecondaryIllustrationUrl && <div
-                                                role="application"
-                                                aria-label="Gambar stimulus kedua yang dapat dipindahkan"
-                                                onPointerDown={(event) => startDocumentImageDrag('secondary', event)}
-                                                onPointerMove={moveDocumentImage}
-                                                onPointerUp={stopDocumentImageDrag}
-                                                onPointerCancel={stopDocumentImageDrag}
-                                                style={{ left: `${data.stimulus_image_secondary_x}%`, top: `${data.stimulus_image_secondary_y}%`, width: `${data.stimulus_image_secondary_width}px` }}
-                                                className={`absolute z-20 max-w-[90%] touch-none rounded-lg border-2 bg-white p-1 shadow-lg ${draggingDocumentImage && documentImageDrag.current.slot === 'secondary' ? 'cursor-grabbing border-indigo-500 ring-4 ring-indigo-100' : 'cursor-grab border-indigo-300'} ${resizingDocumentImage && documentImageResize.current.slot === 'secondary' ? 'ring-4 ring-emerald-100' : ''}`}
-                                            >
-                                                <img src={editableSecondaryIllustrationUrl} alt={data.stimulus_image_secondary_alt || 'Gambar stimulus kedua'} draggable={false} className="pointer-events-none h-auto w-full rounded object-contain" />
-                                                <span className="pointer-events-none absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-bold text-white shadow">Tarik</span>
-                                                <button type="button" aria-label="Hapus gambar kedua" onPointerDown={(event) => event.stopPropagation()} onClick={() => setData((current) => ({ ...current, stimulus_image_secondary: null, remove_stimulus_image_secondary: true }))} className="absolute -right-3 -top-3 flex h-7 w-7 items-center justify-center rounded-full border-2 border-white bg-rose-600 text-sm font-black text-white shadow-lg">×</button>
-                                                <button
-                                                    type="button"
-                                                    aria-label="Tarik untuk mengubah ukuran gambar kedua"
-                                                    title="Tarik untuk memperbesar atau memperkecil"
-                                                    onPointerDown={(event) => startDocumentImageResize('secondary', event)}
-                                                    onPointerMove={resizeDocumentImage}
-                                                    onPointerUp={stopDocumentImageResize}
-                                                    onPointerCancel={stopDocumentImageResize}
-                                                    className="absolute -bottom-3 -right-3 flex h-7 w-7 touch-none cursor-nwse-resize items-center justify-center rounded-full border-2 border-white bg-emerald-600 text-sm font-black text-white shadow-lg"
-                                                >↘</button>
-                                            </div>}
-                                            {additionalDocumentImages.map(({ slot, layout, url }, index) => <div
-                                                key={`${layout.source}-${layout.source_index}-${index}`}
-                                                role="application"
-                                                aria-label={`Gambar stimulus ${index + 3} yang dapat dipindahkan`}
-                                                onPointerDown={(event) => startDocumentImageDrag(slot, event)}
-                                                onPointerMove={moveDocumentImage}
-                                                onPointerUp={stopDocumentImageDrag}
-                                                onPointerCancel={stopDocumentImageDrag}
-                                                style={{ left: `${layout.x}%`, top: `${layout.y}%`, width: `${layout.width}px`, zIndex: 30 + index }}
-                                                className={`absolute max-w-[90%] touch-none rounded-lg border-2 bg-white p-1 shadow-lg ${draggingDocumentImage && documentImageDrag.current.slot === slot ? 'cursor-grabbing border-indigo-500 ring-4 ring-indigo-100' : 'cursor-grab border-indigo-300'} ${resizingDocumentImage && documentImageResize.current.slot === slot ? 'ring-4 ring-emerald-100' : ''}`}
-                                            >
-                                                <img src={url} alt={layout.alt || `Gambar stimulus ${index + 3}`} draggable={false} className="pointer-events-none h-auto w-full rounded object-contain" />
-                                                <span className="pointer-events-none absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-bold text-white shadow">Tarik</span>
-                                                <button type="button" aria-label={`Hapus gambar ${index + 3}`} onPointerDown={(event) => event.stopPropagation()} onClick={() => setData('stimulus_images_additional_layouts', data.stimulus_images_additional_layouts.filter((_, layoutIndex) => layoutIndex !== index))} className="absolute -right-3 -top-3 flex h-7 w-7 items-center justify-center rounded-full border-2 border-white bg-rose-600 text-sm font-black text-white shadow-lg">×</button>
-                                                <button
-                                                    type="button"
-                                                    aria-label={`Tarik untuk mengubah ukuran gambar ${index + 3}`}
-                                                    title="Tarik untuk memperbesar atau memperkecil"
-                                                    onPointerDown={(event) => startDocumentImageResize(slot, event)}
-                                                    onPointerMove={resizeDocumentImage}
-                                                    onPointerUp={stopDocumentImageResize}
-                                                    onPointerCancel={stopDocumentImageResize}
-                                                    className="absolute -bottom-3 -right-3 flex h-7 w-7 touch-none cursor-nwse-resize items-center justify-center rounded-full border-2 border-white bg-emerald-600 text-sm font-black text-white shadow-lg"
-                                                >↘</button>
-                                            </div>)}
-                                            <div className="relative z-20 mt-4 border-t border-slate-100 pt-3">
+                                        <div className="mx-auto max-w-3xl overflow-hidden rounded-sm border border-slate-200 bg-white shadow-sm">
+                                            <div role="region" aria-label="Kanvas stimulus" tabIndex={0} className="max-h-[70vh] overflow-auto focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-indigo-500">
+                                                {/* Keep the position reference independent of image overflow so saved percentages stay stable. */}
+                                                <div ref={stimulusDocumentRef} className="relative min-h-[620px] px-6 py-7 sm:px-10">
+                                                    <span className="mb-3 block text-xs font-semibold uppercase tracking-wide text-slate-400">Dokumen stimulus · gambar dapat ditarik bebas</span>
+                                                    <div
+                                                        ref={stimulusEditorRef}
+                                                        contentEditable
+                                                        suppressContentEditableWarning
+                                                        aria-label="Teks stimulus"
+                                                        data-placeholder="Mulai tulis bacaan, cerita, atau informasi pendamping soal…"
+                                                        onInput={syncStimulusEditor}
+                                                        onMouseUp={captureStimulusSelection}
+                                                        onKeyUp={captureStimulusSelection}
+                                                        onBlur={captureStimulusSelection}
+                                                        className={`relative z-0 block min-h-[500px] w-full border-0 bg-transparent p-0 text-slate-800 outline-none empty:before:pointer-events-none empty:before:text-slate-300 empty:before:content-[attr(data-placeholder)] focus:ring-0 ${stimulusTextClasses(stimulusTextStyle)}`}
+                                                    />
+                                                    {editableUploadIllustrationUrl && <div
+                                                        role="application"
+                                                        aria-label="Gambar stimulus yang dapat dipindahkan"
+                                                        onPointerDown={(event) => startDocumentImageDrag('primary', event)}
+                                                        onPointerMove={moveDocumentImage}
+                                                        onPointerUp={stopDocumentImageDrag}
+                                                        onPointerCancel={stopDocumentImageDrag}
+                                                        style={{ left: `${data.stimulus_image_document_x}%`, top: `${data.stimulus_image_document_y}%`, width: `${data.stimulus_image_width}px` }}
+                                                        className={`absolute z-10 max-w-[90%] rounded-lg border-2 bg-white p-1 shadow-lg ${draggingDocumentImage && documentImageDrag.current.slot === 'primary' ? 'cursor-grabbing border-indigo-500 ring-4 ring-indigo-100' : 'cursor-grab border-indigo-300'} ${resizingDocumentImage && documentImageResize.current.slot === 'primary' ? 'ring-4 ring-emerald-100' : ''}`}
+                                                    >
+                                                        <img src={editableUploadIllustrationUrl} alt={data.stimulus_image_alt || 'Gambar stimulus'} draggable={false} className="pointer-events-none h-auto w-full rounded object-contain" />
+                                                        <span data-image-drag-handle className="absolute -top-3 left-1/2 -translate-x-1/2 touch-none rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-bold text-white shadow">Tarik</span>
+                                                        <button type="button" aria-label="Hapus gambar pertama" onPointerDown={(event) => event.stopPropagation()} onClick={() => setData((current) => ({ ...current, stimulus_image: null, remove_stimulus_image: true }))} className="absolute -right-3 -top-3 flex h-7 w-7 items-center justify-center rounded-full border-2 border-white bg-rose-600 text-sm font-black text-white shadow-lg">×</button>
+                                                        <button
+                                                            type="button"
+                                                            aria-label="Tarik untuk mengubah ukuran gambar"
+                                                            title="Tarik untuk memperbesar atau memperkecil"
+                                                            onPointerDown={(event) => startDocumentImageResize('primary', event)}
+                                                            onPointerMove={resizeDocumentImage}
+                                                            onPointerUp={stopDocumentImageResize}
+                                                            onPointerCancel={stopDocumentImageResize}
+                                                            className="absolute -bottom-3 -right-3 flex h-7 w-7 touch-none cursor-nwse-resize items-center justify-center rounded-full border-2 border-white bg-emerald-600 text-sm font-black text-white shadow-lg"
+                                                        >↘</button>
+                                                    </div>}
+                                                    {editableSecondaryIllustrationUrl && <div
+                                                        role="application"
+                                                        aria-label="Gambar stimulus kedua yang dapat dipindahkan"
+                                                        onPointerDown={(event) => startDocumentImageDrag('secondary', event)}
+                                                        onPointerMove={moveDocumentImage}
+                                                        onPointerUp={stopDocumentImageDrag}
+                                                        onPointerCancel={stopDocumentImageDrag}
+                                                        style={{ left: `${data.stimulus_image_secondary_x}%`, top: `${data.stimulus_image_secondary_y}%`, width: `${data.stimulus_image_secondary_width}px` }}
+                                                        className={`absolute z-20 max-w-[90%] rounded-lg border-2 bg-white p-1 shadow-lg ${draggingDocumentImage && documentImageDrag.current.slot === 'secondary' ? 'cursor-grabbing border-indigo-500 ring-4 ring-indigo-100' : 'cursor-grab border-indigo-300'} ${resizingDocumentImage && documentImageResize.current.slot === 'secondary' ? 'ring-4 ring-emerald-100' : ''}`}
+                                                    >
+                                                        <img src={editableSecondaryIllustrationUrl} alt={data.stimulus_image_secondary_alt || 'Gambar stimulus kedua'} draggable={false} className="pointer-events-none h-auto w-full rounded object-contain" />
+                                                        <span data-image-drag-handle className="absolute -top-3 left-1/2 -translate-x-1/2 touch-none rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-bold text-white shadow">Tarik</span>
+                                                        <button type="button" aria-label="Hapus gambar kedua" onPointerDown={(event) => event.stopPropagation()} onClick={() => setData((current) => ({ ...current, stimulus_image_secondary: null, remove_stimulus_image_secondary: true }))} className="absolute -right-3 -top-3 flex h-7 w-7 items-center justify-center rounded-full border-2 border-white bg-rose-600 text-sm font-black text-white shadow-lg">×</button>
+                                                        <button
+                                                            type="button"
+                                                            aria-label="Tarik untuk mengubah ukuran gambar kedua"
+                                                            title="Tarik untuk memperbesar atau memperkecil"
+                                                            onPointerDown={(event) => startDocumentImageResize('secondary', event)}
+                                                            onPointerMove={resizeDocumentImage}
+                                                            onPointerUp={stopDocumentImageResize}
+                                                            onPointerCancel={stopDocumentImageResize}
+                                                            className="absolute -bottom-3 -right-3 flex h-7 w-7 touch-none cursor-nwse-resize items-center justify-center rounded-full border-2 border-white bg-emerald-600 text-sm font-black text-white shadow-lg"
+                                                        >↘</button>
+                                                    </div>}
+                                                    {additionalDocumentImages.map(({ slot, layout, url }, index) => <div
+                                                        key={`${layout.source}-${layout.source_index}-${index}`}
+                                                        role="application"
+                                                        aria-label={`Gambar stimulus ${index + 3} yang dapat dipindahkan`}
+                                                        onPointerDown={(event) => startDocumentImageDrag(slot, event)}
+                                                        onPointerMove={moveDocumentImage}
+                                                        onPointerUp={stopDocumentImageDrag}
+                                                        onPointerCancel={stopDocumentImageDrag}
+                                                        style={{ left: `${layout.x}%`, top: `${layout.y}%`, width: `${layout.width}px`, zIndex: 30 + index }}
+                                                        className={`absolute max-w-[90%] rounded-lg border-2 bg-white p-1 shadow-lg ${draggingDocumentImage && documentImageDrag.current.slot === slot ? 'cursor-grabbing border-indigo-500 ring-4 ring-indigo-100' : 'cursor-grab border-indigo-300'} ${resizingDocumentImage && documentImageResize.current.slot === slot ? 'ring-4 ring-emerald-100' : ''}`}
+                                                    >
+                                                        <img src={url} alt={layout.alt || `Gambar stimulus ${index + 3}`} draggable={false} className="pointer-events-none h-auto w-full rounded object-contain" />
+                                                        <span data-image-drag-handle className="absolute -top-3 left-1/2 -translate-x-1/2 touch-none rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-bold text-white shadow">Tarik</span>
+                                                        <button type="button" aria-label={`Hapus gambar ${index + 3}`} onPointerDown={(event) => event.stopPropagation()} onClick={() => setData('stimulus_images_additional_layouts', data.stimulus_images_additional_layouts.filter((_, layoutIndex) => layoutIndex !== index))} className="absolute -right-3 -top-3 flex h-7 w-7 items-center justify-center rounded-full border-2 border-white bg-rose-600 text-sm font-black text-white shadow-lg">×</button>
+                                                        <button
+                                                            type="button"
+                                                            aria-label={`Tarik untuk mengubah ukuran gambar ${index + 3}`}
+                                                            title="Tarik untuk memperbesar atau memperkecil"
+                                                            onPointerDown={(event) => startDocumentImageResize(slot, event)}
+                                                            onPointerMove={resizeDocumentImage}
+                                                            onPointerUp={stopDocumentImageResize}
+                                                            onPointerCancel={stopDocumentImageResize}
+                                                            className="absolute -bottom-3 -right-3 flex h-7 w-7 touch-none cursor-nwse-resize items-center justify-center rounded-full border-2 border-white bg-emerald-600 text-sm font-black text-white shadow-lg"
+                                                        >↘</button>
+                                                    </div>)}
+                                                </div>
+                                            </div>
+                                            <div className="border-t border-slate-100 px-6 py-3 sm:px-10">
                                                 <input value={data.stimulus_image_alt} onChange={(event) => setData('stimulus_image_alt', event.target.value)} placeholder="Teks alternatif gambar (opsional)" className="block w-full border-0 bg-transparent p-0 text-xs text-slate-500 placeholder:text-slate-300 focus:ring-0" />
                                                 {editableSecondaryIllustrationUrl && <input value={data.stimulus_image_secondary_alt} onChange={(event) => setData('stimulus_image_secondary_alt', event.target.value)} placeholder="Teks alternatif gambar kedua (opsional)" className="mt-2 block w-full border-0 bg-transparent p-0 text-xs text-slate-500 placeholder:text-slate-300 focus:ring-0" />}
                                                 {data.stimulus_images_additional_layouts.map((layout, index) => <input key={`${layout.source}-${layout.source_index}-${index}`} value={layout.alt} onChange={(event) => setData('stimulus_images_additional_layouts', data.stimulus_images_additional_layouts.map((item, layoutIndex) => layoutIndex === index ? { ...item, alt: event.target.value } : item))} placeholder={`Teks alternatif gambar ${index + 3} (opsional)`} className="mt-2 block w-full border-0 bg-transparent p-0 text-xs text-slate-500 placeholder:text-slate-300 focus:ring-0" />)}
