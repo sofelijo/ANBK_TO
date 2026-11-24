@@ -71,10 +71,18 @@ class QuestionImportService
             throw new \RuntimeException('grade_level atau difficulty tidak valid.');
         }
 
+        $competencyCode = trim((string) $row['competency_code']);
         $competency = Competency::query()
-            ->where('code', trim((string) $row['competency_code']))
+            ->where('code', $competencyCode)
             ->where('grade_level', $gradeLevel)
             ->first();
+        if (! $competency && $competencyCode === 'BIND-INFO-PIDATO' && $gradeLevel === 6) {
+            $competency = Competency::query()
+                ->where('code', 'BIND-FIKSI-DRAMA')
+                ->where('grade_level', $gradeLevel)
+                ->whereHas('subject', fn ($query) => $query->where('code', 'BIND'))
+                ->first();
+        }
         if (! $competency) {
             throw new \RuntimeException('kode kompetensi tidak ditemukan.');
         }

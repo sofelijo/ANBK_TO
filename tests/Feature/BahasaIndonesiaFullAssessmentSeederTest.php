@@ -19,6 +19,46 @@ class BahasaIndonesiaFullAssessmentSeederTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_drama_migration_keeps_existing_bundle_and_updates_manual_selector(): void
+    {
+        $this->seed();
+        $this->seed(BahasaIndonesiaFullAssessmentSeeder::class);
+
+        $drama = Competency::where('code', 'BIND-FIKSI-DRAMA')->firstOrFail();
+        $questions = $drama->questions()->orderBy('id')->get();
+        $this->assertCount(3, $questions);
+        $generation = AiGeneration::findOrFail($questions->first()->story_generation_id);
+        $legacyPayload = array_merge($generation->request_payload, [
+            'competency_id' => $drama->id,
+            'competency_code' => 'BIND-INFO-PIDATO',
+            'competency_name' => 'Informasi – Drama',
+        ]);
+        $generation->update(['request_payload' => $legacyPayload]);
+        $drama->update(['code' => 'BIND-INFO-PIDATO', 'domain' => 'Informasi', 'name' => 'Informasi – Drama']);
+
+        $migration = require database_path('migrations/2026_11_24_000100_reclassify_bahasa_indonesia_drama_competency.php');
+        $migration->up();
+        $migration->up();
+
+        $this->assertDatabaseHas('competencies', [
+            'id' => $drama->id,
+            'code' => 'BIND-FIKSI-DRAMA',
+            'domain' => 'Fiksi',
+            'name' => 'Fiksi – Drama',
+        ]);
+        $this->assertSame($questions->modelKeys(), $drama->questions()->orderBy('id')->pluck('id')->all());
+        $this->assertSame(array_merge($legacyPayload, [
+            'competency_code' => 'BIND-FIKSI-DRAMA',
+            'competency_name' => 'Fiksi – Drama',
+        ]), $generation->fresh()->request_payload);
+
+        $this->actingAs(User::findOrFail($generation->requested_by))
+            ->get(route('manual-story-bundles.create', ['subject_id' => $drama->subject_id]))
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Questions/ManualBundleCreate')
+                ->where('competencies', fn ($items) => collect($items)->firstWhere('id', $drama->id)['name'] === 'Fiksi – Drama'));
+    }
+
     public function test_indonesian_root_competencies_can_be_selected_and_have_question_coverage(): void
     {
         $this->seed();
