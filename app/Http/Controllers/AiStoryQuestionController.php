@@ -606,6 +606,7 @@ class AiStoryQuestionController extends Controller
             ->whereIn('id', $questionIds)
             ->with([
                 'competency:id,code,name,grade_level,subject_id',
+                'competency.subject:id,code',
                 'questionBlueprint:id,code,name',
                 'author:id,name',
                 'approver:id,name',
@@ -718,6 +719,7 @@ class AiStoryQuestionController extends Controller
 
         return Inertia::render('Questions/StoryShow', [
             'canAddToPackage' => $canAddToPackage,
+            'subjectCode' => $subject?->code,
             'packageUsage' => $packageUsage,
             'availablePackages' => $availablePackages,
             'generation' => [

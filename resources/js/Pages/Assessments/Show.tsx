@@ -21,6 +21,7 @@ type QuestionItem = {
     stimulus?: string;
     explanation?: string;
     type: string;
+    subject_code?: string | null;
     difficulty: number;
     status: string;
     verification_count?: number;
@@ -40,6 +41,7 @@ type BankQuestionItem = {
     stimulus?: string;
     explanation?: string;
     type: string;
+    subject_code?: string | null;
     difficulty: number;
     status: string;
     verification_count?: number;
@@ -57,6 +59,7 @@ type BankQuestionItem = {
         prompt: string;
         explanation?: string;
         type: string;
+        subject_code?: string | null;
         difficulty: number;
         status: string;
         verification_count?: number;
@@ -143,6 +146,7 @@ export default function Show({
         stimulus?: string;
         explanation?: string;
         type: string;
+        subject_code?: string | null;
         difficulty: number;
         status: string;
         verification_count?: number;
@@ -809,7 +813,7 @@ export default function Show({
                                                     className={`flex items-start gap-2 rounded-lg border p-2.5 text-xs ${option.is_correct ? 'border-emerald-400 bg-emerald-50 font-bold text-emerald-950' : 'border-slate-200 text-slate-700'}`}
                                                 >
                                                     <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${option.is_correct ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600'}`}>
-                                                        {option.label || String.fromCharCode(65 + optionIndex)}
+                                                        {question.type === 'multiple_choice' && question.subject_code === 'BIND' ? optionIndex + 1 : option.label || String.fromCharCode(65 + optionIndex)}
                                                     </span>
                                                     <FormattedText text={option.content || option.option_text || ''} />
                                                     {option.is_correct && <span className="ml-auto text-emerald-700">✓ Kunci</span>}
@@ -911,7 +915,7 @@ export default function Show({
                                 <div className="space-y-2">
                                     {previewQuestion.options.map((opt, idx) => {
                                         const text = opt.content || opt.option_text || opt.label || '';
-                                        const labelLetter = opt.label || String.fromCharCode(65 + idx);
+                                        const optionLabel = opt.label || String.fromCharCode(65 + idx);
                                         const isMcma = previewQuestion.type === 'multiple_choice';
                                         return (
                                             <div
@@ -929,8 +933,9 @@ export default function Show({
                                                             : isMcma ? 'border-slate-300 bg-white text-transparent' : 'bg-slate-100 text-slate-600'
                                                     }`}
                                                 >
-                                                    {isMcma ? '✓' : labelLetter}
+                                                    {isMcma ? '✓' : optionLabel}
                                                 </span>
+                                                {isMcma && previewQuestion.subject_code === 'BIND' && <span className="shrink-0 font-semibold">{idx + 1}.</span>}
                                                 <FormattedText text={text} className="flex-1 text-sm" />
                                                 {opt.is_correct && (
                                                     <span className="text-[10px] font-extrabold uppercase tracking-wide text-emerald-800 bg-emerald-200/80 px-2.5 py-1 rounded-full shrink-0">

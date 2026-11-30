@@ -914,6 +914,12 @@ class AttemptWorkflowTest extends TestCase
     public function test_question_and_bundle_previews_use_the_same_payload_and_page_as_students(string $type): void
     {
         [$student, $assessment, $question, , , $teacher] = $this->scenario();
+        $subject = Subject::create(['school_id' => $teacher->school_id, 'code' => 'BIND', 'name' => 'Bahasa Indonesia']);
+        $question->competency()->update(['subject_id' => $subject->id]);
+        $question->options()->createMany([
+            ['label' => 'C', 'content' => 'Opsi ketiga', 'is_correct' => $type === 'multiple_choice', 'position' => 3],
+            ['label' => 'D', 'content' => 'Opsi keempat', 'is_correct' => false, 'position' => 4],
+        ]);
         $question->update(['type' => $type, 'stimulus' => 'Bacaan yang sama untuk siswa dan guru.', 'metadata' => [
             'stimulus_text_style' => ['font_size' => 18],
             'illustration' => ['disk' => 'public', 'path' => 'toa-preview.png', 'display_width' => 410, 'document_x' => 22, 'document_y' => 35],
@@ -923,7 +929,11 @@ class AttemptWorkflowTest extends TestCase
             'matching_pairs' => [['left_id' => 'l1', 'left' => 'Pernyataan', 'right_id' => 'r1', 'right' => 'Pasangan']],
             'matching_distractors' => [['id' => 'r2', 'content' => 'Pengecoh']],
             'matrix_columns' => [['id' => 'true', 'label' => 'Benar'], ['id' => 'false', 'label' => 'Salah']],
-            'matrix_rows' => [['id' => 'row1', 'statement' => 'Pernyataan matriks', 'correct_column_id' => 'true', 'illustration' => ['disk' => 'public', 'path' => 'toa-preview-row.png']]],
+            'matrix_rows' => [
+                ['id' => 'row1', 'statement' => 'Pernyataan matriks', 'correct_column_id' => 'true', 'illustration' => ['disk' => 'public', 'path' => 'toa-preview-row.png']],
+                ['id' => 'row2', 'statement' => 'Pernyataan kedua', 'correct_column_id' => 'false'],
+                ['id' => 'row3', 'statement' => 'Pernyataan ketiga', 'correct_column_id' => 'true'],
+            ],
             'accepted_answers' => ['Kunci rahasia'],
         ]]);
         $assessment->questions()->sync([$question->id => ['position' => 1, 'points' => 1]]);
@@ -939,6 +949,19 @@ class AttemptWorkflowTest extends TestCase
         $previewResponse = $this->actingAs($teacher)->get(route('questions.show', ['question' => $question, 'student_preview' => 1]));
         $previewResponse->assertInertia(fn (Assert $page) => $page->component('Attempts/Show')->where('preview', true)->has('attempt.questions', 1));
         $expected = json_decode(json_encode($previewResponse->viewData('page')['props']['attempt']['questions'][0]), true);
+        if ($type === 'category_matrix') {
+            $this->assertSame(['1', '2', '3'], array_column($expected['matrix']['rows'], 'label'));
+            $this->assertSame(['Benar', 'Salah'], array_column($expected['matrix']['columns'], 'label'));
+        }
+
+        if ($type === 'multiple_choice' || $type === 'single_choice') {
+            $this->assertSame(
+                $type === 'multiple_choice' ? ['1', '2', '3', '4'] : ['A', 'B', 'C', 'D'],
+                array_column($expected['options'], 'label'),
+            );
+            $this->assertSame($type === 'multiple_choice', $expected['numbered_options']);
+        }
+
         foreach (['full', '1'] as $previewMode) {
             $this->get(route('story-questions.show', ['generation' => $generation, 'preview' => $previewMode]))
                 ->assertInertia(fn (Assert $page) => $page->component('Attempts/Show')->where('preview', true)

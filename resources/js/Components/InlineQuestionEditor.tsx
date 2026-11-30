@@ -48,11 +48,13 @@ type EditorData = {
 export default function InlineQuestionEditor({
     generationId,
     question,
+    isIndonesian,
     showStimulus,
     onCancel,
 }: {
     generationId: number;
     question: InlineEditableQuestion;
+    isIndonesian: boolean;
     showStimulus: boolean;
     onCancel: () => void;
 }) {
@@ -202,7 +204,10 @@ export default function InlineQuestionEditor({
                         {controls('pernyataan', data.matrix_rows.length, bundleTrueFalse ? 3 : 2, bundleTrueFalse ? 3 : 10, () => setData('matrix_rows', data.matrix_rows.slice(0, -1)), () => setData('matrix_rows', [...data.matrix_rows, { id: crypto.randomUUID(), statement: '', correct_column_id: data.matrix_columns[0]?.id || '' }]))}
                         {data.matrix_rows.map((row, index) => (
                             <div key={row.id} className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_220px]">
-                                <textarea value={row.statement} onChange={(event) => setData('matrix_rows', data.matrix_rows.map((item, rowIndex) => rowIndex === index ? { ...item, statement: event.target.value } : item))} rows={2} className="rounded-lg border-slate-300 bg-white text-sm focus:border-indigo-500 focus:ring-indigo-500" />
+                                <div className="flex items-start gap-2">
+                                    {isIndonesian && <span className="pt-2 text-sm font-semibold text-slate-500">{index + 1}.</span>}
+                                    <textarea value={row.statement} onChange={(event) => setData('matrix_rows', data.matrix_rows.map((item, rowIndex) => rowIndex === index ? { ...item, statement: event.target.value } : item))} rows={2} className="w-full rounded-lg border-slate-300 bg-white text-sm focus:border-indigo-500 focus:ring-indigo-500" />
+                                </div>
                                 {question.matrix_row_image_urls?.[row.id] && <img src={question.matrix_row_image_urls[row.id]} alt="Gambar pernyataan" className="max-h-40 rounded-lg object-contain" />}
                                 <select value={row.correct_column_id} onChange={(event) => setData('matrix_rows', data.matrix_rows.map((item, rowIndex) => rowIndex === index ? { ...item, correct_column_id: event.target.value } : item))} className="rounded-lg border-slate-300 bg-white text-sm focus:border-indigo-500 focus:ring-indigo-500">
                                     {data.matrix_columns.map((column) => <option key={column.id} value={column.id}>{column.label}</option>)}
@@ -224,7 +229,7 @@ export default function InlineQuestionEditor({
                         {data.options.map((option, index) => (
                             <div key={index} className="flex items-center gap-3">
                                 <input type={question.type === 'single_choice' ? 'radio' : 'checkbox'} name={`correct-option-${question.id}`} checked={option.is_correct} onChange={(event) => updateOption(index, 'is_correct', event.target.checked)} className="border-slate-300 text-indigo-600 focus:ring-indigo-500" />
-                                {question.type === 'single_choice' && <span className="w-5 text-sm font-semibold text-slate-500">{String.fromCharCode(65 + index)}</span>}
+                                {(question.type === 'single_choice' || isIndonesian) && <span className="w-5 text-sm font-semibold text-slate-500">{question.type === 'single_choice' ? String.fromCharCode(65 + index) : index + 1}</span>}
                                 <div className="min-w-0 flex-1">
                                     <input aria-label={`Pilihan ${index + 1}`} value={option.content} onChange={(event) => updateOption(index, 'content', event.target.value)} className="w-full rounded-lg border-slate-300 bg-white focus:border-indigo-500 focus:ring-indigo-500" />
                                     {option.id && question.option_image_urls?.[question.options.findIndex((saved) => saved.id === option.id)] && <img src={question.option_image_urls[question.options.findIndex((saved) => saved.id === option.id)] || undefined} alt={`Gambar pilihan ${index + 1}`} className="mt-2 max-h-40 rounded-lg object-contain" />}
