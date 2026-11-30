@@ -113,6 +113,9 @@ class AssessmentScheduleController extends Controller
                 'number' => $number,
                 'label' => "{$slot['start']}–{$slot['end']}",
             ])->values(),
+            'holidays' => config('assessment_calendar.holidays', []),
+            'calendarYears' => config('assessment_calendar.years', []),
+            'fridayExcludedSessions' => AssessmentScheduleCapacityService::FRIDAY_EXCLUDED_SESSIONS,
             'capacity' => [
                 'studentsPerSession' => $studentCapacity,
                 'sessionDurationMinutes' => $sessionDurationMinutes,
@@ -120,7 +123,7 @@ class AssessmentScheduleController extends Controller
                 'breakMinutes' => $break['minutes'],
                 'breakAfterSession' => $break['after'],
                 'daily' => $studentCapacity * count($slots),
-                'weekly' => $studentCapacity * count($slots) * 5,
+                'weekly' => $studentCapacity * (count($slots) * 5 - count(array_intersect(array_keys($slots), AssessmentScheduleCapacityService::FRIDAY_EXCLUDED_SESSIONS))),
                 'greenThreshold' => $availabilityThresholds['green'],
                 'yellowThreshold' => $availabilityThresholds['yellow'],
             ],
@@ -161,9 +164,16 @@ class AssessmentScheduleController extends Controller
             ]);
         }
 
-        if (! $date->isWeekday()) {
+        if (($reason = $capacityService->unavailableDateReason($data['scheduled_date'])) !== null) {
             throw ValidationException::withMessages([
-                'scheduled_date' => 'Jadwal hanya tersedia hari Senin sampai Jumat.',
+                'scheduled_date' => $reason,
+            ]);
+        }
+
+        $slots = $capacityService->slotsForDate($data['scheduled_date']);
+        if (! isset($slots[$data['session_number']])) {
+            throw ValidationException::withMessages([
+                'session_number' => 'Sesi 3 tidak tersedia pada hari Jumat karena digunakan untuk salat Jumat.',
             ]);
         }
 

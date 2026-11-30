@@ -33,6 +33,34 @@ class AssessmentScheduleCapacityService
 
     public const OPERATIONAL_END = '16:30';
 
+    public const FRIDAY_EXCLUDED_SESSIONS = [3];
+
+    public function isSessionAvailableOnDate(int $session, string $date): bool
+    {
+        return $this->unavailableDateReason($date) === null
+            && (! CarbonImmutable::parse($date)->isFriday()
+                || ! in_array($session, self::FRIDAY_EXCLUDED_SESSIONS, true));
+    }
+
+    public function unavailableDateReason(string $date): ?string
+    {
+        $day = CarbonImmutable::parse($date);
+        if (! $day->isWeekday()) {
+            return 'Jadwal tidak tersedia pada Sabtu dan Minggu.';
+        }
+        if (! in_array($day->year, config('assessment_calendar.years', []), true)) {
+            return 'Kalender libur tahun ini belum tersedia. Hubungi admin untuk memperbarui kalender.';
+        }
+
+        return config('assessment_calendar.holidays', [])[$day->format('Y-m-d')] ?? null;
+    }
+
+    /** @return array<int, array{start: string, end: string}> */
+    public function slotsForDate(string $date): array
+    {
+        return array_filter($this->slots(), fn (int $number): bool => $this->isSessionAvailableOnDate($number, $date), ARRAY_FILTER_USE_KEY);
+    }
+
     public function capacity(): int
     {
         $value = ApplicationSetting::query()

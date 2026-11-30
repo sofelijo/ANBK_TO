@@ -11,6 +11,7 @@ use App\Models\AssessmentSchedule;
 use App\Models\Attempt;
 use App\Models\Question;
 use App\Services\AI\AiManager;
+use App\Services\AssessmentScheduleCapacityService;
 use App\Services\AttemptQuestionSelector;
 use App\Services\AttemptSubmissionService;
 use App\Services\QuestionOrderService;
@@ -34,6 +35,7 @@ class AttemptController extends Controller
         Assessment $assessment,
         AttemptQuestionSelector $questionSelector,
         QuestionSnapshotService $snapshotService,
+        AssessmentScheduleCapacityService $capacityService,
     ): RedirectResponse {
         $user = $request->user();
         abort_unless(
@@ -56,6 +58,11 @@ class AttemptController extends Controller
                 ->first();
 
             abort_if($schedule === null, 403, 'Sekolah Anda belum memiliki jadwal aktif untuk try out ini. Minta guru mengambil jadwal terlebih dahulu.');
+            abort_unless(
+                $capacityService->isSessionAvailableOnDate($schedule->session_number, $schedule->scheduled_date->format('Y-m-d')),
+                403,
+                'Jadwal tidak tersedia pada hari libur atau sesi salat Jumat. Hubungi operator sekolah untuk pemindahan jadwal.',
+            );
             $attemptStartedAt = $schedule->starts_at;
             $scheduleId = $schedule->id;
         }

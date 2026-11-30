@@ -611,6 +611,72 @@ class AssessmentScheduleWorkflowTest extends TestCase
         }
     }
 
+    public function test_friday_session_three_is_unavailable_and_later_session_keeps_its_time(): void
+    {
+        [$operator, $assessment] = $this->scenario();
+        $this->travelTo(CarbonImmutable::parse('2026-08-10 05:00'));
+        $admin = User::query()->where('email', 'owner@example.com')->firstOrFail();
+        $this->actingAs($admin)->patch(route('schedules.duration.update'), [
+            'session_duration_minutes' => 120, 'session_count' => 4,
+            'break_minutes' => 30, 'break_after_session' => 3,
+        ])->assertSessionHasNoErrors();
+        $booking = ['assessment_id' => $assessment->id, 'student_count' => 20];
+        $this->actingAs($operator)->post(route('schedules.store'), $booking + [
+            'scheduled_date' => '2026-08-14', 'session_number' => 3,
+        ])->assertSessionHasErrors('session_number');
+        $this->assertDatabaseCount('assessment_schedules', 0);
+        $this->post(route('schedules.store'), $booking + [
+            'scheduled_date' => '2026-08-14', 'session_number' => 4,
+        ])->assertSessionHasNoErrors();
+        $this->assertSame('13:00', AssessmentSchedule::sole()->starts_at->format('H:i'));
+        $this->post(route('schedules.store'), $booking + [
+            'scheduled_date' => '2026-08-13', 'session_number' => 3,
+        ])->assertSessionHasNoErrors();
+        $slots = app(AssessmentScheduleCapacityService::class)->slotsForDate('2026-08-14');
+        $this->assertSame([1, 2, 4], array_keys($slots));
+        $this->assertSame('13:00', $slots[4]['start']);
+        $this->get(route('schedules.index'))->assertInertia(fn (Assert $page) => $page
+            ->where('fridayExcludedSessions', [3])
+            ->where('capacity.weekly', 19000));
+    }
+
+    public function test_weekends_national_holidays_and_collective_leave_cannot_be_booked(): void
+    {
+        [$operator, $assessment] = $this->scenario();
+        $this->travelTo(CarbonImmutable::parse('2026-01-01 05:00'));
+        foreach (['2026-08-15', '2026-08-16', '2026-08-17', '2026-12-24', '2027-01-01', '2027-03-12', '2028-01-03'] as $date) {
+            $this->actingAs($operator)->post(route('schedules.store'), [
+                'assessment_id' => $assessment->id, 'scheduled_date' => $date,
+                'session_number' => 1, 'student_count' => 20,
+            ])->assertSessionHasErrors('scheduled_date');
+            $this->assertSame([], app(AssessmentScheduleCapacityService::class)->slotsForDate($date));
+        }
+        $this->assertDatabaseCount('assessment_schedules', 0);
+        $this->get(route('schedules.index'))->assertInertia(fn (Assert $page) => $page
+            ->where('holidays.2026-12-24', 'Cuti bersama: Natal')
+            ->where('calendarYears', [2026, 2027]));
+    }
+
+    public function test_old_bookings_on_closed_dates_or_friday_session_three_cannot_start_or_send_reminders(): void
+    {
+        [$operator, $assessment, $student] = $this->scenario();
+        foreach ([['2026-08-14', 3, '10:30', '12:30'], ['2026-08-17', 1, '06:30', '08:30'], ['2026-08-15', 1, '06:30', '08:30']] as [$date, $session, $start, $end]) {
+            $schedule = AssessmentSchedule::create([
+                'assessment_id' => $assessment->id, 'school_npsn' => $operator->school->npsn,
+                'scheduled_date' => $date, 'session_number' => $session,
+                'student_count' => 20, 'starts_at' => "$date $start", 'ends_at' => "$date $end",
+                'created_by' => $operator->id,
+            ]);
+            $this->travelTo(CarbonImmutable::parse($schedule->starts_at)->subHour());
+            $this->artisan('schedules:send-reminders')->assertSuccessful();
+            $this->assertSame(0, $student->notifications()->count());
+            $this->travelTo(CarbonImmutable::parse($schedule->starts_at)->addMinute());
+            $this->actingAs($student)->post(route('attempts.start', $assessment))->assertForbidden();
+        }
+        $this->assertDatabaseCount('attempts', 0);
+        $this->assertDatabaseCount('assessment_schedules', 3);
+    }
+
     private function scenario(): array
     {
         $ownerSchool = School::create(['name' => 'Sekolah Pengelola', 'npsn' => '11111111']);
