@@ -42,7 +42,7 @@ type Question = InlineEditableQuestion & QuestionStimulusData & {
         matrix_rows?: { id: string; statement: string; correct_column_id: string; illustration?: { alt?: string } }[];
         option_illustrations?: ({ alt?: string } | null)[];
     };
-    competency: { code: string; name: string; grade_level: number };
+    competency: { code: string; name: string; grade_level: number; subject?: { code: string } };
     question_blueprint?: { id: number; code: string; name: string };
     author: { name: string };
     approver?: { name: string };
@@ -107,6 +107,7 @@ const QUESTION_TYPE_DISPLAY_LABELS: Record<string, string> = {
 
 export default function StoryShow({
     generation,
+    subjectCode,
     questions,
     illustration,
     canVerify,
@@ -126,6 +127,7 @@ export default function StoryShow({
     availablePackages = [],
 }: {
     generation: Generation;
+    subjectCode?: string | null;
     questions: Question[];
     illustration?: Illustration;
     canVerify: boolean;
@@ -258,6 +260,7 @@ export default function StoryShow({
             { label: 'D', content: '', is_correct: false },
         ],
     });
+    const manualOptionLabel = (index: number) => subjectCode === 'BIND' && manualForm.type === 'multiple_choice' ? String(index + 1) : manualForm.options[index].label;
 
     useEffect(() => {
         if (activeQuestionTypes.length > 0 && !activeQuestionTypes.some((t) => t.value === aiForm.answer_format)) {
@@ -1029,6 +1032,7 @@ export default function StoryShow({
                                         <InlineQuestionEditor
                                             generationId={generation.id}
                                             question={question}
+                                            isIndonesian={question.competency.subject?.code === 'BIND'}
                                             showStimulus={!storyMode}
                                             onCancel={() => setEditingQuestionId(null)}
                                         />
@@ -1074,7 +1078,7 @@ export default function StoryShow({
 
                                     {question.type === 'category_matrix' && question.metadata?.matrix_columns && question.metadata?.matrix_rows ? (
                                         <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200">
-                                            <table className="w-full min-w-[520px] text-sm"><thead className="bg-slate-100"><tr><th className="p-3 text-left">Pernyataan</th>{question.metadata.matrix_columns.map((column) => <th key={column.id} className="p-3 text-center">{column.label}</th>)}</tr></thead><tbody>{question.metadata.matrix_rows.map((row) => <tr key={row.id} className="border-t border-slate-200"><td className="p-3"><FormattedText text={row.statement} />{question.matrix_row_image_urls?.[row.id] && <img src={question.matrix_row_image_urls[row.id]} alt={row.illustration?.alt || "Gambar pernyataan"} className="mt-2 max-h-48 rounded-lg object-contain" />}</td>{question.metadata?.matrix_columns?.map((column) => <td key={column.id} className="p-3 text-center">{row.correct_column_id === column.id ? '✓' : '○'}</td>)}</tr>)}</tbody></table>
+                                            <table className="w-full min-w-[520px] text-sm"><thead className="bg-slate-100"><tr><th className="p-3 text-left">Pernyataan</th>{question.metadata.matrix_columns.map((column) => <th key={column.id} className="p-3 text-center">{column.label}</th>)}</tr></thead><tbody>{question.metadata.matrix_rows.map((row, index) => <tr key={row.id} className="border-t border-slate-200"><td className="p-3">{question.competency.subject?.code === 'BIND' && <span className="mr-2 font-semibold">{index + 1}.</span>}<FormattedText text={row.statement} />{question.matrix_row_image_urls?.[row.id] && <img src={question.matrix_row_image_urls[row.id]} alt={row.illustration?.alt || "Gambar pernyataan"} className="mt-2 max-h-48 rounded-lg object-contain" />}</td>{question.metadata?.matrix_columns?.map((column) => <td key={column.id} className="p-3 text-center">{row.correct_column_id === column.id ? '✓' : '○'}</td>)}</tr>)}</tbody></table>
                                         </div>
                                     ) : question.type === 'matching' && question.metadata?.matching_pairs ? (
                                         <div className="mt-4 overflow-hidden rounded-xl border border-slate-200">
@@ -1089,7 +1093,7 @@ export default function StoryShow({
                                         <div className="mt-3 grid gap-2 sm:grid-cols-2">
                                             {question.options.map((option, optionIndex) => (
                                                 <div key={option.id} className={`rounded-lg border px-3 py-2.5 text-sm ${option.is_correct ? 'border-emerald-300 bg-emerald-50 text-emerald-900' : 'border-slate-200 text-slate-700'}`}>
-                                                    {question.type === 'multiple_choice' ? <span className={`mr-2 inline-flex h-5 w-5 items-center justify-center rounded border text-xs ${option.is_correct ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-300 text-transparent'}`}>✓</span> : <span className="mr-2 font-semibold">{option.label}.</span>}<FormattedText text={option.content} />{question.option_image_urls?.[optionIndex] && <img src={question.option_image_urls[optionIndex] || undefined} alt={question.metadata?.option_illustrations?.[optionIndex]?.alt || `Gambar pilihan ${option.label}`} className="mt-2 max-h-48 rounded-lg object-contain" />}
+                                                    {question.type === 'multiple_choice' ? <span className={`mr-2 inline-flex h-5 w-5 items-center justify-center rounded border text-xs ${option.is_correct ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-300 text-transparent'}`}>✓</span> : <span className="mr-2 font-semibold">{option.label}.</span>}{question.type === 'multiple_choice' && question.competency.subject?.code === 'BIND' && <span className="mr-2 font-semibold">{optionIndex + 1}.</span>}<FormattedText text={option.content} />{question.option_image_urls?.[optionIndex] && <img src={question.option_image_urls[optionIndex] || undefined} alt={question.metadata?.option_illustrations?.[optionIndex]?.alt || `Gambar pilihan ${option.label}`} className="mt-2 max-h-48 rounded-lg object-contain" />}
                                                 </div>
                                             ))}
                                         </div>
@@ -1411,7 +1415,7 @@ export default function StoryShow({
                                                     className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
                                                     title="Pilih sebagai jawaban benar"
                                                 />
-                                                <span className="w-6 text-center text-sm font-bold text-slate-600">{option.label}.</span>
+                                                <span className="w-6 text-center text-sm font-bold text-slate-600">{manualOptionLabel(idx)}.</span>
                                                 <input
                                                     type="text"
                                                     value={option.content}
@@ -1422,7 +1426,7 @@ export default function StoryShow({
                                                             options: manualForm.options.map((opt, i) => (i === idx ? { ...opt, content: val } : opt)),
                                                         });
                                                     }}
-                                                    placeholder={`Teks pilihan ${option.label}...`}
+                                                    placeholder={`Teks pilihan ${manualOptionLabel(idx)}...`}
                                                     className="flex-1 rounded-lg border-slate-300 text-sm focus:border-indigo-500 focus:ring-indigo-500"
                                                 />
                                                 {manualForm.options.length > 2 && (

@@ -308,7 +308,7 @@ class QuestionController extends Controller
         $this->ensureAccessible($request, $question);
         if ($request->boolean('student_preview')) {
             return app(StudentQuestionPreview::class)->render(
-                collect([$question]), "question-preview:{$question->id}", $question->title ?: 'Pratinjau soal',
+                collect([$question->loadMissing('competency.subject')]), "question-preview:{$question->id}", $question->title ?: 'Pratinjau soal',
             );
         }
 

@@ -15,11 +15,11 @@ class ItemAnalysisService
 
     public function analyze(Assessment $assessment): array
     {
-        $assessment->loadMissing('questions.options');
+        $assessment->loadMissing(['questions.options', 'questions.competency.subject']);
         $attempts = Attempt::query()
             ->where('assessment_id', $assessment->id)
             ->where('status', AttemptStatus::Submitted)
-            ->with(['answers', 'questions.options'])
+            ->with(['answers', 'questions.options', 'questions.competency.subject'])
             ->get();
         $usesAttemptQuestions = $attempts->contains(fn (Attempt $attempt): bool => $attempt->questions->isNotEmpty());
         $questions = $usesAttemptQuestions
@@ -46,7 +46,7 @@ class ItemAnalysisService
             $discriminationIndex = $responseCount >= $minimumResponses
                 ? $this->discrimination($itemAttempts, $question->id, $upperIds, $lowerIds)
                 : null;
-            $distractors = $this->distractorStats($snapshot, $answers, $responseCount);
+            $distractors = $this->distractorStats($snapshot, $answers, $responseCount, $question->competency?->subject?->code === 'BIND');
             $flags = $this->flags(
                 $responseCount,
                 $minimumResponses,
@@ -107,7 +107,7 @@ class ItemAnalysisService
         return $upperCorrect - $lowerCorrect;
     }
 
-    private function distractorStats(array $snapshot, Collection $answers, int $responseCount): array
+    private function distractorStats(array $snapshot, Collection $answers, int $responseCount, bool $isIndonesian): array
     {
         $type = QuestionType::from($snapshot['type']);
         if (! in_array($type, [QuestionType::SingleChoice, QuestionType::MultipleChoice], true)) {
@@ -116,13 +116,14 @@ class ItemAnalysisService
 
         $minimumRate = (float) config('assessment.item_analysis.distractor_minimum_rate', 0.05);
         $selectedIds = $answers->flatMap(fn ($answer): array => array_map('intval', $answer?->response['option_ids'] ?? []));
-        $distractors = collect($snapshot['options'] ?? [])->where('is_correct', false)->map(function (array $option) use ($selectedIds, $responseCount, $minimumRate): array {
+        $numberedOptions = $isIndonesian && $type === QuestionType::MultipleChoice;
+        $distractors = collect($snapshot['options'] ?? [])->values()->where('is_correct', false)->map(function (array $option, int $index) use ($selectedIds, $responseCount, $minimumRate, $numberedOptions): array {
             $selectionCount = $selectedIds->filter(fn (int $id): bool => $id === (int) $option['id'])->count();
             $selectionRate = $responseCount > 0 ? $selectionCount / $responseCount : 0;
 
             return [
                 'id' => (int) $option['id'],
-                'label' => $option['label'],
+                'label' => $numberedOptions ? (string) ($index + 1) : $option['label'],
                 'content' => $option['content'],
                 'selection_count' => $selectionCount,
                 'selection_percentage' => round($selectionRate * 100, 2),

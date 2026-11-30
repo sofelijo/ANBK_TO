@@ -230,7 +230,7 @@ class AssessmentController extends Controller
         $assessment->load([
             'subject:id,code,name',
             'questions' => function ($q) {
-                $q->with(['competency:id,parent_id,code,name,grade_level', 'competency.parent:id,name', 'options', 'author:id,name'])->withCount('verifications');
+                $q->with(['competency:id,subject_id,parent_id,code,name,grade_level', 'competency.subject:id,code', 'competency.parent:id,name', 'options', 'author:id,name'])->withCount('verifications');
             },
         ]);
 
@@ -275,7 +275,8 @@ class AssessmentController extends Controller
                 })
                 ->whereNotIn('id', $attachedQuestionIds)
                 ->with([
-                    'competency:id,parent_id,code,name',
+                    'competency:id,subject_id,parent_id,code,name',
+                    'competency.subject:id,code',
                     'competency.parent:id,name',
                     'author:id,name',
                     'options',
@@ -284,7 +285,8 @@ class AssessmentController extends Controller
                         ->whereIn('status', $this->attachableQuestionStatuses($request))
                         ->withCount('verifications')
                         ->with([
-                            'competency:id,parent_id,code,name',
+                            'competency:id,subject_id,parent_id,code,name',
+                            'competency.subject:id,code',
                             'competency.parent:id,name',
                             'options',
                         ])
@@ -312,6 +314,7 @@ class AssessmentController extends Controller
                         'stimulus' => $q->stimulus,
                         'explanation' => $q->explanation,
                         'type' => $q->type,
+                        'subject_code' => $q->competency?->subject?->code,
                         'difficulty' => $q->difficulty,
                         'competency_id' => $q->competency?->id,
                         'competency_name' => $q->competency?->name ?? '-',
@@ -331,6 +334,7 @@ class AssessmentController extends Controller
                                 'prompt' => $bundleQuestion->prompt,
                                 'explanation' => $bundleQuestion->explanation,
                                 'type' => $bundleQuestion->type,
+                                'subject_code' => $bundleQuestion->competency?->subject?->code,
                                 'difficulty' => $bundleQuestion->difficulty,
                                 'competency_name' => $bundleQuestion->competency?->name ?? '-',
                                 'options' => $bundleQuestion->options->map(fn ($option): array => [
@@ -382,6 +386,7 @@ class AssessmentController extends Controller
                 'stimulus' => $q->stimulus,
                 'explanation' => $q->explanation,
                 'type' => $q->type,
+                'subject_code' => $q->competency?->subject?->code,
                 'difficulty' => $q->difficulty,
                 'competency' => $q->competency ? [
                     'id' => $q->competency->id,
@@ -412,7 +417,7 @@ class AssessmentController extends Controller
         QuestionOrderService $questionOrder,
     ): Response {
         $this->ensureDraftsAccessible($request, $assessment);
-        $assessment->load(['questions.options']);
+        $assessment->load(['questions.options', 'questions.competency.subject']);
         abort_if($assessment->questions->isEmpty(), 409, 'Tambahkan soal sebelum membuka pratinjau siswa.');
 
         $settings = $assessment->settings ?? [];

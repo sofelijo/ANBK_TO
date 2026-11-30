@@ -944,6 +944,8 @@ export default function Create({ subjects, competencies, questionBlueprints, ass
     );
     const selectedSubject = subjects.find((subject) => subject.id === Number(data.subject_id));
     const usesQuestionBlueprints = selectedSubject?.code === 'BIND';
+    const numberedOptions = usesQuestionBlueprints && data.type === 'multiple_choice';
+    const optionLabel = (index: number) => numberedOptions ? String(index + 1) : String.fromCharCode(65 + index);
     const availableQuestionBlueprints = questionBlueprints.filter((item) => item.subject_id === Number(data.subject_id));
     const defaultQuestionBlueprints = availableQuestionBlueprints.filter((item) => item.competency_ids.includes(Number(data.competency_id)));
 
@@ -2111,6 +2113,7 @@ export default function Create({ subjects, competencies, questionBlueprints, ass
                                     {data.matrix_rows.map((row, index) => (
                                         <div key={row.id || index} className="grid gap-3 rounded-xl border border-slate-200 p-3 sm:grid-cols-[minmax(0,1fr)_190px_40px] sm:items-start">
                                             <div className="space-y-3">
+                                                {usesQuestionBlueprints && <p className="text-sm font-semibold text-slate-500">Pernyataan {index + 1}</p>}
                                                 <textarea
                                                     value={row.statement}
                                                     onChange={(event) => {
@@ -2177,11 +2180,11 @@ export default function Create({ subjects, competencies, questionBlueprints, ass
                                         onChange={(event) => updateOption(index, 'is_correct', event.target.checked)}
                                         className="mt-2 border-slate-300 text-emerald-600 focus:ring-emerald-500"
                                     />
-                                    <span className="mt-2 text-sm font-semibold text-slate-500">{String.fromCharCode(65 + index)}</span>
+                                    <span className="mt-2 text-sm font-semibold text-slate-500">{optionLabel(index)}</span>
                                     <div className="min-w-0 space-y-2">
-                                        <input value={option.content} aria-label={`Pilihan ${String.fromCharCode(65 + index)}`} aria-invalid={Boolean(formErrors[`options.${index}.content`])} onChange={(event) => updateOption(index, 'content', event.target.value)} className={`block h-9 w-full rounded-md py-1 text-sm focus:ring-emerald-500 ${formErrors[`options.${index}.content`] ? 'border-rose-400 focus:border-rose-500' : 'border-slate-300 focus:border-emerald-500'}`} />
+                                        <input value={option.content} aria-label={`Pilihan ${optionLabel(index)}`} aria-invalid={Boolean(formErrors[`options.${index}.content`])} onChange={(event) => updateOption(index, 'content', event.target.value)} className={`block h-9 w-full rounded-md py-1 text-sm focus:ring-emerald-500 ${formErrors[`options.${index}.content`] ? 'border-rose-400 focus:border-rose-500' : 'border-slate-300 focus:border-emerald-500'}`} />
                                         <div className="flex min-w-0 items-center gap-2">
-                                            {option.image_url && !option.remove_image && <img src={option.image_url} alt={option.image_alt || `Gambar pilihan ${String.fromCharCode(65 + index)}`} className="h-12 w-16 shrink-0 rounded-md border border-slate-200 bg-slate-50 object-contain" />}
+                                            {option.image_url && !option.remove_image && <img src={option.image_url} alt={option.image_alt || `Gambar pilihan ${optionLabel(index)}`} className="h-12 w-16 shrink-0 rounded-md border border-slate-200 bg-slate-50 object-contain" />}
                                             <label className="shrink-0 cursor-pointer rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100">{option.image_url && !option.remove_image ? 'Ganti gambar' : '+ Gambar'}<input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(event) => {
                                                 const file = event.target.files?.[0] || null;
                                                 setData('options', data.options.map((item, optionIndex) => optionIndex === index ? { ...item, image: file, image_url: file ? URL.createObjectURL(file) : item.image_url, remove_image: false } : item));
@@ -2288,6 +2291,7 @@ export default function Create({ subjects, competencies, questionBlueprints, ass
             <Modal show={previewOpen} maxWidth="5xl" onClose={() => setPreviewOpen(false)}>
                 <StudentQuestionPreview
                     data={data}
+                    numberedOptions={numberedOptions}
                     existingIllustrationUrl={question?.illustration_url}
                     uploadedIllustrationUrl={selectedIllustrationUrl}
                     existingSecondaryIllustrationUrl={question?.secondary_illustration_url}
@@ -2301,7 +2305,8 @@ export default function Create({ subjects, competencies, questionBlueprints, ass
     );
 }
 
-function StudentQuestionPreview({ data, existingIllustrationUrl, uploadedIllustrationUrl, existingSecondaryIllustrationUrl, uploadedSecondaryIllustrationUrl, existingAdditionalIllustrationUrls = [], uploadedAdditionalIllustrationUrls = [], onClose }: { data: QuestionForm; existingIllustrationUrl?: string; uploadedIllustrationUrl?: string; existingSecondaryIllustrationUrl?: string; uploadedSecondaryIllustrationUrl?: string; existingAdditionalIllustrationUrls?: string[]; uploadedAdditionalIllustrationUrls?: string[]; onClose: () => void }) {
+function StudentQuestionPreview({ data, numberedOptions, existingIllustrationUrl, uploadedIllustrationUrl, existingSecondaryIllustrationUrl, uploadedSecondaryIllustrationUrl, existingAdditionalIllustrationUrls = [], uploadedAdditionalIllustrationUrls = [], onClose }: { data: QuestionForm; numberedOptions: boolean; existingIllustrationUrl?: string; uploadedIllustrationUrl?: string; existingSecondaryIllustrationUrl?: string; uploadedSecondaryIllustrationUrl?: string; existingAdditionalIllustrationUrls?: string[]; uploadedAdditionalIllustrationUrls?: string[]; onClose: () => void }) {
+    const optionLabel = (index: number) => numberedOptions ? String(index + 1) : String.fromCharCode(65 + index);
     const [selectedOptions, setSelectedOptions] = useState<number[]>([]);
     const [shortAnswer, setShortAnswer] = useState('');
     const [matrixAnswers, setMatrixAnswers] = useState<Record<number, number>>({});
@@ -2424,7 +2429,7 @@ function StudentQuestionPreview({ data, existingIllustrationUrl, uploadedIllustr
                             <div className="mt-5 space-y-3">
                                 {visibleOptions.length > 0 ? visibleOptions.map((option, index) => {
                                     const selected = selectedOptions.includes(index);
-                                    return <button key={index} type="button" onClick={() => chooseOption(index)} className={`flex min-h-11 w-full items-start gap-3 rounded-xl border p-3 text-left ${selected ? 'border-emerald-500 bg-emerald-50 ring-1 ring-emerald-500' : 'border-slate-200 hover:border-slate-300'}`}>{data.type === 'multiple_choice' ? <span className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded border-2 text-sm font-bold ${selected ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-300 text-transparent'}`}>✓</span> : <span className="mt-0.5 w-5 font-semibold text-slate-600">{String.fromCharCode(65 + index)}</span>}<span className="min-w-0 flex-1"><FormattedText text={option.content} className="text-sm leading-6 text-slate-800" />{option.image_url && !option.remove_image && <img src={option.image_url} alt={option.image_alt || `Gambar pilihan ${String.fromCharCode(65 + index)}`} className="mt-2 max-h-40 rounded-lg border border-slate-200 bg-white object-contain" />}</span></button>;
+                                    return <button key={index} type="button" onClick={() => chooseOption(index)} className={`flex min-h-11 w-full items-start gap-3 rounded-xl border p-3 text-left ${selected ? 'border-emerald-500 bg-emerald-50 ring-1 ring-emerald-500' : 'border-slate-200 hover:border-slate-300'}`}>{data.type === 'multiple_choice' ? <span className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded border-2 text-sm font-bold ${selected ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-300 text-transparent'}`}>✓</span> : null}{(data.type === 'single_choice' || numberedOptions) && <span className="mt-0.5 shrink-0 font-semibold text-slate-600">{optionLabel(index)}</span>}<span className="min-w-0 flex-1"><FormattedText text={option.content} className="text-sm leading-6 text-slate-800" />{option.image_url && !option.remove_image && <img src={option.image_url} alt={option.image_alt || `Gambar pilihan ${optionLabel(index)}`} className="mt-2 max-h-40 rounded-lg border border-slate-200 bg-white object-contain" />}</span></button>;
                                 }) : <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">Pilihan jawaban belum diisi.</p>}
                             </div>
                         )}
