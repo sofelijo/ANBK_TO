@@ -621,7 +621,15 @@ k6 run -e BASE_URL=http://127.0.0.1:18081 -e ASSESSMENT_ID=5 \
   -e ANSWER_INTERVAL=15 tests/load/exam-session.js
 ```
 
-Siapkan akun sintetis aktif dan jadwal ujian yang sesuai di database pengujian terlebih dahulu. Login siswa menggunakan NPSN `SCHOOL_BASE_NPSN + ((VU - 1) % SCHOOL_COUNT)` dan NISN `NISN_BASE + VU`; default masing-masing `69999990`, `10`, dan `9000000000`. Gunakan `LOGIN_MODE=email` untuk akun `loadtest+0001@toa.invalid` dan seterusnya dari perintah `toa:load-users`. Setiap putaran memerlukan attempt baru; hapus hanya attempt sintetis pada database pengujian, tanpa `TRUNCATE ... CASCADE`. Catat hasil per endpoint dan jangan menganggap keberhasilan HTTP saja sebagai bukti kapasitas aman.
+Siapkan akun sintetis aktif dan jadwal ujian yang sesuai di database pengujian terlebih dahulu. Login siswa menggunakan NPSN `SCHOOL_BASE_NPSN + ((VU - 1) % SCHOOL_COUNT)` dan NISN `NISN_BASE + VU`; default masing-masing `69999990`, `10`, dan `9000000000`. Gunakan `LOGIN_MODE=email` untuk akun `loadtest+0001@toa.invalid` dan seterusnya dari perintah `toa:load-users`. Skenario menggunakan endpoint batch dan versi jawaban; set `BATCH_AUTOSAVE=0` hanya untuk membandingkan endpoint lama. Setiap putaran memerlukan attempt baru; hapus hanya attempt sintetis pada database pengujian, tanpa `TRUNCATE ... CASCADE`. Catat hasil per endpoint dan jangan menganggap keberhasilan HTTP saja sebagai bukti kapasitas aman.
+
+### Keandalan autosave
+
+Jawaban dicadangkan ke browser pada setiap perubahan. Autosave menggabungkan perubahan terbaru dan hanya menjalankan satu batch per peserta dalam satu waktu. Kegagalan sementara dicoba ulang dengan jeda meningkat dan variasi waktu; kiriman yang belum terkonfirmasi diulang sebelum perubahan berikutnya. Versi jawaban di server mencegah kiriman lama menimpa perubahan yang lebih baru. Tab ujian kedua dibuat hanya-baca pada browser yang mendukung Web Locks.
+
+Submit menunggu perubahan yang belum tersimpan, lalu memeriksa versi jawaban dalam transaksi yang sama dengan penilaian. Jawaban yang sudah terkonfirmasi tidak dikirim ulang satu per satu. Batas waktu server tetap berlaku: jawaban yang baru sampai setelah batas waktu tidak otomatis diterima. Jika ada cadangan yang belum terkonfirmasi saat ujian ditutup, cadangan dipertahankan dan dapat diunduh untuk pemeriksaan operator; cadangan browser bukan bukti jawaban sudah masuk dalam penilaian.
+
+Jalankan migration penambahan `attempt_answers.version` sebelum memakai frontend baru. Endpoint autosave lama tetap didukung. Setelah deploy, muat ulang halaman ujian agar memakai antrean baru. Perubahan ini meningkatkan keandalan penyimpanan; kapasitas peserta serentak tetap perlu diuji ulang.
 
 ## Validasi
 
@@ -629,6 +637,7 @@ Sebelum merge atau deploy:
 
 ```bash
 composer test
+npm run test:autosave
 npm run build
 ./vendor/bin/pint --test
 ```

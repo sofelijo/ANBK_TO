@@ -5,7 +5,8 @@
     "type": "module",
     "scripts": {
         "build": "tsc && vite build",
-        "dev": "vite"
+        "dev": "vite",
+        "test:autosave": "node --test tests/frontend/answer-queue.test.mjs"
     },
     "devDependencies": {
         "@headlessui/react": "^2.0.0",

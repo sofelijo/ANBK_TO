@@ -243,6 +243,102 @@ class AttemptWorkflowTest extends TestCase
                 ->where('filters.type', 'together'));
     }
 
+    public function test_batch_autosave_is_versioned_idempotent_and_rejects_late_old_writes(): void
+    {
+        [$student, $assessment, $question] = $this->scenario();
+        $this->actingAs($student)->post(route('attempts.start', $assessment));
+        $attempt = Attempt::firstOrFail();
+        $options = $question->options()->pluck('id');
+        $entry = ['question_id' => $question->id, 'expected_version' => 0, 'response' => ['option_ids' => [$options[0]]]];
+        $url = route('attempts.answers.batch', $attempt->public_id);
+        $this->putJson($url, ['answers' => [$entry]])->assertOk()->assertJsonPath('versions.'.$question->id, 1);
+        // A timeout followed by a replay must not increment the version twice.
+        $this->putJson($url, ['answers' => [$entry]])->assertOk()->assertJsonPath('versions.'.$question->id, 1);
+        $new = array_replace($entry, ['expected_version' => 1, 'response' => ['option_ids' => [$options[1]]]]);
+        $this->putJson($url, ['answers' => [$new]])->assertOk()->assertJsonPath('versions.'.$question->id, 2);
+        $this->putJson($url, ['answers' => [$entry]])->assertConflict()->assertJsonPath('code', 'conflict');
+        $answer = $attempt->answers()->firstOrFail();
+        $this->assertSame(2, $answer->version);
+        $this->assertSame([$options[1]], $answer->response['option_ids']);
+        $this->get(route('attempts.show', $attempt->public_id))->assertInertia(fn (Assert $page) => $page
+            ->where('attempt.answer_versions.'.$question->id, 2));
+    }
+
+    public function test_batch_conflict_or_invalid_answer_does_not_partially_save_other_answers(): void
+    {
+        [$student, $assessment, $first, $second] = $this->scenario();
+        $this->actingAs($student)->post(route('attempts.start', $assessment));
+        $attempt = Attempt::firstOrFail();
+        $url = route('attempts.answers.batch', $attempt->public_id);
+        $one = ['question_id' => $first->id, 'expected_version' => 0, 'response' => ['option_ids' => [$first->options()->first()->id]]];
+        $two = ['question_id' => $second->id, 'expected_version' => 0, 'response' => ['option_ids' => [999999]]];
+        $this->putJson($url, ['answers' => [$one, $two]])->assertUnprocessable();
+        $this->assertSame(0, $attempt->answers()->count());
+        $two['response']['option_ids'] = [$second->options()->first()->id];
+        $this->putJson($url, ['answers' => [$two]])->assertOk();
+        $two['response']['option_ids'] = [$second->options()->get()->last()->id];
+        $this->putJson($url, ['answers' => [$one, $two]])->assertConflict();
+        $this->assertSame(1, $attempt->answers()->count());
+        $this->assertDatabaseMissing('attempt_answers', ['attempt_id' => $attempt->id, 'question_id' => $first->id]);
+    }
+
+    public function test_legacy_autosave_still_works_and_advances_version_for_new_clients(): void
+    {
+        [$student, $assessment, $question] = $this->scenario();
+        $this->actingAs($student)->post(route('attempts.start', $assessment));
+        $attempt = Attempt::firstOrFail();
+        $options = $question->options()->pluck('id');
+        $this->putJson(route('attempts.answers.update', [$attempt->public_id, $question->id]), ['option_ids' => [$options[0]]])
+            ->assertOk()->assertJsonPath('version', 1);
+        $this->putJson(route('attempts.answers.batch', $attempt->public_id), ['answers' => [
+            ['question_id' => $question->id, 'expected_version' => 0, 'response' => ['option_ids' => [$options[1]]]],
+        ]])->assertConflict();
+        $this->assertSame([$options[0]], $attempt->answers()->firstOrFail()->response['option_ids']);
+    }
+
+    public function test_batch_cannot_write_foreign_questions_or_another_students_attempt(): void
+    {
+        [$student, $assessment, $question, , $foreign] = $this->scenario();
+        $this->actingAs($student)->post(route('attempts.start', $assessment));
+        $attempt = Attempt::firstOrFail();
+        $url = route('attempts.answers.batch', $attempt->public_id);
+        $entry = ['question_id' => $foreign->id, 'expected_version' => 0, 'response' => []];
+        $this->putJson($url, ['answers' => [$entry]])->assertNotFound();
+        $other = User::factory()->create(['role' => UserRole::Student, 'is_active' => true, 'email_verified_at' => now()]);
+        $entry['question_id'] = $question->id;
+        $this->actingAs($other)->putJson($url, ['answers' => [$entry]])->assertNotFound();
+        $this->assertSame(0, $attempt->answers()->count());
+    }
+
+    public function test_batch_respects_deadline_and_rejects_duplicate_question_ids(): void
+    {
+        [$student, $assessment, $question] = $this->scenario();
+        $this->actingAs($student)->post(route('attempts.start', $assessment));
+        $attempt = Attempt::firstOrFail();
+        $url = route('attempts.answers.batch', $attempt->public_id);
+        $entry = ['question_id' => $question->id, 'expected_version' => 0, 'response' => ['text' => 'Jawaban']];
+        $this->putJson($url, ['answers' => [$entry, $entry]])->assertUnprocessable();
+        $attempt->update(['started_at' => now()->subMinutes(31)]);
+        $this->putJson($url, ['answers' => [$entry]])->assertConflict()->assertJsonPath('code', 'closed');
+        $this->assertSame(0, $attempt->answers()->count());
+    }
+
+    public function test_submit_rejects_unconfirmed_versions_and_saved_batch_can_submit_without_resending_answers(): void
+    {
+        [$student, $assessment, $question] = $this->scenario();
+        $this->actingAs($student)->post(route('attempts.start', $assessment));
+        $attempt = Attempt::firstOrFail();
+        $url = route('attempts.answers.batch', $attempt->public_id);
+        $entry = ['question_id' => $question->id, 'expected_version' => 0, 'response' => ['option_ids' => [$question->options()->first()->id]]];
+        $this->putJson($url, ['answers' => [$entry]])->assertOk();
+        $this->post(route('attempts.submit', $attempt->public_id), ['answer_versions' => [$question->id => 0]])->assertSessionHasErrors('attempt');
+        $this->assertSame(AttemptStatus::InProgress, $attempt->fresh()->status);
+        $this->post(route('attempts.submit', $attempt->public_id), ['answer_versions' => [$question->id => 1]])
+            ->assertSessionHasNoErrors()->assertRedirect(route('attempts.result', $attempt->public_id));
+        $this->assertSame(AttemptStatus::Submitted, $attempt->fresh()->status);
+        $this->putJson($url, ['answers' => [$entry]])->assertConflict()->assertJsonPath('code', 'closed');
+    }
+
     public function test_submitted_duration_is_stored_as_whole_seconds(): void
     {
         config()->set('ai.driver', 'fake');

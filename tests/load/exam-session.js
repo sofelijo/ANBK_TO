@@ -58,12 +58,17 @@ export default function () {
     if (!data?.props?.attempt?.questions?.length) { correctness.add(false); return; }
     const attempt = data.props.attempt;
     const questions = attempt.questions;
+    const versions = Object.fromEntries(questions.map((question) => [question.id, attempt.answer_versions?.[question.id] ?? 0]));
+    const batchAutosave = __ENV.BATCH_AUTOSAVE !== '0';
     const rounds = __ENV.ANSWER_ROUNDS ? Number(__ENV.ANSWER_ROUNDS) : Infinity;
     for (let i = 0; i < rounds && (__ENV.ANSWER_ROUNDS || Date.now() < finishAt); i++) {
         sleep(Number(__ENV.ANSWER_INTERVAL || 15));
         const q = questions[i % questions.length];
-        const response = http.put(`${base}/attempts/${attempt.public_id}/answers/${q.id}`, JSON.stringify({ option_ids: [q.options[0].id], duration_seconds: 15 }), { headers, tags: { step: 'autosave' } });
+        const answer = { option_ids: [q.options[0].id], duration_seconds: 15 };
+        const payload = batchAutosave ? { answers: [{ question_id: q.id, expected_version: versions[q.id], response: answer }] } : answer;
+        const response = http.put(`${base}/attempts/${attempt.public_id}/answers${batchAutosave ? '' : `/${q.id}`}`, JSON.stringify(payload), { headers, tags: { step: 'autosave' } });
         const saved = response.status === 200 && !!response.json('saved_at');
+        if (saved) versions[q.id] = batchAutosave ? response.json('versions')[String(q.id)] : response.json('version');
         check(response, { 'answer persisted': () => saved });
         ok = saved && ok;
     }
@@ -71,7 +76,7 @@ export default function () {
     ok = (event.status === 201) && ok;
     ok = !!valid(http.get(`${base}/attempts/${attempt.public_id}`, { tags: { step: 'resume' } }), 'Attempts/Show') && ok;
     sleep((__VU % 10) / 2);
-    const submitted = http.post(`${base}/attempts/${attempt.public_id}/submit`, null, { headers, tags: { step: 'submit' } });
+    const submitted = http.post(`${base}/attempts/${attempt.public_id}/submit`, batchAutosave ? JSON.stringify({ answer_versions: versions }) : null, { headers, tags: { step: 'submit' } });
     ok = !!valid(submitted, 'Attempts/Result') && ok;
     correctness.add(ok);
 }

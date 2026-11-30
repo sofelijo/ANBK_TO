@@ -1,3 +1,4 @@
+import { AnswerQueue, AnswerSaveError, type AnswerResponse } from '@/Lib/AnswerQueue';
 import ThemeToggle from '@/Components/ThemeToggle';
 import StimulusVisual, { StimulusVisualData } from '@/Components/StimulusVisual';
 import PositionedImage from '@/Components/PositionedImage';
@@ -8,7 +9,7 @@ import FreeformStimulusDocument from '@/Components/FreeformStimulusDocument';
 import { Head, router } from '@inertiajs/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-type ResponseValue = { option_ids?: number[]; text?: string; matches?: Record<string, string>; matrix_answers?: Record<string, string> };
+type ResponseValue = AnswerResponse;
 type MatchingItem = { id: string; content: string };
 type ExamQuestion = {
     id: number;
@@ -42,6 +43,7 @@ export type Attempt = {
         require_all_answers: boolean;
     };
     questions: ExamQuestion[];
+    answer_versions?: Record<number, number>;
 };
 type TextScale = 90 | 100 | 115;
 
@@ -68,38 +70,6 @@ const hasCompleteAnswer = (question: ExamQuestion, response?: ResponseValue) => 
     return (response?.option_ids?.length || 0) > 0 || Boolean(response?.text?.trim());
 };
 
-const restoreLocalResponses = (
-    storageKey: string,
-    legacyStorageKey: string,
-    initialResponses: Record<number, ResponseValue>,
-): Record<number, ResponseValue> => {
-    const local = window.localStorage.getItem(storageKey) ?? window.localStorage.getItem(legacyStorageKey);
-    if (!local) return initialResponses;
-
-    try {
-        const parsed: unknown = JSON.parse(local);
-        if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-            throw new Error('Cadangan jawaban bukan objek yang valid.');
-        }
-
-        const validQuestionIds = new Set(Object.keys(initialResponses));
-        const restored = Object.fromEntries(
-            Object.entries(parsed)
-                .filter(([questionId, response]) => validQuestionIds.has(questionId)
-                    && response !== null
-                    && typeof response === 'object'
-                    && !Array.isArray(response)),
-        ) as Record<number, ResponseValue>;
-
-        return { ...initialResponses, ...restored };
-    } catch {
-        window.localStorage.removeItem(storageKey);
-        window.localStorage.removeItem(legacyStorageKey);
-
-        return initialResponses;
-    }
-};
-
 const storedTextScale = (): TextScale => {
     try {
         const value = Number(window.localStorage.getItem('toa-exam-text-scale'));
@@ -122,19 +92,54 @@ export default function Show({ attempt, preview = false, onClosePreview }: { att
     const storageKey = `toa-attempt-${attempt.public_id}`;
     const legacyStorageKey = `tka-attempt-${attempt.public_id}`;
     const initialResponses = Object.fromEntries(attempt.questions.map((question) => [question.id, question.response || {}]));
-    const [responses, setResponses] = useState<Record<number, ResponseValue>>(() => (
-        preview ? initialResponses : restoreLocalResponses(storageKey, legacyStorageKey, initialResponses)
-    ));
     const [currentIndex, setCurrentIndex] = useState(0);
     const [remaining, setRemaining] = useState(() => Math.max(0, Math.ceil(attempt.remaining_seconds)));
-    const [saveStatus, setSaveStatus] = useState(preview ? 'Mode pratinjau · jawaban tidak disimpan' : 'Tersimpan');
+    const [saveStatus, setSaveStatus] = useState(preview ? 'Mode pratinjau · jawaban tidak disimpan' : 'Menyiapkan penyimpanan…');
     const [pendingSaveCounts, setPendingSaveCounts] = useState<Record<number, number>>({});
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [textScale, setTextScale] = useState<TextScale>(storedTextScale);
     const [highContrast, setHighContrast] = useState(storedHighContrast);
     const [selectedLeft, setSelectedLeft] = useState<Record<number, string | undefined>>({});
     const submitted = useRef(false);
-    const pendingSaves = useRef<Set<Promise<boolean>>>(new Set());
+    const [canEdit, setCanEdit] = useState(preview);
+    const editorReady = useRef(preview);
+    const [backupAvailable, setBackupAvailable] = useState(true);
+    const [syncWarning, setSyncWarning] = useState<string | null>(null);
+    const remainingRef = useRef(remaining);
+    remainingRef.current = remaining;
+    const submitLatest = useRef<(expired?: boolean) => Promise<void>>(async () => {});
+    const [queue] = useState(() => {
+        let stored: string | null = null;
+        try { stored = preview ? null : window.localStorage.getItem(storageKey) ?? window.localStorage.getItem(legacyStorageKey); } catch { /* Server answers remain available. */ }
+        return new AnswerQueue(initialResponses, attempt.answer_versions ?? {}, {
+            online: () => window.navigator.onLine,
+            send: async (answers) => {
+                try {
+                    const result = await window.axios.put(route('attempts.answers.batch', attempt.public_id), { answers }, { timeout: 20000 });
+                    return result.data.versions;
+                } catch (error) {
+                    const failure = error as { response?: { status: number; data?: { message?: string } } };
+                    const status = failure.response?.status;
+                    const retryable = !status || status === 429 || status >= 500;
+                    throw new AnswerSaveError(failure.response?.data?.message || (retryable ? 'Penyimpanan belum berhasil; akan dicoba ulang.' : 'Jawaban belum tersinkron. Periksa sesi login atau hubungi operator.'), retryable);
+                }
+            },
+            persist: (backup) => {
+                if (preview) return;
+                try {
+                    window.localStorage.setItem(storageKey, JSON.stringify(backup));
+                    window.localStorage.removeItem(legacyStorageKey);
+                    setBackupAvailable(true);
+                } catch { setBackupAvailable(false); }
+            },
+            changed: (state) => {
+                setPendingSaveCounts(Object.fromEntries(state.pendingIds.map((id) => [id, 1])));
+                setSyncWarning(state.status === 'blocked' ? state.message ?? 'Sinkronisasi perlu diperiksa operator.' : null);
+                if (!submitted.current) setSaveStatus(state.status === 'saved' ? 'Tersimpan di server' : state.status === 'saving' ? 'Menyimpan…' : state.status === 'queued' ? 'Menunggu penyimpanan…' : state.message ?? 'Belum tersimpan ke server; mencoba lagi');
+            },
+        }, stored);
+    });
+    const [responses, setResponses] = useState<Record<number, ResponseValue>>(() => queue.responses);
     const usedFullscreen = useRef(false);
     const questionHeading = useRef<HTMLHeadingElement>(null);
     const current = attempt.questions[currentIndex];
@@ -168,40 +173,55 @@ export default function Show({ attempt, preview = false, onClosePreview }: { att
     }, [highContrast]);
 
     useEffect(() => {
-        if (!preview && remaining === 0 && !submitted.current) void submitAttempt(true);
-    }, [preview, remaining]);
+        if (!preview && canEdit && remaining === 0 && !submitted.current) void submitAttempt(true);
+    }, [preview, remaining, canEdit]);
 
     useEffect(() => {
         if (preview) return;
-
-        try {
-            window.localStorage.setItem(storageKey, JSON.stringify(responses));
-            window.localStorage.removeItem(legacyStorageKey);
-        } catch {
-            setSaveStatus('Cadangan browser tidak tersedia');
-        }
-    }, [preview, responses]);
-
-    useEffect(() => {
-        if (preview) return;
-
-        const sync = async () => {
+        let cancelled = false;
+        let release = () => {};
+        const activate = () => {
+            if (cancelled) return;
+            editorReady.current = true;
+            setCanEdit(true);
+            queue.start();
+        };
+        if (window.navigator.locks) {
+            void window.navigator.locks.request(`toa-exam-${attempt.public_id}`, { ifAvailable: true }, async (lock) => {
+                if (cancelled) return;
+                if (!lock) {
+                    setSyncWarning('Ujian sudah terbuka di tab lain. Tutup tab tersebut, lalu muat ulang halaman ini untuk mengerjakan.');
+                    return;
+                }
+                activate();
+                await new Promise<void>((resolve) => { release = resolve; });
+            }).catch(() => setSyncWarning('Tab ujian belum dapat diaktifkan. Muat ulang halaman sebelum menjawab.'));
+        } else activate();
+        const sync = () => {
+            if (!editorReady.current) return;
             void recordEvent('connection_restored');
-            if (remaining === 0) {
-                await submitAttempt(true);
-                return;
-            }
-
-            await Promise.all(Object.entries(responses).map(([questionId, response]) => save(Number(questionId), response)));
+            if (remainingRef.current === 0) void submitLatest.current(true);
+            else void queue.flush();
         };
         const offline = () => void recordEvent('connection_lost');
+        const warnBeforeClosing = (event: BeforeUnloadEvent) => {
+            if (!editorReady.current || !queue.hasPending()) return;
+            event.preventDefault();
+            event.returnValue = '';
+        };
         window.addEventListener('online', sync);
         window.addEventListener('offline', offline);
+        window.addEventListener('beforeunload', warnBeforeClosing);
         return () => {
+            cancelled = true;
+            editorReady.current = false;
+            release();
+            queue.dispose();
             window.removeEventListener('online', sync);
             window.removeEventListener('offline', offline);
+            window.removeEventListener('beforeunload', warnBeforeClosing);
         };
-    }, [preview, responses, remaining]);
+    }, [preview, queue]);
 
     useEffect(() => {
         if (preview) return;
@@ -223,62 +243,10 @@ export default function Show({ attempt, preview = false, onClosePreview }: { att
             await window.axios.post(route('attempts.events.store', attempt.public_id), {
                 event_type: eventType,
                 payload,
-            });
+            }, { timeout: 10000 });
         } catch {
             return;
         }
-    };
-
-    const save = (questionId: number, response: ResponseValue): Promise<boolean> => {
-        if (preview) return Promise.resolve(true);
-
-        setPendingSaveCounts((counts) => ({
-            ...counts,
-            [questionId]: (counts[questionId] || 0) + 1,
-        }));
-        const request = (async (): Promise<boolean> => {
-            setSaveStatus('Menyimpan…');
-            try {
-                await window.axios.put(route('attempts.answers.update', [attempt.public_id, questionId]), response);
-                setSaveStatus('Tersimpan');
-                return true;
-            } catch {
-                setSaveStatus('Tersimpan lokal; menunggu koneksi');
-                void recordEvent('autosave_failed', { question_id: questionId });
-                return false;
-            }
-        })();
-
-        pendingSaves.current.add(request);
-        void request.finally(() => {
-            pendingSaves.current.delete(request);
-            setPendingSaveCounts((counts) => {
-                const remainingRequests = (counts[questionId] || 1) - 1;
-                const nextCounts = { ...counts };
-
-                if (remainingRequests > 0) nextCounts[questionId] = remainingRequests;
-                else delete nextCounts[questionId];
-
-                return nextCounts;
-            });
-        });
-
-        return request;
-    };
-
-    const waitForPendingSaves = async () => {
-        while (pendingSaves.current.size > 0) {
-            await Promise.all([...pendingSaves.current]);
-        }
-    };
-
-    const syncLatestResponses = async (): Promise<boolean> => {
-        await waitForPendingSaves();
-        const results = await Promise.all(
-            Object.entries(responses).map(([questionId, response]) => save(Number(questionId), response)),
-        );
-
-        return results.every(Boolean);
     };
 
     const enterFullscreen = async () => {
@@ -291,8 +259,9 @@ export default function Show({ attempt, preview = false, onClosePreview }: { att
     };
 
     const updateResponse = (question: ExamQuestion, response: ResponseValue) => {
+        if (!preview && (!editorReady.current || remainingRef.current === 0 || submitted.current)) return;
+        if (!preview) queue.update(question.id, response);
         setResponses((values) => ({ ...values, [question.id]: response }));
-        void save(question.id, response);
     };
 
     const chooseOption = (question: ExamQuestion, optionId: number) => {
@@ -368,7 +337,7 @@ export default function Show({ attempt, preview = false, onClosePreview }: { att
             return;
         }
 
-        if (submitted.current) return;
+        if (submitted.current || !editorReady.current) return;
         if (attempt.assessment.require_all_answers && !timeExpired && answeredCount < attempt.questions.length) {
             window.alert(`Masih ada ${attempt.questions.length - answeredCount} soal yang belum dijawab.`);
             return;
@@ -378,31 +347,43 @@ export default function Show({ attempt, preview = false, onClosePreview }: { att
         setIsSubmitting(true);
         setSaveStatus('Menyinkronkan jawaban…');
 
-        const synchronized = await syncLatestResponses();
-        if (!synchronized && !timeExpired) {
+        const synchronized = await queue.flush();
+        if (!synchronized) {
             submitted.current = false;
             setIsSubmitting(false);
-            setSaveStatus('Tersimpan lokal; kirim ulang saat koneksi stabil');
-            window.alert('Sebagian jawaban belum berhasil disimpan ke server. Cadangan jawaban tetap aman di browser. Periksa koneksi lalu tekan Selesai kembali.');
+            setSaveStatus('Belum tersinkron; jangan tutup halaman');
+            window.alert('Sebagian jawaban belum berhasil disimpan ke server. Ujian belum dikirim dari halaman ini. Jangan hapus cadangan browser; periksa koneksi atau unduh cadangan untuk operator.');
             return;
         }
 
-        setSaveStatus(synchronized ? 'Jawaban tersimpan; mengirim…' : 'Mengirim jawaban yang sudah tersimpan…');
+        setSaveStatus('Jawaban tersimpan; mengirim…');
         let submissionSucceeded = false;
-        router.post(route('attempts.submit', attempt.public_id), {}, {
-            onSuccess: () => {
+        router.post(route('attempts.submit', attempt.public_id), { answer_versions: queue.getVersions() }, {
+            onSuccess: (page) => {
+                if (page.component !== 'Attempts/Result' || queue.hasPending()) return;
                 submissionSucceeded = true;
-                window.localStorage.removeItem(storageKey);
-                window.localStorage.removeItem(legacyStorageKey);
+                queue.dispose();
+                try { window.localStorage.removeItem(storageKey); window.localStorage.removeItem(legacyStorageKey); } catch { /* A retained backup is safe. */ }
             },
-            onError: () => {
-                setSaveStatus('Pengiriman gagal; cadangan tetap aman');
+            onError: (errors) => {
+                setSyncWarning(Object.values(errors)[0] || 'Pengiriman gagal; cadangan browser dipertahankan.');
+                setSaveStatus('Pengiriman gagal; cadangan dipertahankan');
             },
             onFinish: () => {
                 if (!submissionSucceeded) submitted.current = false;
                 setIsSubmitting(false);
             },
         });
+    };
+
+    submitLatest.current = submitAttempt;
+    const downloadBackup = () => {
+        const url = URL.createObjectURL(new Blob([JSON.stringify({ attempt_id: attempt.public_id, ...queue.getBackup() }, null, 2)], { type: 'application/json' }));
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `toa-answers-${attempt.public_id}.json`;
+        link.click();
+        URL.revokeObjectURL(url);
     };
 
     const totalDurationSeconds = Math.max(1, attempt.assessment.duration_minutes * 60);
@@ -449,7 +430,7 @@ export default function Show({ attempt, preview = false, onClosePreview }: { att
                             {attempt.assessment.title}
                         </h1>
                         <p role="status" aria-live="polite" className="mt-0.5 flex items-center gap-1.5 text-[10px] font-medium text-slate-500">
-                            <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${preview || saveStatus === 'Tersimpan' ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+                            <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${preview || saveStatus === 'Tersimpan di server' ? 'bg-emerald-500' : 'bg-amber-500'}`} />
                             {saveStatus}
                         </p>
                     </div>
@@ -512,6 +493,7 @@ export default function Show({ attempt, preview = false, onClosePreview }: { att
                 </div>
             </header>
 
+            {!preview && (syncWarning || !backupAvailable) && <div role="alert" className="mx-auto w-full max-w-7xl px-3 pt-3 text-sm text-amber-800"><div className="rounded-lg border border-amber-300 bg-amber-50 p-3"><p>{syncWarning || 'Cadangan browser tidak tersedia. Jangan tutup halaman sebelum jawaban tersimpan di server.'}</p><button type="button" onClick={downloadBackup} className="mt-2 font-semibold underline">Unduh cadangan jawaban</button></div></div>}
             <div className={`mx-auto grid min-h-0 w-full lg:h-full max-w-7xl flex-1 gap-3 px-3 py-3 sm:px-5 ${attempt.assessment.show_navigation ? 'grid-rows-[auto_auto] lg:grid-cols-[200px_minmax(0,1fr)] lg:grid-rows-1' : 'grid-rows-1'}`}>
                 {attempt.assessment.show_navigation && <aside aria-label="Navigasi nomor soal" className="min-h-0 rounded-xl border border-slate-200 bg-white p-2 lg:h-full lg:overflow-y-auto lg:p-3">
                     <div className="flex items-center justify-between text-sm"><span className="font-semibold text-slate-900">Navigasi</span><span className="text-slate-500">{answeredCount}/{attempt.questions.length}</span></div>
@@ -549,6 +531,7 @@ export default function Show({ attempt, preview = false, onClosePreview }: { att
                             <p className="text-xs font-semibold text-emerald-600">Soal {currentIndex + 1} dari {attempt.questions.length}</p>
                             <h2 ref={questionHeading} id={`question-heading-${current.id}`} tabIndex={-1} className="mt-2 text-base font-semibold leading-6 text-slate-900 lg:text-lg"><FormattedText text={current.prompt} /></h2>
 
+                            <fieldset disabled={!preview && (!canEdit || remaining === 0 || isSubmitting)} className="min-w-0">
                             {current.type === 'category_matrix' && current.matrix ? (
                                 <div className="mt-3">
                                     <p className="mb-2 text-xs text-slate-600">Pilih satu jawaban untuk setiap pernyataan.</p>
@@ -599,9 +582,9 @@ export default function Show({ attempt, preview = false, onClosePreview }: { att
                         <textarea
                             value={responses[current.id]?.text || ''}
                             aria-label={`Jawaban untuk soal ${currentIndex + 1}`}
-                            onChange={(event) => setResponses((values) => ({ ...values, [current.id]: { text: event.target.value } }))}
-                            onBlur={() => void save(current.id, responses[current.id] || {})}
+                            onChange={(event) => updateResponse(current, { text: event.target.value })}
                             rows={3}
+                            maxLength={2000}
                             placeholder="Tulis jawabanmu"
                             className="mt-4 block w-full select-text rounded-xl border-slate-300 focus:border-emerald-500 focus:ring-emerald-500"
                         />
@@ -615,11 +598,12 @@ export default function Show({ attempt, preview = false, onClosePreview }: { att
                         </div>
                             )}
 
+                            </fieldset>
                             </div>
 
                             <div className="mt-3 flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
                                 <button type="button" aria-keyshortcuts="Alt+ArrowLeft" disabled={currentIndex === 0} onClick={() => setCurrentIndex((value) => value - 1)} className="min-h-11 rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-30">Sebelumnya</button>
-                                {currentIndex < attempt.questions.length - 1 ? <button type="button" aria-keyshortcuts="Alt+ArrowRight" onClick={() => setCurrentIndex((value) => value + 1)} className="min-h-11 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white">Berikutnya</button> : preview ? <button type="button" onClick={closePreview} className="min-h-11 rounded-lg bg-indigo-600 px-5 py-2 text-sm font-semibold text-white">Tutup Pratinjau</button> : <button type="button" disabled={isSubmitting} onClick={() => window.confirm('Yakin ingin mengakhiri try out?') && void submitAttempt()} className="min-h-11 rounded-lg bg-emerald-600 px-5 py-2 text-sm font-semibold text-white disabled:cursor-wait disabled:opacity-60">{isSubmitting ? 'Menyimpan jawaban…' : 'Selesai dan kirim'}</button>}
+                                {currentIndex < attempt.questions.length - 1 ? <button type="button" aria-keyshortcuts="Alt+ArrowRight" onClick={() => setCurrentIndex((value) => value + 1)} className="min-h-11 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white">Berikutnya</button> : preview ? <button type="button" onClick={closePreview} className="min-h-11 rounded-lg bg-indigo-600 px-5 py-2 text-sm font-semibold text-white">Tutup Pratinjau</button> : <button type="button" disabled={isSubmitting || !canEdit} onClick={() => window.confirm('Yakin ingin mengakhiri try out?') && void submitAttempt()} className="min-h-11 rounded-lg bg-emerald-600 px-5 py-2 text-sm font-semibold text-white disabled:cursor-wait disabled:opacity-60">{isSubmitting ? 'Menyimpan jawaban…' : 'Selesai dan kirim'}</button>}
                             </div>
                         </section>
                     </div>

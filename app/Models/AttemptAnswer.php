@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 #[Fillable([
     'attempt_id', 'question_id', 'response', 'is_correct', 'points_awarded',
-    'duration_seconds', 'answered_at',
+    'duration_seconds', 'answered_at', 'version',
 ])]
 class AttemptAnswer extends Model
 {
@@ -19,6 +19,7 @@ class AttemptAnswer extends Model
     {
         return [
             'response' => 'array',
+            'version' => 'integer',
             'is_correct' => 'boolean',
             'points_awarded' => 'decimal:2',
             'answered_at' => 'datetime',

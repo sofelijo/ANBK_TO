@@ -1,7 +1,8 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import FormattedText from '@/Components/FormattedText';
 import { Head, Link, router } from '@inertiajs/react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { hasUnconfirmedBackup } from '@/Lib/AnswerQueue';
 
 type Result = { id: number; percentage: number; correct_count: number; question_count: number; competency: { code: string; domain: string; name: string } };
 type Recommendation = { id: number; reason: string; competency: { code: string; name: string }; question: { id: number; prompt: string; stimulus?: string } };
@@ -10,6 +11,21 @@ type QuestionReview = { id: number; position: number; prompt: string; explanatio
 
 export default function ResultPage({ attempt, questionReviews }: { attempt: Attempt; questionReviews: QuestionReview[] }) {
     const [openingChat, setOpeningChat] = useState(false);
+    const [unsentBackup, setUnsentBackup] = useState<string | null>(null);
+    useEffect(() => {
+        try {
+            const stored = window.localStorage.getItem(`toa-attempt-${attempt.public_id}`);
+            if (hasUnconfirmedBackup(stored)) setUnsentBackup(stored);
+        } catch { /* Browser storage may be unavailable. */ }
+    }, [attempt.public_id]);
+    const downloadUnsentBackup = () => {
+        const url = URL.createObjectURL(new Blob([unsentBackup ?? '{}'], { type: 'application/json' }));
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `toa-answers-${attempt.public_id}.json`;
+        link.click();
+        URL.revokeObjectURL(url);
+    };
     const percentage = attempt.max_score > 0 ? Math.round((attempt.score / attempt.max_score) * 100) : 0;
     const openPracticeChat = () => {
         router.post(route('attempts.practice-chat', attempt.public_id), {}, {
@@ -22,6 +38,7 @@ export default function ResultPage({ attempt, questionReviews }: { attempt: Atte
         <AuthenticatedLayout header={<div><p className="text-sm font-medium text-emerald-600">Hasil Try Out</p><h1 className="mt-1 text-2xl font-bold text-slate-900">{attempt.assessment.title}</h1></div>}>
             <Head title="Hasil Try Out" />
             <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6">
+                {unsentBackup && <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900"><p>Ada cadangan jawaban di browser yang belum terkonfirmasi tersimpan saat ujian ditutup. Nilai ini memakai jawaban di server. Simpan cadangan dan hubungi operator untuk pemeriksaan; cadangan tidak otomatis mengubah nilai.</p><button type="button" onClick={downloadUnsentBackup} className="mt-2 font-semibold underline">Unduh cadangan jawaban</button></div>}
                 <section className="grid gap-5 rounded-2xl bg-slate-900 p-8 text-white md:grid-cols-[180px_minmax(0,1fr)] md:items-center">
                     <div>
                         <p className="text-sm text-slate-300">Capaian</p>

@@ -23,6 +23,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -168,6 +169,7 @@ class AttemptController extends Controller
                     'show_navigation' => (bool) data_get($settings, 'show_navigation', true),
                     'require_all_answers' => (bool) data_get($settings, 'require_all_answers', false),
                 ],
+                'answer_versions' => $answers->map(fn ($answer): int => (int) $answer->version),
                 'questions' => $questions->values()->map(fn (Question $question, int $questionIndex): array => app(StudentQuestionPresenter::class)
                     ->present($question, $questionIndex, $attempt->public_id, $shuffleOptions, $answers->get($question->id)?->response)),
             ],
@@ -175,26 +177,80 @@ class AttemptController extends Controller
     }
 
     public function saveAnswer(
-        Request $request,
-        Attempt $attempt,
-        Question $question,
-        QuestionScorer $scorer,
-        QuestionSnapshotService $snapshotService,
+        Request $request, Attempt $attempt, Question $question,
+        QuestionScorer $scorer, QuestionSnapshotService $snapshotService,
     ): JsonResponse {
         $this->authorizeStudent($request, $attempt);
-        abort_unless($attempt->status === AttemptStatus::InProgress, 409);
-        abort_if($attempt->isExpired(), 409, 'Waktu pengerjaan telah habis.');
+        $version = DB::transaction(function () use ($attempt, $question, $request, $scorer, $snapshotService): int {
+            $locked = Attempt::query()->lockForUpdate()->findOrFail($attempt->id);
+            abort_unless($locked->status === AttemptStatus::InProgress, 409);
+            abort_if($locked->isExpired(), 409, 'Waktu pengerjaan telah habis.');
+            $assessmentQuestion = $locked->questions()->whereKey($question->id)->firstOrFail();
+            $fields = $this->prepareAnswer($assessmentQuestion, $request->all(), $scorer, $snapshotService);
+            $previous = $locked->answers()->where('question_id', $question->id)->first();
+            $version = (int) ($previous?->version ?? 0) + 1;
+            $locked->answers()->updateOrCreate(['question_id' => $question->id], $fields + ['version' => $version]);
 
-        $assessmentQuestion = $attempt
-            ->questions()
-            ->whereKey($question->id)
-            ->first();
-        abort_unless($assessmentQuestion, 404);
+            return $version;
+        });
+
+        return response()->json(['saved_at' => now()->toIso8601String(), 'version' => $version]);
+    }
+
+    public function saveAnswers(
+        Request $request, Attempt $attempt,
+        QuestionScorer $scorer, QuestionSnapshotService $snapshotService,
+    ): JsonResponse {
+        $this->authorizeStudent($request, $attempt);
+        $data = $request->validate([
+            'answers' => ['required', 'array', 'min:1', 'max:100'],
+            'answers.*.question_id' => ['required', 'integer', 'distinct'],
+            'answers.*.expected_version' => ['required', 'integer', 'min:0', 'max:2147483646'],
+            'answers.*.response' => ['present', 'array'],
+        ]);
+
+        return DB::transaction(function () use ($attempt, $data, $scorer, $snapshotService): JsonResponse {
+            $locked = Attempt::query()->lockForUpdate()->findOrFail($attempt->id);
+            if ($locked->status !== AttemptStatus::InProgress || $locked->isExpired()) {
+                return response()->json(['code' => 'closed', 'message' => 'Waktu ujian habis atau ujian sudah dikirim. Cadangan browser tetap disimpan.'], 409);
+            }
+            $questions = $locked->questions()->whereKey(array_column($data['answers'], 'question_id'))->get()->keyBy('id');
+            abort_unless($questions->count() === count($data['answers']), 404);
+            $existing = $locked->answers()->whereIn('question_id', $questions->keys())->get()->keyBy('question_id');
+            $prepared = [];
+            foreach ($data['answers'] as $entry) {
+                $id = $entry['question_id'];
+                $fields = $this->prepareAnswer($questions[$id], $entry['response'], $scorer, $snapshotService);
+                $previous = $existing->get($id);
+                $same = ($previous?->response ?? null) == $fields['response'];
+                if ((int) ($previous?->version ?? 0) !== (int) $entry['expected_version'] && ! $same) {
+                    return response()->json(['code' => 'conflict', 'message' => 'Jawaban sudah berubah dari tab atau perangkat lain. Cadangan browser tetap disimpan.'], 409);
+                }
+                $prepared[$id] = ['fields' => $fields, 'same' => $same, 'version' => (int) ($previous?->version ?? 0)];
+            }
+            $versions = [];
+            foreach ($prepared as $id => $entry) {
+                $version = $entry['version'];
+                if (! $entry['same']) {
+                    $version++;
+                    $locked->answers()->updateOrCreate(['question_id' => $id], $entry['fields'] + ['version' => $version]);
+                }
+                $versions[$id] = $version;
+            }
+
+            return response()->json(['saved_at' => now()->toIso8601String(), 'versions' => (object) $versions]);
+        });
+    }
+
+    private function prepareAnswer(
+        Question $assessmentQuestion, array $input,
+        QuestionScorer $scorer, QuestionSnapshotService $snapshotService,
+    ): array {
         $snapshot = $snapshotService->forQuestion($assessmentQuestion);
         $type = QuestionType::from($snapshot['type']);
         $metadata = $snapshot['metadata'] ?? [];
 
-        $data = $request->validate([
+        $data = Validator::make($input, [
             'option_ids' => ['sometimes', 'array', 'max:10'],
             'option_ids.*' => ['integer', 'distinct'],
             'text' => ['sometimes', 'nullable', 'string', 'max:2000'],
@@ -203,7 +259,7 @@ class AttemptController extends Controller
             'matrix_answers' => ['sometimes', 'array', 'max:10'],
             'matrix_answers.*' => ['string', 'max:64'],
             'duration_seconds' => ['sometimes', 'integer', 'between:0,14400'],
-        ]);
+        ])->validate();
 
         if (isset($data['option_ids'])) {
             $validOptionCount = collect($snapshot['options'] ?? [])->whereIn('id', $data['option_ids'])->count();
@@ -258,18 +314,13 @@ class AttemptController extends Controller
             ? $scorer->isCorrect($assessmentQuestion, $response, $snapshot)
             : null;
 
-        $attempt->answers()->updateOrCreate(
-            ['question_id' => $question->id],
-            [
-                'response' => $response ?: null,
-                'is_correct' => $isCorrect,
-                'points_awarded' => $isCorrect ? (float) $assessmentQuestion->pivot->points : 0,
-                'duration_seconds' => $data['duration_seconds'] ?? 0,
-                'answered_at' => now(),
-            ],
-        );
-
-        return response()->json(['saved_at' => now()->toIso8601String()]);
+        return [
+            'response' => $response ?: null,
+            'is_correct' => $isCorrect,
+            'points_awarded' => $isCorrect ? (float) $assessmentQuestion->pivot->points : 0,
+            'duration_seconds' => $data['duration_seconds'] ?? 0,
+            'answered_at' => now(),
+        ];
     }
 
     public function submit(
@@ -280,24 +331,40 @@ class AttemptController extends Controller
     ): RedirectResponse {
         $this->authorizeStudent($request, $attempt);
 
-        if ((bool) data_get($attempt->assessment->settings, 'require_all_answers', false) && ! $attempt->isExpired()) {
-            $attempt->loadMissing(['questions', 'answers']);
-            $answers = $attempt->answers->keyBy('question_id');
-            $answeredCount = $attempt->questions->filter(
-                fn (Question $question): bool => $this->hasCompleteResponse(
-                    $snapshotService->forQuestion($question),
-                    $answers->get($question->id)?->response,
-                ),
-            )->count();
-
-            if ($answeredCount < $attempt->questions->count()) {
-                throw ValidationException::withMessages([
-                    'attempt' => 'Semua soal wajib dijawab sebelum try out dikirim.',
-                ]);
+        DB::transaction(function () use ($request, $attempt, $submissionService, $snapshotService): void {
+            $attempt = Attempt::query()->lockForUpdate()->findOrFail($attempt->id);
+            if ($attempt->status === AttemptStatus::Submitted) {
+                return;
             }
-        }
+            if ($request->has('answer_versions')) {
+                $data = $request->validate(['answer_versions' => ['present', 'array', 'max:1000'], 'answer_versions.*' => ['integer', 'min:0']]);
+                $versions = $attempt->answers()->pluck('version', 'question_id');
+                foreach ($data['answer_versions'] as $id => $version) {
+                    if ((int) ($versions[$id] ?? 0) !== (int) $version) {
+                        throw ValidationException::withMessages(['attempt' => 'Jawaban berubah dari tab atau perangkat lain. Ujian belum dikirim; cadangan browser tetap disimpan.']);
+                    }
+                }
+            }
+            if ((bool) data_get($attempt->assessment->settings, 'require_all_answers', false) && ! $attempt->isExpired()) {
+                $attempt->loadMissing(['questions', 'answers']);
+                $answers = $attempt->answers->keyBy('question_id');
+                $answeredCount = $attempt->questions->filter(
+                    fn (Question $question): bool => $this->hasCompleteResponse(
+                        $snapshotService->forQuestion($question),
+                        $answers->get($question->id)?->response,
+                    ),
+                )->count();
 
-        $submissionService->submit($attempt);
+                if ($answeredCount < $attempt->questions->count()) {
+                    throw ValidationException::withMessages([
+                        'attempt' => 'Semua soal wajib dijawab sebelum try out dikirim.',
+                    ]);
+                }
+            }
+
+            $submissionService->submit($attempt);
+
+        });
 
         return to_route('attempts.result', $attempt->public_id);
     }

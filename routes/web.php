@@ -176,6 +176,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/chat/messages', [StudentChatController::class, 'store'])->middleware('throttle:20,1')->name('student-chat.messages.store');
         Route::post('/assessments/{assessment}/start', [AttemptController::class, 'start'])->name('attempts.start');
         Route::get('/attempts/{attempt:public_id}', [AttemptController::class, 'show'])->name('attempts.show');
+        Route::put('/attempts/{attempt:public_id}/answers', [AttemptController::class, 'saveAnswers'])->middleware('throttle:120,1')->name('attempts.answers.batch');
         Route::put('/attempts/{attempt:public_id}/answers/{question}', [AttemptController::class, 'saveAnswer'])->middleware('throttle:120,1')->name('attempts.answers.update');
         Route::post('/attempts/{attempt:public_id}/events', [AttemptEventController::class, 'store'])->middleware('throttle:30,1')->name('attempts.events.store');
         Route::post('/attempts/{attempt:public_id}/submit', [AttemptController::class, 'submit'])->name('attempts.submit');
