@@ -1,0 +1,9 @@
+<?php
+
+return [
+    'enabled' => env('ADMIN_SSO_ENABLED', false),
+    'issuer' => env('ADMIN_SSO_ISSUER', 'https://admin.sudindikju2.com'),
+    'client_id' => 'toa',
+    'client_secret' => env('ADMIN_SSO_CLIENT_SECRET', ''),
+    'redirect_uri' => env('ADMIN_SSO_REDIRECT_URI', rtrim(env('APP_URL', 'https://toa.sudindikju2.com'), '/').'/auth/sso/admin/callback'),
+];

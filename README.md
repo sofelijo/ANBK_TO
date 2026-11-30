@@ -1,5 +1,8 @@
 # TOA — Try Out Adaptif
 
+Operator hanya dapat login menggunakan akun Admin Sudin melalui integrasi SSO.
+Lihat [konfigurasi dan alur SSO Admin Sudin](docs/ADMIN_SSO.md).
+
 Platform try out adaptif berbasis Laravel 13 dan React/Inertia. Guru dapat mengelola kompetensi dan bank soal, membuat soal dengan bantuan AI, menyusun paket ujian fleksibel, serta melihat laporan hasil dan analisis butir.
 
 > **Konteks proyek:** Produk aktif bernama **TOA**, singkatan dari **Try Out Adaptif**. Ikon corong pengeras suara menjadi identitas visual produk. Identifier merek lama yang masih ada pada migration, alias perintah, dan nama volume Docker dipertahankan hanya untuk kompatibilitas instalasi serta data production yang sudah ada.

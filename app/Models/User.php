@@ -18,6 +18,13 @@ use Illuminate\Notifications\Notifiable;
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
 {
+    public const OPERATOR_SSO_MESSAGE = 'Operator sekolah hanya dapat masuk melalui akun Admin Sudin di admin.sudindikju2.com.';
+
+    public function requiresAdminSso(): bool
+    {
+        return $this->role === UserRole::Operator;
+    }
+
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable;
 

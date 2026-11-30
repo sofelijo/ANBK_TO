@@ -55,6 +55,12 @@ class LoginRequest extends FormRequest
             ]);
         }
 
+        if ($user->requiresAdminSso()) {
+            RateLimiter::hit($this->throttleKey());
+
+            throw ValidationException::withMessages(['email' => User::OPERATOR_SSO_MESSAGE]);
+        }
+
         if (! Hash::check($this->string('password')->toString(), $user->password)) {
             RateLimiter::hit($this->throttleKey());
 

@@ -23,14 +23,17 @@ class RegisteredUserController extends Controller
     /**
      * Display the registration view.
      */
-    public function create(Request $request): Response
+    public function create(Request $request): Response|RedirectResponse
     {
         $requestedRole = $request->string('account_type')->toString();
+
+        if ($requestedRole === UserRole::Operator->value) {
+            return to_route('login')->withErrors(['sso' => User::OPERATOR_SSO_MESSAGE]);
+        }
 
         return Inertia::render('Auth/Register', [
             'initialAccountType' => in_array($requestedRole, [
                 UserRole::Teacher->value,
-                UserRole::Operator->value,
             ], true) ? $requestedRole : UserRole::Student->value,
         ]);
     }
@@ -42,6 +45,10 @@ class RegisteredUserController extends Controller
      */
     public function store(Request $request, NotificationAudience $audience): RedirectResponse
     {
+        if ($request->string('account_type')->toString() === UserRole::Operator->value) {
+            throw ValidationException::withMessages(['account_type' => User::OPERATOR_SSO_MESSAGE]);
+        }
+
         $data = $request->validate([
             'name' => 'required|string|max:255',
             'email' => [
@@ -66,7 +73,6 @@ class RegisteredUserController extends Controller
             'account_type' => ['required', Rule::in([
                 UserRole::Student->value,
                 UserRole::Teacher->value,
-                UserRole::Operator->value,
             ])],
             'student_identifier' => [
                 Rule::requiredIf($request->string('account_type')->toString() === UserRole::Student->value),
@@ -116,7 +122,6 @@ class RegisteredUserController extends Controller
 
         $roleLabel = match ($role) {
             UserRole::Student => 'siswa',
-            UserRole::Operator => 'operator',
             default => 'guru',
         };
         $audience->send(
@@ -134,13 +139,12 @@ class RegisteredUserController extends Controller
 
         $status = match ($role) {
             UserRole::Student => 'Pendaftaran murid berhasil. Akun Anda menunggu persetujuan operator sekolah.',
-            UserRole::Operator => 'Pendaftaran operator berhasil. Akun Anda menunggu persetujuan admin sekolah.',
             default => 'Pendaftaran guru berhasil. Akun Anda menunggu persetujuan admin sekolah.',
         };
 
         $redirect = to_route('login')->with('status', $status);
 
-        if (in_array($role, [UserRole::Teacher, UserRole::Operator], true)) {
+        if ($role === UserRole::Teacher) {
             $redirect = $redirect->with('pending_school_id', $school->id);
         }
 

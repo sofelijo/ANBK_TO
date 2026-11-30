@@ -14,11 +14,15 @@ export default function Login({
     canResetPassword,
     adminWhatsapp,
     verifyUrl,
+    adminSsoUrl,
+    ssoError,
 }: {
     status?: string;
     canResetPassword: boolean;
     adminWhatsapp?: string | null;
     verifyUrl?: string;
+    adminSsoUrl?: string | null;
+    ssoError?: string | null;
 }) {
     const [mode, setMode] = useState<LoginMode>('student');
     const [showPassword, setShowPassword] = useState(false);
@@ -66,11 +70,31 @@ export default function Login({
                 </div>
             )}
 
+            {ssoError && (
+                <div role="alert" className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">
+                    {ssoError}
+                </div>
+            )}
+
+            {adminSsoUrl && (
+                <div className="mb-6 rounded-xl border border-indigo-200 bg-indigo-50 p-4">
+                    <a
+                        href={adminSsoUrl}
+                        className="flex min-h-11 items-center justify-center rounded-lg bg-indigo-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
+                    >
+                        Masuk dengan akun Admin Sudin
+                    </a>
+                    <p className="mt-2 text-center text-xs leading-5 text-indigo-900">
+                        Operator sekolah wajib masuk melalui akun admin.sudindikju2.com.
+                    </p>
+                </div>
+            )}
+
             {status && (
                 adminWhatsapp ? (
                     <a
                         href={`https://wa.me/${adminWhatsapp}?text=${encodeURIComponent(
-                            `Halo Admin TOA, saya baru saja mendaftar sebagai guru/operator dan menunggu verifikasi akun.\n\nMohon bantuannya untuk mempercepat verifikasi. Berikut link langsung ke halaman verifikasi admin:\n${verifyUrl}\n\nTerima kasih 🙏`,
+                            `Halo Admin TOA, saya baru saja mendaftar sebagai guru dan menunggu verifikasi akun.\n\nMohon bantuannya untuk mempercepat verifikasi. Berikut link langsung ke halaman verifikasi admin:\n${verifyUrl}\n\nTerima kasih 🙏`,
                         )}`}
                         target="_blank"
                         rel="noopener noreferrer"
@@ -113,7 +137,7 @@ export default function Login({
                             : 'text-gray-600'
                     }`}
                 >
-                    Guru / Operator / Admin
+                    Guru / Admin
                 </button>
             </div>
 
@@ -313,7 +337,7 @@ export default function Login({
 
                     <div className="mt-6 border-t border-gray-200 pt-5 text-center">
                         <p className="text-sm text-gray-600">
-                            Belum memiliki akun guru atau operator?
+                            Belum memiliki akun guru?
                         </p>
                         <Link
                             href={route('register', {
@@ -321,10 +345,10 @@ export default function Login({
                             })}
                             className="mt-3 inline-flex w-full items-center justify-center rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm font-semibold text-indigo-700 transition hover:border-indigo-300 hover:bg-indigo-100"
                         >
-                            Daftar Guru / Operator
+                            Daftar Guru
                         </Link>
                         <p className="mt-3 text-xs leading-5 text-gray-500">
-                            Pendaftaran guru atau operator harus disetujui admin sekolah.
+                            Pendaftaran guru harus disetujui admin sekolah.
                         </p>
                     </div>
                 </form>

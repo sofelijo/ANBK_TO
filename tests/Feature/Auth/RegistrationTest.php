@@ -118,7 +118,7 @@ class RegistrationTest extends TestCase
         $this->assertGuest();
     }
 
-    public function test_operator_registration_waits_for_admin_approval(): void
+    public function test_operator_registration_is_rejected_in_favor_of_admin_sso(): void
     {
         School::create(['name' => 'Sekolah Uji', 'npsn' => '10000015']);
 
@@ -131,12 +131,9 @@ class RegistrationTest extends TestCase
             'password_confirmation' => 'password',
         ]);
 
-        $operator = User::query()->where('email', 'operator-pendaftar@example.com')->firstOrFail();
-        $response->assertRedirect(route('login'))->assertSessionHas('status');
+        $response->assertSessionHasErrors(['account_type' => User::OPERATOR_SSO_MESSAGE]);
         $this->assertGuest();
-        $this->assertSame(UserRole::Operator, $operator->role);
-        $this->assertFalse($operator->is_active);
-        $this->assertNull($operator->approved_at);
+        $this->assertDatabaseMissing('users', ['email' => 'operator-pendaftar@example.com']);
     }
 
     public function test_registration_requires_eight_digit_npsn_and_creates_new_school_group(): void

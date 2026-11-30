@@ -6,7 +6,7 @@ import GuestLayout from '@/Layouts/GuestLayout';
 import { Head, Link, useForm } from '@inertiajs/react';
 import { FormEventHandler, useState } from 'react';
 
-type AccountType = 'student' | 'teacher' | 'operator';
+type AccountType = 'student' | 'teacher';
 
 export default function Register({ initialAccountType = 'student' }: { initialAccountType?: AccountType }) {
     const { data, setData, post, processing, errors, reset } = useForm({
@@ -47,7 +47,6 @@ export default function Register({ initialAccountType = 'student' }: { initialAc
                     >
                         <option value="student">Murid</option>
                         <option value="teacher">Guru</option>
-                        <option value="operator">Operator Sekolah</option>
                     </select>
                     <InputError message={errors.account_type} className="mt-2" />
                 </div>
@@ -93,11 +92,9 @@ export default function Register({ initialAccountType = 'student' }: { initialAc
 
 
 
-                {data.account_type === 'operator' && (
-                    <div className="mt-4 rounded-lg border border-indigo-200 bg-indigo-50 p-3 text-sm leading-6 text-indigo-800">
-                        Setelah mendaftar, akun operator harus disetujui admin sekolah sebelum dapat login.
-                    </div>
-                )}
+                <p className="mt-4 text-sm text-indigo-800">
+                    Operator sekolah masuk menggunakan akun Admin Sudin melalui halaman masuk.
+                </p>
 
                 {data.account_type === 'student' && (
                     <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm leading-6 text-emerald-800">
@@ -213,9 +210,7 @@ export default function Register({ initialAccountType = 'student' }: { initialAc
                     <PrimaryButton className="ms-4" disabled={processing}>
                         {data.account_type === 'teacher'
                             ? 'Daftar sebagai Guru'
-                            : data.account_type === 'operator'
-                              ? 'Daftar sebagai Operator'
-                              : 'Daftar sebagai Murid'}
+                            : 'Daftar sebagai Murid'}
                     </PrimaryButton>
                 </div>
             </form>
