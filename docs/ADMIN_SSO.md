@@ -36,6 +36,36 @@ atau memasukkannya ke git, browser, atau URL. Kedua aplikasi tetap memakai
 database, cookie, dan application key masing-masing. Gunakan cookie host-only
 (`SESSION_DOMAIN=null`) dan secure cookie pada HTTPS production.
 
+### Pengujian lokal
+
+Jalankan ASKA pada `http://127.0.0.1:5002` dan TOA pada
+`http://127.0.0.1:8000`. Untuk TOA gunakan:
+
+```dotenv
+APP_ENV=local
+APP_URL=http://127.0.0.1:8000
+ADMIN_SSO_ENABLED=true
+ADMIN_SSO_ALLOW_LOCAL_HTTP=true
+ADMIN_SSO_ISSUER=http://127.0.0.1:5002
+ADMIN_SSO_CLIENT_SECRET=<secret-lokal-bersama>
+ADMIN_SSO_REDIRECT_URI=http://127.0.0.1:8000/auth/sso/admin/callback
+SESSION_COOKIE=toa_session
+SESSION_SECURE_COOKIE=false
+SESSION_DOMAIN=null
+```
+
+Pada ASKA set `TOA_SSO_ENABLED=1`, `TOA_SSO_ALLOW_LOCAL_HTTP=1`,
+`TOA_SSO_ISSUER=http://127.0.0.1:5002`, start URL dan callback ke port 8000,
+serta secret yang sama. Gunakan host `127.0.0.1` secara konsisten saat membuka
+kedua aplikasi. TOA menerima HTTP hanya di environment `local` dengan opt-in
+dan kedua URL pada host loopback; production tetap mewajibkan HTTPS.
+
+Siapkan database lokal dengan `php artisan migrate`, lalu jalankan
+`php artisan serve --host=127.0.0.1 --port=8000`. Setelah konfigurasi environment
+berubah, jalankan `php artisan config:clear` dan restart proses ASKA/TOA.
+
+### Deployment production
+
 Perubahan menambahkan migration `external_identities`. Backup database sebelum
 deployment, lalu jalankan alur deployment biasa dari git dengan migration dan
 cache konfigurasi yang diperbarui:
@@ -65,7 +95,32 @@ digabungkan atau diubah oleh migration.
 5. TOA memvalidasi issuer, audience `toa`, peran `operator`, subjek `dashboard:<id>`,
    email, dan NPSN string 8 digit. Profil operator serta sekolah yang belum ada
    dibuat otomatis dalam transaksi. NPSN dengan nol awal tetap utuh. Sekolah yang
-   sudah ada dipakai tanpa menimpa nama atau pengaturannya.
+   sudah ada dipakai dengan NPSN yang sama. Kecamatan ASKA dinormalkan, misalnya
+   `CILINCING` menjadi `Cilincing`, lalu diperbarui di TOA.
+   Nama sekolah mengikuti nama dari ASKA. Profil lengkap tersimpan pada
+   `settings.admin_profile` dan ditampilkan di
+   **Administrasi → Data Sekolah**, termasuk nama/NIP kepala sekolah, alamat,
+   kelurahan/kecamatan, RT/RW/kode pos, koordinat/logo, kontak sekolah/operator,
+   email/faksimile, jumlah siswa/inklusi/rombel/guru/staf/kursi kosong, website,
+   dan kanal informasi. Hanya field profil yang diizinkan yang disalin; metadata
+   lain dari ASKA tidak ikut masuk. NIP dan kode wilayah dipertahankan sebagai
+   string agar nol awal tetap utuh. Jumlah siswa dari ASKA adalah data profil;
+   tidak otomatis membuat akun siswa TOA atau mengubah statistik peserta ujian.
+   Field alamat, nama/NIP kepala sekolah, dan telepon juga mengisi field profil
+   TOA yang sudah ada. WhatsApp operator mengisi kontak admin jika masih kosong.
+   Pengaturan TOA lain dipertahankan; nilai sumber yang kosong tidak menghapus
+   isian alamat/kepala sekolah/telepon lokal. Profil disinkronkan pada setiap
+   login SSO, termasuk sekolah yang sudah dibuat sebelum fitur ini tersedia.
+   Bagian **Integrasi Admin Sudin** memperlihatkan ID sekolah sumber, status aktif
+   yang diverifikasi saat login terakhir, dan waktu pembaruan profil ASKA dalam
+   WIB. Timestamp sumber disimpan bersama `admin_profile_issuer`, terpisah dari
+   waktu sinkronisasi TOA. Referensi ID/waktu sumber dicatat pada audit login.
+   ID sumber tidak digunakan sebagai ID database TOA; pencocokan tetap dengan NPSN.
+   `school.active=false` ditolak sebelum pembuatan atau pembaruan akun. ASKA juga
+   memeriksa status aktif sebelum penerbitan dan penukaran kode. Field `source_id`,
+   `active`, dan `source_updated_at` opsional untuk provider lama; terapkan kedua
+   aplikasi untuk kontrol lengkap. Sesi yang sudah aktif mengikuti kebijakan sesi
+   TOA dan tidak dicabut langsung ketika status berubah di ASKA.
 6. Hubungan akun disimpan berdasarkan issuer + subject, bukan email. Login berikutnya
    memakai akun yang sama, memperbarui nama/email, dan memeriksa status aktif,
    persetujuan, peran operator, serta sekolah lokal. Sesi diregenerasi sebelum

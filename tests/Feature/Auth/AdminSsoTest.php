@@ -3,8 +3,10 @@
 namespace Tests\Feature\Auth;
 
 use App\Enums\UserRole;
+use App\Models\AuditLog;
 use App\Models\School;
 use App\Models\User;
+use App\Services\AdminSsoService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
@@ -18,6 +20,24 @@ class AdminSsoTest extends TestCase
     use RefreshDatabase;
 
     private array $pending;
+
+    public function test_http_is_allowed_only_for_opted_in_local_loopback_configuration(): void
+    {
+        config([
+            'admin_sso.issuer' => 'http://127.0.0.1:5002',
+            'admin_sso.redirect_uri' => 'http://127.0.0.1:8000/auth/sso/admin/callback',
+        ]);
+        $sso = app(AdminSsoService::class);
+        $this->assertFalse($sso->enabled());
+        config(['admin_sso.allow_local_http' => true]);
+        $this->app->detectEnvironment(fn () => 'local');
+        $this->assertTrue($sso->enabled());
+        $this->app->detectEnvironment(fn () => 'production');
+        $this->assertFalse($sso->enabled());
+        $this->app->detectEnvironment(fn () => 'local');
+        config(['admin_sso.issuer' => 'http://admin.sudindikju2.com']);
+        $this->assertFalse($sso->enabled());
+    }
 
     protected function setUp(): void
     {
@@ -37,7 +57,8 @@ class AdminSsoTest extends TestCase
         return [
             'issuer' => config('admin_sso.issuer'), 'audience' => 'toa',
             'user' => ['id' => 7, 'sub' => 'dashboard:7', 'name' => 'Operator Sekolah', 'email' => 'operator@example.test', 'role' => 'operator'],
-            'school' => ['npsn' => '00123456', 'name' => 'SD Uji TOA', 'jenjang' => 'SD'],
+            'school' => ['npsn' => '00123456', 'name' => 'SD Uji TOA', 'jenjang' => 'SD', 'subdistrict' => 'CILINCING',
+                'source_id' => 10, 'active' => true, 'source_updated_at' => '2026-11-29T10:00:00+00:00'],
         ];
     }
 
@@ -105,6 +126,7 @@ class AdminSsoTest extends TestCase
         $this->assertNotNull($user->last_login_at);
         $this->assertNull($user->email_verified_at);
         $this->assertSame('00123456', $user->school->npsn);
+        $this->assertSame('Cilincing', $user->school->subdistrict);
         $this->assertDatabaseHas('external_identities', ['issuer' => config('admin_sso.issuer'), 'subject' => 'dashboard:7', 'user_id' => $user->id]);
         $this->assertDatabaseHas('audit_logs', ['actor_id' => $user->id, 'action' => 'operator.logged_in_via_admin']);
         Http::assertSent(fn (Request $request) => $request->url() === config('admin_sso.issuer').'/api/sso/toa/token'
@@ -132,9 +154,129 @@ class AdminSsoTest extends TestCase
         $this->assertDatabaseCount('users', 1);
         $this->assertDatabaseCount('external_identities', 1);
         $this->assertDatabaseCount('schools', 1);
-        $this->assertSame('Nama Lokal', $school->fresh()->name);
-        $this->assertSame(['admin_whatsapp' => '62812345'], $school->fresh()->settings);
+        $this->assertSame('SD Uji TOA', $school->fresh()->name);
+        $this->assertSame('62812345', $school->fresh()->settings['admin_whatsapp']);
         $this->assertSame('new@example.test', Auth::user()->email);
+    }
+
+    public function test_existing_school_receives_principal_region_and_complete_profile_on_each_sso_login(): void
+    {
+        $school = School::create(['npsn' => '00123456', 'name' => 'Sekolah Lokal', 'subdistrict' => 'Koja',
+            'settings' => ['custom_setting' => 'keep', 'admin_whatsapp' => '628111111111']]);
+        $identity = $this->identity();
+        $identity['school'] += [
+            'headmaster_name' => 'Kepala Sekolah Uji', 'headmaster_nip' => '001234567890123456',
+            'address' => 'Jalan Sekolah 1', 'village' => 'Semper Barat', 'rt' => '001', 'rw' => '002',
+            'postal_code' => '14130', 'school_phone' => '0211234567', 'coordinator_phone' => '081234567890',
+            'student_count' => 300, 'teacher_count' => 20, 'empty_seats' => 0, 'empty_seats_by_grade' => ['6' => 0],
+            'website' => 'https://school.example', 'unrelated_secret' => 'never-copy',
+        ];
+        $this->mockIdentity($identity);
+        $this->exchange()->assertSessionHasNoErrors();
+        $settings = $school->fresh()->settings;
+        $this->assertSame('Cilincing', $school->fresh()->subdistrict);
+        $this->assertSame('Kepala Sekolah Uji', $settings['principal_name']);
+        $this->assertSame('001234567890123456', $settings['principal_nip']);
+        $this->assertSame('Jalan Sekolah 1', $settings['address']);
+        $this->assertSame('001', $settings['admin_profile']['rt']);
+        $this->assertSame(0, $settings['admin_profile']['empty_seats']);
+        $this->assertSame('keep', $settings['custom_setting']);
+        $this->assertSame('628111111111', $settings['admin_whatsapp']);
+        $this->assertArrayNotHasKey('unrelated_secret', $settings['admin_profile']);
+        $this->get(route('school.edit'))->assertInertia(fn (Assert $page) => $page
+            ->where('school.principal_name', 'Kepala Sekolah Uji')
+            ->where('adminProfile.sections.2.fields.1.value', '001234567890123456')
+            ->where('adminProfile.sections.3.fields.5.value', '0'));
+
+        $this->logout();
+        $identity['school']['headmaster_name'] = 'Kepala Sekolah Baru';
+        $identity['school']['subdistrict'] = 'KOJA';
+        $this->mockIdentity($identity);
+        $this->exchange()->assertSessionHasNoErrors();
+        $this->assertSame('Koja', $school->fresh()->subdistrict);
+        $this->assertSame('Kepala Sekolah Baru', $school->fresh()->settings['principal_name']);
+        $this->assertDatabaseCount('users', 1);
+    }
+
+    public function test_missing_region_and_profile_do_not_erase_existing_local_values(): void
+    {
+        $school = School::create(['npsn' => '00123456', 'name' => 'Sekolah', 'subdistrict' => 'Koja',
+            'settings' => ['principal_name' => 'Nama Kepala Lokal']]);
+        $identity = $this->identity();
+        unset($identity['school']['subdistrict']);
+        $this->mockIdentity($identity);
+        $this->exchange()->assertSessionHasNoErrors();
+        $this->assertSame('Koja', $school->fresh()->subdistrict);
+        $this->assertSame('Nama Kepala Lokal', $school->fresh()->settings['principal_name']);
+    }
+
+    public function test_operator_contact_from_admin_can_fill_empty_whatsapp_setting(): void
+    {
+        $identity = $this->identity();
+        $identity['school']['coordinator_phone'] = '081234567890';
+        $this->mockIdentity($identity);
+        $this->exchange()->assertSessionHasNoErrors();
+        $this->assertSame('6281234567890', User::sole()->school->settings['admin_whatsapp']);
+    }
+
+    public function test_source_school_provenance_is_stored_displayed_and_audited(): void
+    {
+        $this->mockIdentity();
+        $this->exchange()->assertSessionHasNoErrors();
+        $user = User::sole();
+        $settings = $user->school->settings;
+        $this->assertSame(10, $settings['admin_profile']['source_id']);
+        $this->assertTrue($settings['admin_profile']['active']);
+        $this->assertSame('2026-11-29T10:00:00+00:00', $settings['admin_profile']['source_updated_at']);
+        $this->assertSame(config('admin_sso.issuer'), $settings['admin_profile_issuer']);
+        $this->get(route('school.edit'))->assertInertia(fn (Assert $page) => $page
+            ->where('adminProfile.sections.0.fields.0.value', '10')
+            ->where('adminProfile.sections.0.fields.1.value', 'Aktif')
+            ->where('adminProfile.sections.0.fields.2.value', '29/11/2026 17:00:00 WIB'));
+        $audit = AuditLog::query()->where('action', 'operator.logged_in_via_admin')->sole();
+        $this->assertSame(10, $audit->metadata['admin_school_id']);
+        $this->assertSame('2026-11-29T10:00:00+00:00', $audit->metadata['admin_school_updated_at']);
+    }
+
+    public function test_inactive_source_school_cannot_create_or_log_into_operator_account(): void
+    {
+        $identity = $this->identity();
+        $identity['school']['active'] = false;
+        $this->mockIdentity($identity);
+        $this->exchange()->assertRedirect(route('login'))->assertSessionHasErrors('sso');
+        $this->assertGuest();
+        $this->assertDatabaseCount('users', 0);
+        $this->assertDatabaseCount('schools', 0);
+
+        $this->mockIdentity();
+        $this->exchange()->assertSessionHasNoErrors();
+        $this->logout();
+        $this->mockIdentity($identity);
+        $this->exchange()->assertRedirect(route('login'))->assertSessionHasErrors('sso');
+        $this->assertGuest();
+        $this->assertDatabaseCount('users', 1);
+    }
+
+    public function test_older_admin_without_optional_provenance_fields_remains_compatible(): void
+    {
+        $identity = $this->identity();
+        unset($identity['school']['source_id'], $identity['school']['active'], $identity['school']['source_updated_at']);
+        $this->mockIdentity($identity);
+        $this->exchange()->assertSessionHasNoErrors();
+        $this->assertAuthenticated();
+        $this->assertArrayNotHasKey('source_id', User::sole()->school->settings['admin_profile']);
+    }
+
+    public function test_malformed_source_id_date_or_active_status_cannot_be_imported(): void
+    {
+        foreach (['source_id' => -1, 'source_updated_at' => 'not-a-date', 'active' => 'true'] as $key => $value) {
+            $identity = $this->identity();
+            $identity['school'][$key] = $value;
+            $this->mockIdentity($identity);
+            $this->exchange()->assertSessionHasErrors('sso');
+            $this->assertGuest();
+        }
+        $this->assertDatabaseCount('users', 0);
     }
 
     public function test_state_and_code_are_checked_before_contacting_admin(): void

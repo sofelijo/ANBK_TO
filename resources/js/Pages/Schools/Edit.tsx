@@ -18,8 +18,9 @@ type School = {
 };
 
 type Timezone = { value: string; label: string };
+type AdminProfile = { syncedAt: string | null; sections: { title: string; fields: { label: string; value: string }[] }[] };
 
-export default function Edit({ school, schools, canChooseSchool, timezones, subdistricts }: { school: School; schools: { id: number; name: string; npsn: string }[]; canChooseSchool: boolean; timezones: Timezone[]; subdistricts: string[] }) {
+export default function Edit({ school, schools, canChooseSchool, timezones, subdistricts, adminProfile }: { school: School; schools: { id: number; name: string; npsn: string }[]; canChooseSchool: boolean; timezones: Timezone[]; subdistricts: string[]; adminProfile?: AdminProfile | null }) {
     const { data, setData, patch, processing, errors, recentlySuccessful } = useForm({
         ...school,
         school_id: school.id,
@@ -43,6 +44,28 @@ export default function Edit({ school, schools, canChooseSchool, timezones, subd
             <Head title="Data Sekolah" />
             <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 lg:px-8">
                 {canChooseSchool && <label className="mb-5 block text-sm font-medium text-slate-700">Pilih sekolah<select value={school.id} onChange={(event) => router.get(route('school.edit'), { school_id: Number(event.target.value) })} className="mt-1 block w-full rounded-lg border-slate-300 bg-white">{schools.map((option) => <option key={option.id} value={option.id}>{option.name} ({option.npsn})</option>)}</select></label>}
+                {adminProfile && (
+                    <section className="mb-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+                        <h2 className="text-lg font-semibold text-slate-900">Profil sekolah dari Admin Sudin</h2>
+                        <p className="mt-1 text-sm text-slate-500">Data diperbarui saat masuk melalui Admin Sudin. Perubahan profil sumber dilakukan di ASKA.</p>
+                        {adminProfile.syncedAt && <p className="mt-1 text-xs text-slate-500">Sinkronisasi terakhir: {new Date(adminProfile.syncedAt).toLocaleString('id-ID')}</p>}
+                        <div className="mt-6 space-y-6">
+                            {adminProfile.sections.map((section) => (
+                                <div key={section.title}>
+                                    <h3 className="mb-3 font-semibold text-slate-800">{section.title}</h3>
+                                    <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
+                                        {section.fields.map((field) => (
+                                            <div key={field.label} className="min-w-0">
+                                                <dt className="text-xs text-slate-500">{field.label}</dt>
+                                                <dd className="mt-1 whitespace-pre-wrap break-words text-sm text-slate-900">{field.value}</dd>
+                                            </div>
+                                        ))}
+                                    </dl>
+                                </div>
+                            ))}
+                        </div>
+                    </section>
+                )}
                 <form onSubmit={submit} className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
                     <div className="grid gap-5 sm:grid-cols-2">
                         <Field label="Nama sekolah" error={errors.name}><input value={data.name} onChange={(event) => setData('name', event.target.value)} className="mt-1 block w-full rounded-lg border-slate-300" /></Field>

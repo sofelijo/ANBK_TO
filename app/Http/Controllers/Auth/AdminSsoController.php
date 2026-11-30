@@ -60,7 +60,12 @@ class AdminSsoController extends Controller
 
         Auth::login($user);
         $request->session()->regenerate();
-        $auditLogger->log($request, 'operator.logged_in_via_admin', $user);
+        $auditLogger->log($request, 'operator.logged_in_via_admin', $user, [
+            'school_npsn' => $user->school->npsn,
+            'admin_issuer' => data_get($user->school->settings, 'admin_profile_issuer'),
+            'admin_school_id' => data_get($user->school->settings, 'admin_profile.source_id'),
+            'admin_school_updated_at' => data_get($user->school->settings, 'admin_profile.source_updated_at'),
+        ]);
         $request->session()->put('admin_sso_user_id', $user->id);
 
         // Always leave callback parameters behind; do not follow an untrusted intended URL.

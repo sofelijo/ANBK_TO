@@ -9,6 +9,7 @@ use App\Services\AuditLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
@@ -30,6 +31,7 @@ class SchoolProfileController extends Controller
             : $request->user()->school()->firstOrFail();
 
         return Inertia::render('Schools/Edit', [
+            'adminProfile' => $this->adminProfile($school),
             'school' => [
                 'id' => $school->id,
                 'name' => $school->name,
@@ -102,5 +104,34 @@ class SchoolProfileController extends Controller
         ]);
 
         return back()->with('success', 'Data sekolah berhasil diperbarui.');
+    }
+
+    private function adminProfile(School $school): ?array
+    {
+        $profile = data_get($school->settings, 'admin_profile');
+        if (! is_array($profile)) {
+            return null;
+        }
+
+        $sections = [];
+        foreach (School::ADMIN_PROFILE_FIELDS as $title => $labels) {
+            $fields = [];
+            foreach ($labels as $key => $label) {
+                $value = $profile[$key] ?? null;
+                if ($key === 'active' && is_bool($value)) {
+                    $value = $value ? 'Aktif' : 'Nonaktif';
+                }
+                if ($key === 'source_updated_at' && is_string($value) && trim($value) !== '') {
+                    $value = Carbon::parse($value)->timezone('Asia/Jakarta')->format('d/m/Y H:i:s').' WIB';
+                }
+                if (is_array($value)) {
+                    $value = collect($value)->map(fn ($count, $grade) => 'Kelas '.$grade.': '.($count ?? '—'))->implode(', ');
+                }
+                $fields[] = ['label' => $label, 'value' => $value === null || $value === '' ? '—' : (string) $value];
+            }
+            $sections[] = ['title' => $title, 'fields' => $fields];
+        }
+
+        return ['syncedAt' => data_get($school->settings, 'admin_profile_synced_at'), 'sections' => $sections];
     }
 }
