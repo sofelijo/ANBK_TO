@@ -15,6 +15,8 @@ class StudentQuestionPresenter
         $snapshot = $this->snapshots->forQuestion($question);
         $type = QuestionType::from($snapshot['type']);
         $metadata = $snapshot['metadata'] ?? [];
+        $isIndonesian = $question->competency?->subject?->code === 'BIND';
+        $numberedOptions = $isIndonesian && $type === QuestionType::MultipleChoice;
         $options = collect($snapshot['options'] ?? []);
         if ($shuffleOptions) {
             $options = $options->sortBy(
@@ -62,12 +64,13 @@ class StudentQuestionPresenter
                     'id' => $column['id'],
                     'label' => $column['label'],
                 ])->values(),
-                'rows' => collect($metadata['matrix_rows'] ?? [])->map(fn (array $row): array => [
+                'rows' => collect($metadata['matrix_rows'] ?? [])->values()->map(fn (array $row, int $rowIndex): array => [
                     'id' => $row['id'],
+                    'label' => $isIndonesian ? (string) ($rowIndex + 1) : chr(65 + $rowIndex),
                     'statement' => $row['statement'],
                     'image_url' => $this->storedImageUrl(data_get($row, 'illustration')),
                     'image_alt' => data_get($row, 'illustration.alt'),
-                ])->values(),
+                ]),
             ];
         }
 
@@ -106,11 +109,12 @@ class StudentQuestionPresenter
             ])->values(),
             'prompt' => $snapshot['prompt'],
             'position' => $questionIndex + 1,
+            'numbered_options' => $numberedOptions,
             'matching' => $matching,
             'matrix' => $matrix,
             'options' => $options->values()->map(fn (array $option, int $optionIndex): array => [
                 'id' => $option['id'],
-                'label' => chr(65 + $optionIndex),
+                'label' => $numberedOptions ? (string) ($optionIndex + 1) : chr(65 + $optionIndex),
                 'content' => $option['content'],
                 'image_url' => $this->storedImageUrl(data_get($metadata, 'option_illustrations.'.((int) ($option['position'] ?? 0) - 1))),
                 'image_alt' => data_get($metadata, 'option_illustrations.'.((int) ($option['position'] ?? 0) - 1).'.alt'),

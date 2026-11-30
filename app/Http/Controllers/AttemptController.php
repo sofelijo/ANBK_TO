@@ -133,7 +133,7 @@ class AttemptController extends Controller
             return to_route('attempts.result', $attempt->public_id);
         }
 
-        $attempt->load(['assessment', 'questions.options', 'answers']);
+        $attempt->load(['assessment', 'questions.options', 'questions.competency.subject', 'answers']);
         $answers = $attempt->answers->keyBy('question_id');
         $settings = $attempt->assessment->settings ?? [];
         $shuffleQuestions = (bool) data_get($settings, 'shuffle_questions', false);
