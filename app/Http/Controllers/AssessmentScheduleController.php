@@ -53,6 +53,7 @@ class AssessmentScheduleController extends Controller
             ->map(fn ($group): int => (int) $group->sum('student_count'));
         $studentCapacity = $capacityService->capacity();
         $sessionDurationMinutes = $capacityService->durationMinutes();
+        $break = $capacityService->breakConfiguration();
         $availabilityThresholds = $capacityService->availabilityThresholds();
         $slots = $capacityService->slots($sessionDurationMinutes);
         $sessionUsage = AssessmentSchedule::query()
@@ -115,6 +116,9 @@ class AssessmentScheduleController extends Controller
             'capacity' => [
                 'studentsPerSession' => $studentCapacity,
                 'sessionDurationMinutes' => $sessionDurationMinutes,
+                'sessionCount' => count($slots),
+                'breakMinutes' => $break['minutes'],
+                'breakAfterSession' => $break['after'],
                 'daily' => $studentCapacity * count($slots),
                 'weekly' => $studentCapacity * count($slots) * 5,
                 'greenThreshold' => $availabilityThresholds['green'],
@@ -257,19 +261,36 @@ class AssessmentScheduleController extends Controller
     ): RedirectResponse {
         $data = $request->validate([
             'session_duration_minutes' => ['required', 'integer', 'min:30', 'max:600'],
+            'session_count' => ['sometimes', 'required', 'integer', 'min:1', 'max:20'],
+            'break_minutes' => ['sometimes', 'required', 'integer', 'min:0', 'max:570'],
+            'break_after_session' => ['sometimes', 'required', 'integer', 'min:1', 'max:19'],
         ], [
             'session_duration_minutes.min' => 'Durasi minimal adalah 30 menit per sesi.',
             'session_duration_minutes.max' => 'Durasi maksimal adalah 600 menit per sesi.',
         ]);
         $duration = (int) $data['session_duration_minutes'];
-        $slots = $capacityService->slots($duration);
+        $count = (int) ($data['session_count'] ?? $capacityService->sessionCount($duration));
+        $break = $capacityService->breakConfiguration();
+        $breakMinutes = (int) ($data['break_minutes'] ?? $break['minutes']);
+        $breakAfter = (int) ($data['break_after_session'] ?? $break['after']);
+        if ($breakMinutes > 0 && $breakAfter >= $count) {
+            throw ValidationException::withMessages([
+                'break_after_session' => 'Istirahat harus ditempatkan di antara dua sesi, sebelum sesi terakhir.',
+            ]);
+        }
+        if ($count * $duration + $breakMinutes > 600) {
+            throw ValidationException::withMessages([
+                'session_count' => 'Jumlah sesi, durasi, dan istirahat melebihi jam operasional 06:30–16:30.',
+            ]);
+        }
+        $slots = $capacityService->slots($duration, $count, $breakMinutes, $breakAfter);
         $highestFutureSession = (int) AssessmentSchedule::query()
             ->where('starts_at', '>', now())
             ->max('session_number');
 
         if ($highestFutureSession > count($slots)) {
             throw ValidationException::withMessages([
-                'session_duration_minutes' => 'Durasi ini hanya menyediakan '.count($slots)." sesi, tetapi masih ada jadwal mendatang pada sesi {$highestFutureSession}.",
+                'session_count' => "Masih ada jadwal mendatang pada sesi {$highestFutureSession}. Pindahkan atau hapus jadwal tersebut sebelum mengurangi jumlah sesi.",
             ]);
         }
 
@@ -281,11 +302,29 @@ class AssessmentScheduleController extends Controller
             $schedule->id => $schedule->starts_at?->toISOString(),
         ]);
 
-        $setting = DB::transaction(function () use ($duration, $slots, $affectedSchedules): ApplicationSetting {
+        foreach ($affectedSchedules as $schedule) {
+            $start = CarbonImmutable::parse($schedule->scheduled_date)->startOfDay()
+                ->setTimeFromTimeString($slots[$schedule->session_number]['start']);
+            if ($start->lessThanOrEqualTo(now())) {
+                throw ValidationException::withMessages([
+                    'session_count' => 'Konfigurasi ini memindahkan jadwal mendatang ke waktu yang sudah lewat. Ubah jadwal tersebut terlebih dahulu.',
+                ]);
+            }
+        }
+
+        $setting = DB::transaction(function () use ($duration, $count, $breakMinutes, $breakAfter, $slots, $affectedSchedules): ApplicationSetting {
             $setting = ApplicationSetting::query()->updateOrCreate(
                 ['key' => AssessmentScheduleCapacityService::DURATION_SETTINGS_KEY],
                 ['value' => (string) $duration],
             );
+
+            foreach ([
+                AssessmentScheduleCapacityService::SESSION_COUNT_SETTINGS_KEY => $count,
+                AssessmentScheduleCapacityService::BREAK_DURATION_SETTINGS_KEY => $breakMinutes,
+                AssessmentScheduleCapacityService::BREAK_AFTER_SETTINGS_KEY => $breakAfter,
+            ] as $key => $value) {
+                ApplicationSetting::query()->updateOrCreate(['key' => $key], ['value' => (string) $value]);
+            }
 
             $affectedSchedules
                 ->each(function (AssessmentSchedule $schedule) use ($slots): void {
@@ -302,6 +341,9 @@ class AssessmentScheduleController extends Controller
 
         $auditLogger->log($request, 'assessment_schedule_duration.updated', $setting, [
             'session_duration_minutes' => $duration,
+            'session_count' => $count,
+            'break_minutes' => $breakMinutes,
+            'break_after_session' => $breakAfter,
         ]);
 
         foreach ($affectedSchedules as $schedule) {
@@ -321,7 +363,7 @@ class AssessmentScheduleController extends Controller
             );
         }
 
-        return back()->with('success', "Durasi diperbarui menjadi {$duration} menit per sesi.");
+        return back()->with('success', 'Konfigurasi sesi dan istirahat berhasil diperbarui.');
     }
 
     public function updateAvailabilityThresholds(Request $request, AuditLogger $auditLogger): RedirectResponse

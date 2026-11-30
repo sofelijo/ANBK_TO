@@ -15,6 +15,12 @@ class AssessmentScheduleCapacityService
 
     public const DEFAULT_DURATION_MINUTES = 150;
 
+    public const SESSION_COUNT_SETTINGS_KEY = 'assessment_session_count';
+
+    public const BREAK_DURATION_SETTINGS_KEY = 'assessment_session_break_minutes';
+
+    public const BREAK_AFTER_SETTINGS_KEY = 'assessment_session_break_after';
+
     public const GREEN_THRESHOLD_SETTINGS_KEY = 'assessment_session_green_threshold';
 
     public const YELLOW_THRESHOLD_SETTINGS_KEY = 'assessment_session_yellow_threshold';
@@ -65,22 +71,48 @@ class AssessmentScheduleCapacityService
         return ['green' => $green, 'yellow' => $yellow];
     }
 
+    public function sessionCount(?int $durationMinutes = null): int
+    {
+        $value = ApplicationSetting::query()->where('key', self::SESSION_COUNT_SETTINGS_KEY)->value('value');
+
+        return is_numeric($value) && (int) $value >= 1
+            ? (int) $value
+            : max(1, intdiv(600, $durationMinutes ?? $this->durationMinutes()));
+    }
+
+    /** @return array{minutes: int, after: int} */
+    public function breakConfiguration(): array
+    {
+        $settings = ApplicationSetting::query()
+            ->whereIn('key', [self::BREAK_DURATION_SETTINGS_KEY, self::BREAK_AFTER_SETTINGS_KEY])
+            ->pluck('value', 'key');
+
+        return [
+            'minutes' => (int) ($settings[self::BREAK_DURATION_SETTINGS_KEY] ?? 0),
+            'after' => (int) ($settings[self::BREAK_AFTER_SETTINGS_KEY] ?? 1),
+        ];
+    }
+
     /** @return array<int, array{start: string, end: string}> */
-    public function slots(?int $durationMinutes = null): array
+    public function slots(?int $durationMinutes = null, ?int $sessionCount = null, ?int $breakMinutes = null, ?int $breakAfter = null): array
     {
         $duration = $durationMinutes ?? $this->durationMinutes();
+        $count = $sessionCount ?? $this->sessionCount($duration);
+        $break = $this->breakConfiguration();
+        $breakMinutes ??= $break['minutes'];
+        $breakAfter ??= $break['after'];
         $start = CarbonImmutable::createFromFormat('H:i', self::FIRST_SESSION_START);
         $operationalEnd = CarbonImmutable::createFromFormat('H:i', self::OPERATIONAL_END);
         $slots = [];
         $number = 1;
 
-        while ($start->addMinutes($duration)->lessThanOrEqualTo($operationalEnd)) {
+        while ($number <= $count && $start->addMinutes($duration)->lessThanOrEqualTo($operationalEnd)) {
             $end = $start->addMinutes($duration);
             $slots[$number] = [
                 'start' => $start->format('H:i'),
                 'end' => $end->format('H:i'),
             ];
-            $start = $end;
+            $start = $number === $breakAfter ? $end->addMinutes($breakMinutes) : $end;
             $number++;
         }
 

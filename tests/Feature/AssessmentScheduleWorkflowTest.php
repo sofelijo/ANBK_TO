@@ -493,6 +493,103 @@ class AssessmentScheduleWorkflowTest extends TestCase
         $this->assertSame(0, $otherStudent->notifications()->count());
     }
 
+    public function test_session_count_and_break_after_third_session_recalculate_future_bookings(): void
+    {
+        [$operator, $assessment] = $this->scenario();
+        $admin = User::query()->where('email', 'owner@example.com')->firstOrFail();
+        $this->travelTo(CarbonImmutable::parse('2026-08-10 05:00'));
+        $this->actingAs($operator)->post(route('schedules.store'), [
+            'assessment_id' => $assessment->id,
+            'scheduled_date' => '2026-08-11',
+            'session_number' => 4,
+            'student_count' => 20,
+        ])->assertSessionHasNoErrors();
+        $schedule = AssessmentSchedule::sole();
+        $past = $schedule->replicate();
+        $past->scheduled_date = '2026-08-07';
+        $past->starts_at = '2026-08-07 14:00:00';
+        $past->ends_at = '2026-08-07 16:30:00';
+        $past->save();
+
+        $this->actingAs($admin)->patch(route('schedules.duration.update'), [
+            'session_duration_minutes' => 120,
+            'session_count' => 4,
+            'break_minutes' => 30,
+            'break_after_session' => 3,
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $this->assertSame('2026-08-11 13:00', $schedule->fresh()->starts_at->format('Y-m-d H:i'));
+        $this->assertSame('2026-08-11 15:00', $schedule->fresh()->ends_at->format('Y-m-d H:i'));
+        $this->assertSame(20, $schedule->fresh()->student_count);
+        $this->assertSame('2026-08-07 14:00', $past->fresh()->starts_at->format('Y-m-d H:i'));
+        $this->get(route('schedules.index'))->assertInertia(fn (Assert $page) => $page
+            ->has('slots', 4)
+            ->where('slots.2.label', '10:30–12:30')
+            ->where('slots.3.label', '13:00–15:00')
+            ->where('capacity.sessionCount', 4)
+            ->where('capacity.breakMinutes', 30)
+            ->where('capacity.breakAfterSession', 3)
+            ->where('capacity.daily', 4000));
+
+        $this->patch(route('schedules.duration.update'), [
+            'session_duration_minutes' => 120,
+            'session_count' => 4,
+            'break_minutes' => 0,
+            'break_after_session' => 3,
+        ])->assertSessionHasNoErrors();
+        $this->assertSame('12:30', $schedule->fresh()->starts_at->format('H:i'));
+    }
+
+    public function test_session_configuration_rejects_overflow_and_break_after_last_session(): void
+    {
+        $this->scenario();
+        $admin = User::query()->where('email', 'owner@example.com')->firstOrFail();
+        $this->actingAs($admin)->patch(route('schedules.duration.update'), [
+            'session_duration_minutes' => 150, 'session_count' => 4,
+            'break_minutes' => 30, 'break_after_session' => 3,
+        ])->assertSessionHasErrors('session_count');
+        $this->patch(route('schedules.duration.update'), [
+            'session_duration_minutes' => 120, 'session_count' => 4,
+            'break_minutes' => 30, 'break_after_session' => 4,
+        ])->assertSessionHasErrors('break_after_session');
+        $this->assertDatabaseCount('application_settings', 0);
+    }
+
+    public function test_session_count_cannot_remove_a_booked_future_session(): void
+    {
+        [$operator, $assessment] = $this->scenario();
+        $this->travelTo(CarbonImmutable::parse('2026-08-10 05:00'));
+        $this->actingAs($operator)->post(route('schedules.store'), [
+            'assessment_id' => $assessment->id, 'scheduled_date' => '2026-08-11',
+            'session_number' => 4, 'student_count' => 20,
+        ])->assertSessionHasNoErrors();
+        $admin = User::query()->where('email', 'owner@example.com')->firstOrFail();
+        $this->actingAs($admin)->patch(route('schedules.duration.update'), [
+            'session_duration_minutes' => 120, 'session_count' => 3,
+            'break_minutes' => 30, 'break_after_session' => 2,
+        ])->assertSessionHasErrors('session_count');
+        $this->assertSame('14:00', AssessmentSchedule::sole()->starts_at->format('H:i'));
+        $this->assertDatabaseCount('application_settings', 0);
+    }
+
+    public function test_session_configuration_cannot_move_a_future_booking_into_the_past(): void
+    {
+        [$operator, $assessment] = $this->scenario();
+        $this->travelTo(CarbonImmutable::parse('2026-08-10 05:00'));
+        $this->actingAs($operator)->post(route('schedules.store'), [
+            'assessment_id' => $assessment->id, 'scheduled_date' => '2026-08-11',
+            'session_number' => 4, 'student_count' => 20,
+        ])->assertSessionHasNoErrors();
+        $this->travelTo(CarbonImmutable::parse('2026-08-11 13:00'));
+        $admin = User::query()->where('email', 'owner@example.com')->firstOrFail();
+        $this->actingAs($admin)->patch(route('schedules.duration.update'), [
+            'session_duration_minutes' => 120, 'session_count' => 4,
+            'break_minutes' => 0, 'break_after_session' => 3,
+        ])->assertSessionHasErrors('session_count');
+        $this->assertSame('14:00', AssessmentSchedule::sole()->starts_at->format('H:i'));
+        $this->assertDatabaseCount('application_settings', 0);
+    }
+
     private function scenario(): array
     {
         $ownerSchool = School::create(['name' => 'Sekolah Pengelola', 'npsn' => '11111111']);
