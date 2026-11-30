@@ -1,0 +1,21 @@
+{
+  "database": "PostgreSQL 17, disposable VPS containers",
+  "simultaneous_different_answers": [
+    200,
+    409
+  ],
+  "replay_is_idempotent": true,
+  "newer_version_accepted": true,
+  "delayed_old_write_rejected": true,
+  "stale_submit_rejected": true,
+  "confirmed_submit_succeeded": true,
+  "date": "2026-12-01",
+  "backend_tests_passed": 390,
+  "frontend_queue_tests_passed": 12,
+  "frontend_build_passed": true,
+  "local_http_batch_replay_and_submit_verified": true,
+  "browser_ui_manually_verified": false,
+  "production_deployed": false,
+  "concurrent_user_capacity_verified": false,
+  "note": "Functional safety checks only. This does not establish a safe capacity of 1000 concurrent participants."
+}

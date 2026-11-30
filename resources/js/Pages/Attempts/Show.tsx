@@ -118,8 +118,9 @@ export default function Show({ attempt, preview = false, onClosePreview }: { att
                     const result = await window.axios.put(route('attempts.answers.batch', attempt.public_id), { answers }, { timeout: 20000 });
                     return result.data.versions;
                 } catch (error) {
-                    const failure = error as { response?: { status: number; data?: { message?: string } } };
+                    const failure = error as { response?: { status: number; data?: { message?: string; code?: string } } };
                     const status = failure.response?.status;
+                    if (failure.response?.data?.code === 'closed') setRemaining(0);
                     const retryable = !status || status === 429 || status >= 500;
                     throw new AnswerSaveError(failure.response?.data?.message || (retryable ? 'Penyimpanan belum berhasil; akan dicoba ulang.' : 'Jawaban belum tersinkron. Periksa sesi login atau hubungi operator.'), retryable);
                 }
@@ -135,6 +136,10 @@ export default function Show({ attempt, preview = false, onClosePreview }: { att
             changed: (state) => {
                 setPendingSaveCounts(Object.fromEntries(state.pendingIds.map((id) => [id, 1])));
                 setSyncWarning(state.status === 'blocked' ? state.message ?? 'Sinkronisasi perlu diperiksa operator.' : null);
+                if (state.status === 'blocked') {
+                    editorReady.current = false;
+                    setCanEdit(false);
+                }
                 if (!submitted.current) setSaveStatus(state.status === 'saved' ? 'Tersimpan di server' : state.status === 'saving' ? 'Menyimpan…' : state.status === 'queued' ? 'Menunggu penyimpanan…' : state.message ?? 'Belum tersimpan ke server; mencoba lagi');
             },
         }, stored);
