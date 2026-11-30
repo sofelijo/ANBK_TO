@@ -613,6 +613,16 @@ Tambahkan `-e ASSESSMENT_ID=1` untuk menguji start/resume paket. Uji minimal log
 
 Jangan load test ke production saat ujian berlangsung.
 
+Untuk menguji alur ujian lengkap, gunakan `tests/load/exam-session.js` pada aplikasi dan database pengujian terpisah. Skenario ini memeriksa login siswa, pemilihan soal, autosave berkala, pencatatan event, resume, submit, dan halaman hasil. `RAMP_SECONDS` mengatur penyebaran waktu masuk, sedangkan `HOLD_SECONDS` mempertahankan sesi hingga semua peserta menyelesaikan fase pengerjaan; submit dikirim pada akhir fase tersebut.
+
+```bash
+k6 run -e BASE_URL=http://127.0.0.1:18081 -e ASSESSMENT_ID=5 \
+  -e TARGET_VUS=100 -e RAMP_SECONDS=30 -e HOLD_SECONDS=60 \
+  -e ANSWER_INTERVAL=15 tests/load/exam-session.js
+```
+
+Siapkan akun sintetis aktif dan jadwal ujian yang sesuai di database pengujian terlebih dahulu. Login siswa menggunakan NPSN `SCHOOL_BASE_NPSN + ((VU - 1) % SCHOOL_COUNT)` dan NISN `NISN_BASE + VU`; default masing-masing `69999990`, `10`, dan `9000000000`. Gunakan `LOGIN_MODE=email` untuk akun `loadtest+0001@toa.invalid` dan seterusnya dari perintah `toa:load-users`. Setiap putaran memerlukan attempt baru; hapus hanya attempt sintetis pada database pengujian, tanpa `TRUNCATE ... CASCADE`. Catat hasil per endpoint dan jangan menganggap keberhasilan HTTP saja sebagai bukti kapasitas aman.
+
 ## Validasi
 
 Sebelum merge atau deploy:

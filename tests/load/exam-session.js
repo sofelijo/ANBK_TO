@@ -31,9 +31,11 @@ function valid(response, component) {
     const data = page(response);
     const ok = !!data && (!component || data.component === component);
     check(response, { [`${component || 'request'} valid`]: () => ok });
+    if (!ok && __VU === 1) console.warn(`Expected ${component}, got HTTP ${response.status} component ${data?.component || 'unknown'} errors ${JSON.stringify(data?.props?.errors)} URL ${response.url}`);
     return ok ? data : null;
 }
 export default function () {
+    const finishAt = Date.now() + (Number(__ENV.RAMP_SECONDS || 30) + Number(__ENV.HOLD_SECONDS || 60)) * 1000;
     sleep((__VU - 1) * Number(__ENV.RAMP_SECONDS || 30) / target);
     let ok = true;
     const loginPage = http.get(`${base}/login`, { tags: { step: 'csrf' } });
@@ -41,7 +43,11 @@ export default function () {
     if (!token) { correctness.add(false); return; }
     const headers = { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': decodeURIComponent(token), Referer: `${base}/login`, Origin: base };
     const suffix = String(__VU).padStart(4, '0');
-    const login = http.post(`${base}/login`, JSON.stringify({ email: `loadtest+${suffix}@toa.invalid`, password: __ENV.LOAD_PASSWORD || 'load-test-only' }), { headers, tags: { step: 'login' } });
+    const emailLogin = __ENV.LOGIN_MODE === 'email';
+    const loginBody = emailLogin
+        ? { email: `loadtest+${suffix}@toa.invalid`, password: __ENV.LOAD_PASSWORD || 'load-test-only' }
+        : { npsn: String(Number(__ENV.SCHOOL_BASE_NPSN || 69999990) + ((__VU - 1) % Number(__ENV.SCHOOL_COUNT || 10))), nisn: String(Number(__ENV.NISN_BASE || 9000000000) + __VU) };
+    const login = http.post(`${base}/${emailLogin ? 'login' : 'student-login'}`, JSON.stringify(loginBody), { headers, tags: { step: 'login' } });
     if (!valid(login, 'Dashboard')) { correctness.add(false); return; }
     // Laravel regenerates the CSRF token when the session is regenerated.
     const refreshed = http.cookieJar().cookiesForURL(base)['XSRF-TOKEN']?.[0];
@@ -52,8 +58,8 @@ export default function () {
     if (!data?.props?.attempt?.questions?.length) { correctness.add(false); return; }
     const attempt = data.props.attempt;
     const questions = attempt.questions;
-    const rounds = Number(__ENV.ANSWER_ROUNDS || 4);
-    for (let i = 0; i < rounds; i++) {
+    const rounds = __ENV.ANSWER_ROUNDS ? Number(__ENV.ANSWER_ROUNDS) : Infinity;
+    for (let i = 0; i < rounds && (__ENV.ANSWER_ROUNDS || Date.now() < finishAt); i++) {
         sleep(Number(__ENV.ANSWER_INTERVAL || 15));
         const q = questions[i % questions.length];
         const response = http.put(`${base}/attempts/${attempt.public_id}/answers/${q.id}`, JSON.stringify({ option_ids: [q.options[0].id], duration_seconds: 15 }), { headers, tags: { step: 'autosave' } });

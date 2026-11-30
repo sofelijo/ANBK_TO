@@ -1,0 +1,125 @@
+{
+  "date": "2026-11-30",
+  "timezone": "Asia/Jakarta",
+  "conclusion": "Capacity for 1000 concurrent exam participants is NOT validated. Do not treat the booking quota as a tested safe capacity.",
+  "production": {
+    "cpu_vcpus": 2,
+    "ram_mb": 3916,
+    "source_commit": "f3360a9",
+    "code_deployed_by_this_test": false,
+    "synthetic_accounts_created": 0
+  },
+  "test_environment": {
+    "separate_containers": true,
+    "separate_postgresql_database": true,
+    "separate_redis": true,
+    "application_cpu_limit": 1.5,
+    "application_memory_mb": 1536,
+    "postgresql_memory_mb": 512,
+    "image": "production image plus integer-duration fix from d9cce8b",
+    "load_generator": "k6 v2.4.0 on MacBook; HTTP through SSH tunnel",
+    "synthetic_users_prepared": 1000,
+    "adaptive_questions_per_attempt": 40,
+    "candidate_questions": 50,
+    "autosave_interval_seconds": 15,
+    "phases": [
+      "login",
+      "assessment list",
+      "start/adaptive selection",
+      "autosave",
+      "integrity event",
+      "resume",
+      "submit",
+      "result"
+    ],
+    "async_ai_and_static_assets_tested": false
+  },
+  "latency_targets_ms": {
+    "login_p95": 2000,
+    "start_p95": 2000,
+    "autosave_p95": 1000,
+    "submit_p95": 3000
+  },
+  "runs": [
+    {
+      "target_users": 25,
+      "login": "email/password",
+      "distribution": "one school",
+      "completed_workflows": 25,
+      "workflow_success_rate": 1,
+      "requests": 340,
+      "http_error_rate": 0,
+      "p95_request_ms": {
+        "login": 2351.9,
+        "start": 1225.73,
+        "autosave": 732.15,
+        "submit": 1879.42
+      },
+      "passed_latency_targets": false
+    },
+    {
+      "target_users": 100,
+      "login": "NPSN/NISN",
+      "distribution": "one school",
+      "completed_workflows": 100,
+      "workflow_success_rate": 1,
+      "requests": 1474,
+      "http_error_rate": 0,
+      "p95_request_ms": {
+        "login": 1633.3,
+        "start": 8737.4,
+        "autosave": 9310.51,
+        "submit": 15065.43
+      },
+      "passed_latency_targets": false
+    },
+    {
+      "target_users": 100,
+      "login": "NPSN/NISN",
+      "distribution": "ten schools",
+      "completed_workflows": 99,
+      "workflow_success_rate": 0.99,
+      "requests": 1482,
+      "http_error_rate": 0.0006747638326585695,
+      "p95_request_ms": {
+        "login": 2112.7,
+        "start": 3991.83,
+        "autosave": 9653.08,
+        "submit": 15003.27
+      },
+      "passed_latency_targets": false
+    }
+  ],
+  "excluded_runs": [
+    {
+      "target_users": 25,
+      "login": "NPSN/NISN",
+      "reason": "SSH tunnel disconnected during the run; transport failure makes this run invalid for capacity assessment."
+    }
+  ],
+  "not_run": {
+    "target_users": 1000,
+    "reason": "Stopped escalation because the 100-user workloads already failed latency targets. No safe-capacity number was established."
+  },
+  "production_monitoring": {
+    "samples": 141,
+    "minimum_available_memory_mb": 2331,
+    "successful_health_checks": 141,
+    "maximum_successful_health_latency_seconds": 0.295177,
+    "safety_guard_triggered": false,
+    "note": "Monitoring also lost its SSH transport near the last excluded run. Production /up returned 200 after reconnection."
+  },
+  "bug_found": {
+    "description": "Early submit sends fractional duration_seconds to a PostgreSQL integer column, causing SQLSTATE 22P02.",
+    "fix_commit": "d9cce8b",
+    "regression_tests_passed": 384,
+    "fixed_in_production": false
+  },
+  "limitations": [
+    "Short synthetic runs, not a full two-hour exam or a 1000-user soak test.",
+    "Conservative replica resource limits; these are not measurements of an exact maximum production capacity.",
+    "SSH transport latency is included; HTTPS/TLS, browser assets, and external AI performance were not measured.",
+    "The one distributed-run transport failure cannot be attributed to the application from this evidence."
+  ],
+  "raw_results_local_directory": "/Users/ainunfajar/.local/share/toa/loadtests/2026-11-30"
+}
