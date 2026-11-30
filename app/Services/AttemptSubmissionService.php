@@ -73,7 +73,7 @@ class AttemptSubmissionService
             $attempt->update([
                 'status' => AttemptStatus::Submitted,
                 'submitted_at' => now(),
-                'duration_seconds' => min(
+                'duration_seconds' => (int) min(
                     $attempt->started_at->diffInSeconds(now()),
                     $attempt->assessment->duration_minutes * 60,
                 ),

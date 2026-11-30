@@ -243,6 +243,19 @@ class AttemptWorkflowTest extends TestCase
                 ->where('filters.type', 'together'));
     }
 
+    public function test_submitted_duration_is_stored_as_whole_seconds(): void
+    {
+        config()->set('ai.driver', 'fake');
+        config()->set('queue.default', 'sync');
+        [$student, $assessment] = $this->scenario();
+        $this->actingAs($student)->post(route('attempts.start', $assessment))->assertRedirect();
+        $attempt = Attempt::firstOrFail();
+        $this->travelTo(CarbonImmutable::parse('2026-08-08 18:00:01.750000'));
+        $this->post(route('attempts.submit', $attempt->public_id))
+            ->assertRedirect(route('attempts.result', $attempt->public_id));
+        $this->assertSame(1, DB::table('attempts')->where('id', $attempt->id)->value('duration_seconds'));
+    }
+
     public function test_student_attempt_is_scored_and_receives_weakness_recommendation(): void
     {
         config()->set('ai.driver', 'fake');
