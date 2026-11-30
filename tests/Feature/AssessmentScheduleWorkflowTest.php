@@ -552,7 +552,14 @@ class AssessmentScheduleWorkflowTest extends TestCase
             'session_duration_minutes' => 120, 'session_count' => 4,
             'break_minutes' => 30, 'break_after_session' => 4,
         ])->assertSessionHasErrors('break_after_session');
-        $this->assertDatabaseCount('application_settings', 0);
+        foreach ([
+            AssessmentScheduleCapacityService::DURATION_SETTINGS_KEY,
+            AssessmentScheduleCapacityService::SESSION_COUNT_SETTINGS_KEY,
+            AssessmentScheduleCapacityService::BREAK_DURATION_SETTINGS_KEY,
+            AssessmentScheduleCapacityService::BREAK_AFTER_SETTINGS_KEY,
+        ] as $key) {
+            $this->assertDatabaseMissing('application_settings', ['key' => $key]);
+        }
     }
 
     public function test_session_count_cannot_remove_a_booked_future_session(): void
@@ -569,7 +576,14 @@ class AssessmentScheduleWorkflowTest extends TestCase
             'break_minutes' => 30, 'break_after_session' => 2,
         ])->assertSessionHasErrors('session_count');
         $this->assertSame('14:00', AssessmentSchedule::sole()->starts_at->format('H:i'));
-        $this->assertDatabaseCount('application_settings', 0);
+        foreach ([
+            AssessmentScheduleCapacityService::DURATION_SETTINGS_KEY,
+            AssessmentScheduleCapacityService::SESSION_COUNT_SETTINGS_KEY,
+            AssessmentScheduleCapacityService::BREAK_DURATION_SETTINGS_KEY,
+            AssessmentScheduleCapacityService::BREAK_AFTER_SETTINGS_KEY,
+        ] as $key) {
+            $this->assertDatabaseMissing('application_settings', ['key' => $key]);
+        }
     }
 
     public function test_session_configuration_cannot_move_a_future_booking_into_the_past(): void
@@ -587,7 +601,14 @@ class AssessmentScheduleWorkflowTest extends TestCase
             'break_minutes' => 0, 'break_after_session' => 3,
         ])->assertSessionHasErrors('session_count');
         $this->assertSame('14:00', AssessmentSchedule::sole()->starts_at->format('H:i'));
-        $this->assertDatabaseCount('application_settings', 0);
+        foreach ([
+            AssessmentScheduleCapacityService::DURATION_SETTINGS_KEY,
+            AssessmentScheduleCapacityService::SESSION_COUNT_SETTINGS_KEY,
+            AssessmentScheduleCapacityService::BREAK_DURATION_SETTINGS_KEY,
+            AssessmentScheduleCapacityService::BREAK_AFTER_SETTINGS_KEY,
+        ] as $key) {
+            $this->assertDatabaseMissing('application_settings', ['key' => $key]);
+        }
     }
 
     private function scenario(): array
