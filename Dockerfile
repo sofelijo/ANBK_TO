@@ -37,7 +37,8 @@ COPY --from=vendor /app ./
 COPY --from=frontend /app/public/build ./public/build
 COPY docker/php.ini /usr/local/etc/php/conf.d/toa.ini
 COPY docker/apache-concurrency.conf /etc/apache2/conf-available/toa-concurrency.conf
-RUN a2enconf toa-concurrency
+COPY docker/apache-sso-logging.conf /etc/apache2/conf-available/toa-sso-logging.conf
+RUN a2enconf toa-concurrency toa-sso-logging
 
 RUN chmod -R a+rX app bootstrap config database public resources routes vendor \
     && chown -R www-data:www-data storage bootstrap/cache
