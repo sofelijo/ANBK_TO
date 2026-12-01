@@ -29,7 +29,7 @@ type Assessment = {
     ends_at?: string;
     schedules_count?: number;
     schedules?: { id: number; school_npsn: string; starts_at: string; ends_at: string; session_number: number }[];
-    settings?: { type?: 'regular' | 'together'; type_label?: string; selection_mode?: string };
+    settings?: { type?: 'regular' | 'together'; type_label?: string; selection_mode?: string; allowed_schedule_dates?: string[] };
     attempts?: { public_id: string; status: string }[];
     competency_coverage?: Record<number, number>;
     can_manage?: boolean;
@@ -135,10 +135,12 @@ export default function Index({
                             const canManageAssessment = canManage && assessment.can_manage !== false;
                             const isTogether = assessment.settings?.type === 'together';
                             const schoolSchedule = assessment.schedules?.[0];
-                            const effectiveStart = isTogether ? schoolSchedule?.starts_at : assessment.starts_at;
-                            const effectiveEnd = isTogether ? schoolSchedule?.ends_at : assessment.ends_at;
+                            const starts = [assessment.starts_at, ...(isTogether ? [schoolSchedule?.starts_at] : [])].filter((value): value is string => !!value);
+                            const ends = [assessment.ends_at, ...(isTogether ? [schoolSchedule?.ends_at] : [])].filter((value): value is string => !!value);
+                            const effectiveStart = starts.length ? new Date(Math.max(...starts.map((value) => new Date(value).getTime()))).toISOString() : undefined;
+                            const effectiveEnd = ends.length ? new Date(Math.min(...ends.map((value) => new Date(value).getTime()))).toISOString() : undefined;
                             const startsInFuture = effectiveStart && new Date(effectiveStart).getTime() > Date.now();
-                            const hasEnded = effectiveEnd && new Date(effectiveEnd).getTime() < Date.now();
+                            const hasEnded = effectiveEnd && new Date(effectiveEnd).getTime() <= Date.now();
 
                             // Sub-competency coverage for manage view
                             const slots = assessment.competency_slots ?? [];
@@ -177,7 +179,7 @@ export default function Index({
 
                                     {!canManage && isTogether && (
                                         <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
-                                            Saat ini jam operasional sekolah. Try out hanya dapat dikerjakan jika guru sudah mengambil jadwal untuk NPSN sekolahmu.
+                                            Try Out Bersama dikerjakan sesuai periode paket dan sesi yang diambil operator sekolah.
                                         </div>
                                     )}
 
@@ -251,6 +253,12 @@ export default function Index({
                                         </p>
                                     )}
 
+                                    {canManage && isTogether && (
+                                        <div className="mt-3 rounded-lg bg-indigo-50 px-3 py-2 text-xs text-indigo-800">
+                                            <p>Periode: {assessment.starts_at ? new Date(assessment.starts_at).toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta' }) : 'Tanpa batas mulai'} — {assessment.ends_at ? new Date(assessment.ends_at).toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta' }) : 'Tanpa batas akhir'}</p>
+                                            <p className="mt-1">{assessment.settings?.allowed_schedule_dates?.length ? `Tanggal sesi: ${new Date(`${assessment.settings.allowed_schedule_dates[0]}T00:00:00`).toLocaleDateString('id-ID')} – ${new Date(`${assessment.settings.allowed_schedule_dates.at(-1)}T00:00:00`).toLocaleDateString('id-ID')}` : 'Semua hari operasional dalam periode paket'} · 1 kali per siswa</p>
+                                        </div>
+                                    )}
                                     {canManageAssessment ? (
                                         <div className="mt-4 flex flex-wrap gap-2">
                                             <Link
@@ -265,6 +273,20 @@ export default function Index({
                                             >
                                                 Edit
                                             </Link>
+                                            {assessment.status === 'published' && assessment.questions_count > 0 && (
+                                                <a href={route('assessments.preview', assessment.id)} target="_blank" rel="noopener noreferrer"
+                                                    title="Coba mengerjakan dengan tampilan siswa"
+                                                    className="rounded-lg bg-indigo-600 px-4 py-2 text-center text-sm font-semibold text-white hover:bg-indigo-500">
+                                                    Coba
+                                                </a>
+                                            )}
+                                            {assessment.status === 'published' && (
+                                                <button type="button"
+                                                    onClick={() => window.confirm('Kembalikan paket ke draft? Siswa tidak bisa mulai mengerjakan sampai paket diterbitkan ulang.') && router.post(route('assessments.unpublish', assessment.id), {}, { preserveScroll: true })}
+                                                    className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800 hover:bg-amber-100">
+                                                    Kembalikan ke Draft
+                                                </button>
+                                            )}
                                             {assessment.status !== 'published' && (
                                                 <button
                                                     onClick={() => router.post(route('assessments.publish', assessment.id))}
@@ -293,7 +315,7 @@ export default function Index({
                                             disabled
                                             className="mt-4 rounded-lg bg-amber-100 px-4 py-2 text-sm font-semibold text-amber-800"
                                         >
-                                            Guru belum mengambil jadwal
+                                            Operator belum mengambil jadwal
                                         </button>
                                     ) : startsInFuture ? (
                                         <button
@@ -323,6 +345,13 @@ export default function Index({
                                         >
                                             Mulai try out
                                         </button>
+                                    )}
+                                    {canManage && !canManageAssessment && assessment.status === 'published' && assessment.questions_count > 0 && (
+                                        <a href={route('assessments.preview', assessment.id)} target="_blank" rel="noopener noreferrer"
+                                            title="Coba mengerjakan dengan tampilan siswa"
+                                            className="mt-2 rounded-lg bg-indigo-600 px-4 py-2 text-center text-sm font-semibold text-white hover:bg-indigo-500">
+                                            Coba
+                                        </a>
                                     )}
                                 </article>
                             );

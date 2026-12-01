@@ -96,7 +96,15 @@ class AssessmentScheduleController extends Controller
                 ->where('status', AssessmentStatus::Published)
                 ->where('settings->type', Assessment::TYPE_TOGETHER)
                 ->orderBy('title')
-                ->get(['id', 'title', 'grade_level']),
+                ->get(['id', 'title', 'grade_level', 'starts_at', 'ends_at', 'settings'])
+                ->map(fn (Assessment $assessment): array => [
+                    'id' => $assessment->id,
+                    'title' => $assessment->title,
+                    'grade_level' => $assessment->grade_level,
+                    'starts_at' => $assessment->starts_at?->toISOString(),
+                    'ends_at' => $assessment->ends_at?->toISOString(),
+                    'allowed_schedule_dates' => data_get($assessment->settings, 'allowed_schedule_dates', []),
+                ]),
             'schedules' => $schedules,
             'scheduleSummaries' => $scheduleSummaries,
             'sessionUsage' => $sessionUsage,
@@ -181,9 +189,13 @@ class AssessmentScheduleController extends Controller
         $startsAt = $date->setTimeFromTimeString($slot['start']);
         $endsAt = $date->setTimeFromTimeString($slot['end']);
 
-        if ($startsAt->isPast()) {
+        if (($reason = $assessment->scheduleUnavailableReason($startsAt, $endsAt)) !== null) {
+            throw ValidationException::withMessages(['scheduled_date' => $reason]);
+        }
+
+        if ($endsAt->lessThanOrEqualTo(now())) {
             throw ValidationException::withMessages([
-                'session_number' => 'Sesi yang dipilih sudah dimulai atau berlalu.',
+                'session_number' => 'Sesi yang dipilih sudah berakhir.',
             ]);
         }
 
@@ -199,6 +211,9 @@ class AssessmentScheduleController extends Controller
 
         $schedule = DB::transaction(function () use ($capacityService, $data, $date, $startsAt, $endsAt, $request): AssessmentSchedule {
             $capacityService->lockCapacitySetting();
+            if ($endsAt->lessThanOrEqualTo(now())) {
+                throw ValidationException::withMessages(['session_number' => 'Sesi yang dipilih sudah berakhir.']);
+            }
             $used = (int) AssessmentSchedule::query()
                 ->whereDate('scheduled_date', $date)
                 ->where('session_number', $data['session_number'])
@@ -371,7 +386,7 @@ class AssessmentScheduleController extends Controller
 
         $affectedSchedules = AssessmentSchedule::query()
             ->where('starts_at', '>', now())
-            ->with('assessment:id,title,grade_level')
+            ->with('assessment:id,title,grade_level,starts_at,ends_at,settings')
             ->get();
         $previousStartsAt = $affectedSchedules->mapWithKeys(fn (AssessmentSchedule $schedule): array => [
             $schedule->id => $schedule->starts_at?->toISOString(),
@@ -380,6 +395,11 @@ class AssessmentScheduleController extends Controller
         foreach ($affectedSchedules as $schedule) {
             $start = CarbonImmutable::parse($schedule->scheduled_date)->startOfDay()
                 ->setTimeFromTimeString($slots[$schedule->session_number]['start']);
+            if (($reason = $schedule->assessment->scheduleUnavailableReason($start, $start->addMinutes($duration))) !== null) {
+                throw ValidationException::withMessages([
+                    'session_count' => "Konfigurasi sesi tidak sesuai dengan paket {$schedule->assessment->title}: {$reason}",
+                ]);
+            }
             if ($start->lessThanOrEqualTo(now())) {
                 throw ValidationException::withMessages([
                     'session_count' => 'Konfigurasi ini memindahkan jadwal mendatang ke waktu yang sudah lewat. Ubah jadwal tersebut terlebih dahulu.',

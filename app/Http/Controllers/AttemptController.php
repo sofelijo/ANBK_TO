@@ -46,7 +46,7 @@ class AttemptController extends Controller
         );
 
         abort_if($assessment->starts_at?->isFuture(), 403, 'Try out belum dimulai.');
-        abort_if($assessment->ends_at?->isPast(), 403, 'Try out telah ditutup.');
+        abort_if($assessment->ends_at?->lte(now()), 403, 'Try out telah ditutup.');
         $attemptStartedAt = now();
         $scheduleId = null;
 
@@ -58,7 +58,12 @@ class AttemptController extends Controller
                 ->where('ends_at', '>', now())
                 ->first();
 
-            abort_if($schedule === null, 403, 'Sekolah Anda belum memiliki jadwal aktif untuk try out ini. Minta guru mengambil jadwal terlebih dahulu.');
+            abort_if($schedule === null, 403, 'Sekolah Anda belum memiliki jadwal aktif untuk try out ini. Hubungi operator sekolah untuk mengambil jadwal terlebih dahulu.');
+            abort_if(
+                $assessment->scheduleUnavailableReason($schedule->starts_at, $schedule->ends_at) !== null,
+                403,
+                'Jadwal sekolah berada di luar periode atau tanggal yang diizinkan untuk paket ini. Hubungi operator sekolah.',
+            );
             abort_unless(
                 $capacityService->isSessionAvailableOnDate($schedule->session_number, $schedule->scheduled_date->format('Y-m-d')),
                 403,
@@ -159,8 +164,7 @@ class AttemptController extends Controller
                 'started_at' => $attempt->started_at,
                 'remaining_seconds' => (int) ceil(max(
                     0,
-                    ($attempt->assessment->duration_minutes * 60)
-                    - $attempt->started_at->diffInSeconds(now()),
+                    now()->diffInSeconds($attempt->expiresAt(), false),
                 )),
                 'assessment' => [
                     'title' => $attempt->assessment->title,

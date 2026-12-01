@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\AttemptStatus;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -73,11 +74,22 @@ class Attempt extends Model
         return $this->hasMany(AttemptEvent::class);
     }
 
+    public function expiresAt(): CarbonInterface
+    {
+        $deadline = $this->started_at->copy()->addMinutes($this->assessment->duration_minutes);
+        if ($this->assessment->requiresSchoolSchedule()) {
+            foreach ([$this->schedule?->ends_at, $this->assessment->ends_at] as $limit) {
+                if ($limit && $limit->lt($deadline)) {
+                    $deadline = $limit->copy();
+                }
+            }
+        }
+
+        return $deadline;
+    }
+
     public function isExpired(): bool
     {
-        return $this->started_at
-            ->copy()
-            ->addMinutes($this->assessment->duration_minutes)
-            ->isPast();
+        return $this->expiresAt()->lte(now());
     }
 }

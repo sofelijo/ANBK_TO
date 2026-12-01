@@ -87,22 +87,31 @@ const storedHighContrast = (): boolean => {
     }
 };
 
-export default function Show({ attempt, preview = false, onClosePreview }: { attempt: Attempt; preview?: boolean; onClosePreview?: () => void }) {
+export default function Show({ attempt, preview = false, timedPreview = false, previewSubmitUrl, previewSaveUrl, onClosePreview }: { attempt: Attempt; preview?: boolean; timedPreview?: boolean; previewSubmitUrl?: string; previewSaveUrl?: string; onClosePreview?: () => void }) {
     const closePreview = () => onClosePreview ? onClosePreview() : window.close();
     const storageKey = `toa-attempt-${attempt.public_id}`;
     const legacyStorageKey = `tka-attempt-${attempt.public_id}`;
+    const persistentAnswers = !preview || Boolean(previewSaveUrl);
     const initialResponses = Object.fromEntries(attempt.questions.map((question) => [question.id, question.response || {}]));
-    const [currentIndex, setCurrentIndex] = useState(0);
+    const [currentIndex, setCurrentIndex] = useState(() => {
+        if (!persistentAnswers) return 0;
+        try {
+            const index = Number(window.localStorage.getItem(`${storageKey}-position`));
+            return Number.isInteger(index) && index >= 0 && index < attempt.questions.length ? index : 0;
+        } catch { return 0; }
+    });
     const [remaining, setRemaining] = useState(() => Math.max(0, Math.ceil(attempt.remaining_seconds)));
-    const [saveStatus, setSaveStatus] = useState(preview ? 'Mode pratinjau · jawaban tidak disimpan' : 'Menyiapkan penyimpanan…');
+    const previewDeadline = useRef(Date.now() + Math.max(0, attempt.remaining_seconds) * 1000);
+    const previewExpired = preview && timedPreview && remaining === 0;
+    const [saveStatus, setSaveStatus] = useState(preview ? timedPreview ? 'Mode coba paket' : 'Mode pratinjau · jawaban tidak disimpan' : 'Menyiapkan penyimpanan…');
     const [pendingSaveCounts, setPendingSaveCounts] = useState<Record<number, number>>({});
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [textScale, setTextScale] = useState<TextScale>(storedTextScale);
     const [highContrast, setHighContrast] = useState(storedHighContrast);
     const [selectedLeft, setSelectedLeft] = useState<Record<number, string | undefined>>({});
     const submitted = useRef(false);
-    const [canEdit, setCanEdit] = useState(preview);
-    const editorReady = useRef(preview);
+    const [canEdit, setCanEdit] = useState(!persistentAnswers);
+    const editorReady = useRef(!persistentAnswers);
     const [backupAvailable, setBackupAvailable] = useState(true);
     const [syncWarning, setSyncWarning] = useState<string | null>(null);
     const remainingRef = useRef(remaining);
@@ -110,12 +119,12 @@ export default function Show({ attempt, preview = false, onClosePreview }: { att
     const submitLatest = useRef<(expired?: boolean) => Promise<void>>(async () => {});
     const [queue] = useState(() => {
         let stored: string | null = null;
-        try { stored = preview ? null : window.localStorage.getItem(storageKey) ?? window.localStorage.getItem(legacyStorageKey); } catch { /* Server answers remain available. */ }
+        try { stored = !persistentAnswers ? null : window.localStorage.getItem(storageKey) ?? window.localStorage.getItem(legacyStorageKey); } catch { /* Server answers remain available. */ }
         return new AnswerQueue(initialResponses, attempt.answer_versions ?? {}, {
             online: () => window.navigator.onLine,
             send: async (answers) => {
                 try {
-                    const result = await window.axios.put(route('attempts.answers.batch', attempt.public_id), { answers }, { timeout: 20000 });
+                    const result = await window.axios.put(previewSaveUrl ?? route('attempts.answers.batch', attempt.public_id), { answers }, { timeout: 20000 });
                     return result.data.versions;
                 } catch (error) {
                     const failure = error as { response?: { status: number; data?: { message?: string; code?: string } } };
@@ -126,7 +135,7 @@ export default function Show({ attempt, preview = false, onClosePreview }: { att
                 }
             },
             persist: (backup) => {
-                if (preview) return;
+                if (!persistentAnswers) return;
                 try {
                     window.localStorage.setItem(storageKey, JSON.stringify(backup));
                     window.localStorage.removeItem(legacyStorageKey);
@@ -145,17 +154,23 @@ export default function Show({ attempt, preview = false, onClosePreview }: { att
         }, stored);
     });
     const [responses, setResponses] = useState<Record<number, ResponseValue>>(() => queue.responses);
+    useEffect(() => {
+        if (!persistentAnswers) return;
+        try { window.localStorage.setItem(`${storageKey}-position`, String(currentIndex)); } catch { /* Navigation still works without browser storage. */ }
+    }, [currentIndex, persistentAnswers, storageKey]);
     const usedFullscreen = useRef(false);
     const questionHeading = useRef<HTMLHeadingElement>(null);
     const current = attempt.questions[currentIndex];
     const answeredCount = useMemo(() => attempt.questions.filter((question) => hasCompleteAnswer(question, responses[question.id])).length, [attempt.questions, responses]);
 
     useEffect(() => {
-        if (preview) return;
+        if (preview && !timedPreview) return;
 
-        const timer = window.setInterval(() => setRemaining((value) => Math.max(0, value - 1)), 1000);
+        const timer = window.setInterval(() => setRemaining((value) => timedPreview && preview
+            ? Math.max(0, Math.ceil((previewDeadline.current - Date.now()) / 1000))
+            : Math.max(0, value - 1)), 1000);
         return () => window.clearInterval(timer);
-    }, [preview]);
+    }, [preview, timedPreview]);
 
     useEffect(() => {
         try {
@@ -178,11 +193,11 @@ export default function Show({ attempt, preview = false, onClosePreview }: { att
     }, [highContrast]);
 
     useEffect(() => {
-        if (!preview && canEdit && remaining === 0 && !submitted.current) void submitAttempt(true);
-    }, [preview, remaining, canEdit]);
+        if ((!preview || previewSubmitUrl) && canEdit && remaining === 0 && !submitted.current) void submitAttempt(true);
+    }, [preview, previewSubmitUrl, remaining, canEdit]);
 
     useEffect(() => {
-        if (preview) return;
+        if (!persistentAnswers) return;
         let cancelled = false;
         let release = () => {};
         const activate = () => {
@@ -226,7 +241,7 @@ export default function Show({ attempt, preview = false, onClosePreview }: { att
             window.removeEventListener('offline', offline);
             window.removeEventListener('beforeunload', warnBeforeClosing);
         };
-    }, [preview, queue]);
+    }, [persistentAnswers, queue]);
 
     useEffect(() => {
         if (preview) return;
@@ -264,8 +279,9 @@ export default function Show({ attempt, preview = false, onClosePreview }: { att
     };
 
     const updateResponse = (question: ExamQuestion, response: ResponseValue) => {
-        if (!preview && (!editorReady.current || remainingRef.current === 0 || submitted.current)) return;
-        if (!preview) queue.update(question.id, response);
+        if (preview && (submitted.current || (timedPreview && Date.now() >= previewDeadline.current))) return;
+        if (persistentAnswers && (!editorReady.current || remainingRef.current === 0 || submitted.current)) return;
+        if (persistentAnswers) queue.update(question.id, response);
         setResponses((values) => ({ ...values, [question.id]: response }));
     };
 
@@ -337,19 +353,42 @@ export default function Show({ attempt, preview = false, onClosePreview }: { att
     }, [attempt.questions.length]);
 
     const submitAttempt = async (timeExpired = false) => {
-        if (preview) {
+        if (preview && !previewSubmitUrl) {
             closePreview();
             return;
         }
 
         if (submitted.current || !editorReady.current) return;
-        if (attempt.assessment.require_all_answers && !timeExpired && answeredCount < attempt.questions.length) {
+        if (attempt.assessment.require_all_answers && !timeExpired && remainingRef.current > 0 && answeredCount < attempt.questions.length) {
             window.alert(`Masih ada ${attempt.questions.length - answeredCount} soal yang belum dijawab.`);
             return;
         }
 
         submitted.current = true;
         setIsSubmitting(true);
+        if (preview && previewSubmitUrl) {
+            setSaveStatus('Menghitung hasil coba…');
+            let succeeded = false;
+            router.post(previewSubmitUrl, {
+                answers: attempt.questions.map((question) => ({ question_id: question.id, response: responses[question.id] ?? {} })),
+            }, {
+                onSuccess: (page) => {
+                    succeeded = page.component === 'Attempts/Result';
+                    if (succeeded) {
+                        queue.dispose();
+                        try { window.localStorage.removeItem(storageKey); window.localStorage.removeItem(`${storageKey}-position`); } catch { /* Completed results remain on the server. */ }
+                    }
+                },
+                onError: (errors) => {
+                    setSaveStatus(Object.values(errors)[0] || 'Pengiriman gagal. Coba kirim kembali.');
+                },
+                onFinish: () => {
+                    if (!succeeded) submitted.current = false;
+                    setIsSubmitting(false);
+                },
+            });
+            return;
+        }
         setSaveStatus('Menyinkronkan jawaban…');
 
         const synchronized = await queue.flush();
@@ -424,19 +463,19 @@ export default function Show({ attempt, preview = false, onClosePreview }: { att
 
     return (
         <div className="flex min-h-[100dvh] flex-col bg-slate-100 lg:h-[100dvh] lg:min-h-0 lg:overflow-hidden">
-            <Head title={`${preview ? 'Pratinjau' : 'Mengerjakan'} ${attempt.assessment.title}`} />
+            <Head title={`${preview ? timedPreview ? 'Coba Paket' : 'Pratinjau' : 'Mengerjakan'} ${attempt.assessment.title}`} />
             <header className="z-10 shrink-0 border-b border-slate-200 bg-white/95 shadow-sm backdrop-blur">
                 <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-3 px-3 py-2 sm:px-5">
                     <div className="min-w-0 flex-1">
                         <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-600 sm:text-xs">
-                            {preview ? 'Pratinjau Siswa' : attempt.assessment.type_label}
+                            {preview ? timedPreview ? 'Coba Paket' : 'Pratinjau Siswa' : attempt.assessment.type_label}
                         </p>
                         <h1 className="truncate text-sm font-semibold text-slate-900 sm:text-base">
                             {attempt.assessment.title}
                         </h1>
                         <p role="status" aria-live="polite" className="mt-0.5 flex items-center gap-1.5 text-[10px] font-medium text-slate-500">
                             <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${preview || saveStatus === 'Tersimpan di server' ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-                            {saveStatus}
+                            {previewExpired && !previewSubmitUrl ? 'Waktu coba habis · jawaban dikunci' : saveStatus}
                         </p>
                     </div>
 
@@ -482,7 +521,7 @@ export default function Show({ attempt, preview = false, onClosePreview }: { att
                             className={`rounded-xl border px-2.5 py-1.5 shadow-sm transition-colors sm:px-3 ${timerStyles.card}`}
                         >
                             <p className={`text-[8px] font-bold uppercase tracking-[0.12em] ${timerStyles.label}`}>
-                                {preview ? 'Durasi paket' : timerState === 'critical' ? 'Segera selesai' : timerState === 'warning' ? 'Waktu menipis' : 'Sisa waktu'}
+                                {preview && !timedPreview ? 'Durasi paket' : timerState === 'critical' ? 'Segera selesai' : timerState === 'warning' ? 'Waktu menipis' : 'Sisa waktu'}
                             </p>
                             <div className={`mt-0.5 flex items-baseline font-mono text-base font-black tabular-nums leading-none sm:text-lg ${timerStyles.value}`}>
                                 <span>{hours}</span><span className="mx-0.5 opacity-40">:</span><span>{minutes}</span><span className="mx-0.5 opacity-40">:</span><span>{seconds}</span>
@@ -498,11 +537,11 @@ export default function Show({ attempt, preview = false, onClosePreview }: { att
                 </div>
             </header>
 
-            {!preview && (syncWarning || !backupAvailable) && <div role="alert" className="mx-auto w-full max-w-7xl px-3 pt-3 text-sm text-amber-800"><div className="rounded-lg border border-amber-300 bg-amber-50 p-3"><p>{syncWarning || 'Cadangan browser tidak tersedia. Jangan tutup halaman sebelum jawaban tersimpan di server.'}</p><button type="button" onClick={downloadBackup} className="mt-2 font-semibold underline">Unduh cadangan jawaban</button></div></div>}
+            {persistentAnswers && (syncWarning || !backupAvailable) && <div role="alert" className="mx-auto w-full max-w-7xl px-3 pt-3 text-sm text-amber-800"><div className="rounded-lg border border-amber-300 bg-amber-50 p-3"><p>{syncWarning || 'Cadangan browser tidak tersedia. Jangan tutup halaman sebelum jawaban tersimpan di server.'}</p><button type="button" onClick={downloadBackup} className="mt-2 font-semibold underline">Unduh cadangan jawaban</button></div></div>}
             <div className={`mx-auto grid min-h-0 w-full lg:h-full max-w-7xl flex-1 gap-3 px-3 py-3 sm:px-5 ${attempt.assessment.show_navigation ? 'grid-rows-[auto_auto] lg:grid-cols-[200px_minmax(0,1fr)] lg:grid-rows-1' : 'grid-rows-1'}`}>
                 {attempt.assessment.show_navigation && <aside aria-label="Navigasi nomor soal" className="min-h-0 rounded-xl border border-slate-200 bg-white p-2 lg:h-full lg:overflow-y-auto lg:p-3">
                     <div className="flex items-center justify-between text-sm"><span className="font-semibold text-slate-900">Navigasi</span><span className="text-slate-500">{answeredCount}/{attempt.questions.length}</span></div>
-                    <div className="mt-2 flex gap-2 overflow-x-auto pb-1 lg:grid lg:grid-cols-4 lg:overflow-visible lg:pb-0">
+                    <div className="mt-2 flex gap-2 overflow-x-auto pb-1 lg:grid lg:grid-cols-3 lg:overflow-visible lg:pb-0">
                         {attempt.questions.map((question, index) => {
                             const answered = hasCompleteAnswer(question, responses[question.id]);
                             const isSaving = Boolean(pendingSaveCounts[question.id]);
@@ -532,20 +571,20 @@ export default function Show({ attempt, preview = false, onClosePreview }: { att
                         )}
 
                         <section aria-labelledby={`question-heading-${current.id}`} className={`flex min-h-0 min-w-0 flex-col p-4 lg:h-full lg:p-5 ${hasStimulus ? '' : 'mx-auto w-full max-w-4xl'}`}>
-                            <div className="min-h-0 flex-1 pr-1 lg:overflow-y-auto" style={{ zoom: textScale / 100 }}>
+                            <div className={`min-h-0 flex-1 pr-1 ${current.type === 'category_matrix' ? 'lg:flex lg:flex-col lg:overflow-hidden' : 'lg:overflow-y-auto'}`} style={{ zoom: textScale / 100 }}>
                             <p className="text-xs font-semibold text-emerald-600">Soal {currentIndex + 1} dari {attempt.questions.length}</p>
                             <h2 ref={questionHeading} id={`question-heading-${current.id}`} tabIndex={-1} className="mt-2 text-base font-semibold leading-6 text-slate-900 lg:text-lg"><FormattedText text={current.prompt} /></h2>
 
-                            <fieldset disabled={!preview && (!canEdit || remaining === 0 || isSubmitting)} className="min-w-0">
+                            <fieldset disabled={isSubmitting || previewExpired || (persistentAnswers && (!canEdit || remaining === 0))} className={`min-w-0 [&_button:focus-visible]:outline-offset-[-3px] ${current.type === 'category_matrix' ? 'lg:flex lg:min-h-0 lg:flex-1 lg:flex-col' : ''}`}>
                             {current.type === 'category_matrix' && current.matrix ? (
-                                <div className="mt-3">
-                                    <p className="mb-2 text-xs text-slate-600">Pilih satu jawaban untuk setiap pernyataan.</p>
-                                    <div className="overflow-x-auto rounded-lg border border-slate-300">
+                                <div className="mt-3 min-h-0 lg:flex lg:flex-1 lg:flex-col">
+                                    <p className="mb-2 shrink-0 text-xs text-slate-600">Pilih satu jawaban untuk setiap pernyataan.</p>
+                                    <div key={current.id} role="region" aria-label={`Tabel jawaban soal ${currentIndex + 1}`} tabIndex={0} className="min-h-0 max-h-[50dvh] overflow-auto overscroll-contain rounded-lg border border-slate-300 lg:max-h-none lg:flex-1">
                                         <table className="w-full min-w-[430px] table-fixed text-sm">
-                                            <thead className="border-b-2 border-slate-700 bg-slate-50"><tr><th className="w-12 p-2.5 text-center">#</th><th className="p-2.5 text-left">Pernyataan</th>{current.matrix.columns.map((column) => <th key={column.id} className="w-20 break-words p-2 text-center font-semibold">{column.label}</th>)}</tr></thead>
-                                            <tbody>{current.matrix.rows.map((row, rowIndex) => <tr key={row.id} className="border-t border-slate-200"><td className="p-3 text-center font-semibold text-slate-600">{row.label}.</td><td className="p-3 leading-6 text-slate-800"><FormattedText text={row.statement} />{row.image_url && <img src={row.image_url} alt={row.image_alt || `Gambar pernyataan ${rowIndex + 1}`} className="mt-2 max-h-56 rounded-lg border border-slate-200 bg-white object-contain" />}</td>{current.matrix?.columns.map((column) => {
+                                            <thead className="sticky top-0 z-10 border-b-2 border-slate-700 bg-slate-50 shadow-sm"><tr><th scope="col" className="w-12 p-2.5 text-center">#</th><th scope="col" className="p-2.5 text-left">Pernyataan</th>{current.matrix.columns.map((column) => <th key={column.id} scope="col" className="w-20 break-words p-2 text-center font-semibold">{column.label}</th>)}</tr></thead>
+                                            <tbody>{current.matrix.rows.map((row, rowIndex) => <tr key={row.id} className="border-t border-slate-200"><td className="px-3 py-2 text-center font-semibold text-slate-600">{row.label}.</td><td className="px-3 py-2 leading-6 text-slate-800"><FormattedText text={row.statement} />{row.image_url && <img src={row.image_url} alt={row.image_alt || `Gambar pernyataan ${rowIndex + 1}`} className="mt-2 max-h-36 rounded-lg border border-slate-200 bg-white object-contain" />}</td>{current.matrix?.columns.map((column) => {
                                                 const selected = responses[current.id]?.matrix_answers?.[row.id] === column.id;
-                                                return <td key={column.id} className="p-3 text-center"><button type="button" role="radio" aria-checked={selected} aria-label={`${row.statement}: ${column.label}`} onClick={() => chooseMatrixAnswer(current, row.id, column.id)} className={`inline-flex h-11 w-11 items-center justify-center rounded-full border-2 text-xs font-bold transition ${selected ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-400 bg-white text-transparent hover:border-blue-500'}`}>✓</button></td>;
+                                                return <td key={column.id} className="px-3 py-2 text-center"><button type="button" role="radio" aria-checked={selected} aria-label={`${row.statement}: ${column.label}`} onClick={() => chooseMatrixAnswer(current, row.id, column.id)} className={`inline-flex h-11 w-11 items-center justify-center rounded-full border-2 text-xs font-bold transition ${selected ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-400 bg-white text-transparent hover:border-blue-500'}`}>✓</button></td>;
                                             })}</tr>)}</tbody>
                                         </table>
                                     </div>
@@ -565,7 +604,7 @@ export default function Show({ attempt, preview = false, onClosePreview }: { att
                                             const matched = Boolean(responses[current.id]?.matches?.[item.id]);
                                             const selected = selectedLeft[current.id] === item.id;
                                             const style = matchingStyles[index % matchingStyles.length];
-                                            return <button key={item.id} type="button" aria-pressed={selected} aria-label={`Pernyataan ${index + 1}: ${item.content}${matched ? ', sudah dipasangkan' : ''}`} onClick={() => setSelectedLeft((values) => ({ ...values, [current.id]: item.id }))} className={`flex min-h-11 w-full items-start gap-3 rounded-xl border-2 p-4 text-left transition ${matched ? style.card : selected ? 'border-indigo-500 bg-indigo-50 ring-2 ring-indigo-200' : 'border-slate-200 hover:border-indigo-300'}`}><span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${matched ? style.badge : 'bg-slate-100 text-slate-500'}`}>{index + 1}</span><FormattedText text={item.content} className="leading-6 text-slate-800" /></button>;
+                                            return <button key={item.id} type="button" aria-pressed={selected} aria-label={`Pernyataan ${index + 1}: ${item.content}${matched ? ', sudah dipasangkan' : ''}`} onClick={() => setSelectedLeft((values) => ({ ...values, [current.id]: item.id }))} className={`flex min-h-11 w-full items-start gap-3 rounded-xl border-2 p-4 text-left transition ${matched ? style.card : selected ? 'border-indigo-500 bg-indigo-50 ring-2 ring-inset ring-indigo-200' : 'border-slate-200 hover:border-indigo-300'}`}><span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${matched ? style.badge : 'bg-slate-100 text-slate-500'}`}>{index + 1}</span><FormattedText text={item.content} className="leading-6 text-slate-800" /></button>;
                                         })}
                                     </div>
                                 </section>
@@ -598,7 +637,7 @@ export default function Show({ attempt, preview = false, onClosePreview }: { att
                             {current.options.map((option, optionIndex) => {
                                 const selected = responses[current.id]?.option_ids?.includes(option.id);
                                 const noSingleChoiceSelected = current.type === 'single_choice' && !(responses[current.id]?.option_ids?.length);
-                                return <button id={`question-${current.id}-option-${optionIndex}`} key={option.id} type="button" role={current.type === 'single_choice' ? 'radio' : 'checkbox'} aria-checked={Boolean(selected)} aria-label={`Pilihan ${option.label}: ${option.content}`} tabIndex={current.type === 'single_choice' ? (selected || (noSingleChoiceSelected && optionIndex === 0) ? 0 : -1) : 0} onKeyDown={(event) => navigateSingleChoice(event, current, optionIndex)} onClick={() => chooseOption(current, option.id)} className={`flex min-h-11 w-full items-start gap-3 rounded-xl border p-3 text-left transition ${selected ? 'border-emerald-500 bg-emerald-50 ring-1 ring-emerald-500' : 'border-slate-200 hover:border-slate-300'}`}>{current.type === 'multiple_choice' ? <span className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded border-2 text-sm font-bold ${selected ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-300 bg-white text-transparent'}`}>✓</span> : null}{(current.type === 'single_choice' || current.numbered_options) && <span className="mt-0.5 shrink-0 font-semibold text-slate-600">{option.label}</span>}<span className="min-w-0 flex-1"><FormattedText text={option.content} className="text-slate-800" />{option.image_url && <img src={option.image_url} alt={option.image_alt || `Gambar pilihan ${option.label}`} className="mt-2 max-h-48 rounded-lg border border-slate-200 bg-white object-contain" />}</span></button>;
+                                return <button id={`question-${current.id}-option-${optionIndex}`} key={option.id} type="button" role={current.type === 'single_choice' ? 'radio' : 'checkbox'} aria-checked={Boolean(selected)} aria-label={`Pilihan ${option.label}: ${option.content}`} tabIndex={current.type === 'single_choice' ? (selected || (noSingleChoiceSelected && optionIndex === 0) ? 0 : -1) : 0} onKeyDown={(event) => navigateSingleChoice(event, current, optionIndex)} onClick={() => chooseOption(current, option.id)} className={`flex min-h-11 w-full items-start gap-3 rounded-xl border p-3 text-left transition ${selected ? 'border-emerald-500 bg-emerald-50 ring-1 ring-inset ring-emerald-500' : 'border-slate-200 hover:border-slate-300'}`}>{current.type === 'multiple_choice' ? <span className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded border-2 text-sm font-bold ${selected ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-300 bg-white text-transparent'}`}>✓</span> : null}{(current.type === 'single_choice' || current.numbered_options) && <span className="mt-0.5 shrink-0 font-semibold text-slate-600">{option.label}</span>}<span className="min-w-0 flex-1"><FormattedText text={option.content} className="text-slate-800" />{option.image_url && <img src={option.image_url} alt={option.image_alt || `Gambar pilihan ${option.label}`} className="mt-2 max-h-48 rounded-lg border border-slate-200 bg-white object-contain" />}</span></button>;
                             })}
                         </div>
                             )}
@@ -608,7 +647,7 @@ export default function Show({ attempt, preview = false, onClosePreview }: { att
 
                             <div className="mt-3 flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
                                 <button type="button" aria-keyshortcuts="Alt+ArrowLeft" disabled={currentIndex === 0} onClick={() => setCurrentIndex((value) => value - 1)} className="min-h-11 rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-30">Sebelumnya</button>
-                                {currentIndex < attempt.questions.length - 1 ? <button type="button" aria-keyshortcuts="Alt+ArrowRight" onClick={() => setCurrentIndex((value) => value + 1)} className="min-h-11 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white">Berikutnya</button> : preview ? <button type="button" onClick={closePreview} className="min-h-11 rounded-lg bg-indigo-600 px-5 py-2 text-sm font-semibold text-white">Tutup Pratinjau</button> : <button type="button" disabled={isSubmitting || !canEdit} onClick={() => window.confirm('Yakin ingin mengakhiri try out?') && void submitAttempt()} className="min-h-11 rounded-lg bg-emerald-600 px-5 py-2 text-sm font-semibold text-white disabled:cursor-wait disabled:opacity-60">{isSubmitting ? 'Menyimpan jawaban…' : 'Selesai dan kirim'}</button>}
+                                {currentIndex < attempt.questions.length - 1 ? <button type="button" aria-keyshortcuts="Alt+ArrowRight" onClick={() => setCurrentIndex((value) => value + 1)} className="min-h-11 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white">Berikutnya</button> : preview ? <button type="button" disabled={isSubmitting} onClick={() => previewSubmitUrl ? window.confirm('Yakin ingin menyelesaikan coba paket dan melihat hasil?') && void submitAttempt() : closePreview()} className="min-h-11 rounded-lg bg-indigo-600 px-5 py-2 text-sm font-semibold text-white disabled:cursor-wait disabled:opacity-60">{isSubmitting ? 'Menghitung hasil…' : previewSubmitUrl ? 'Selesai dan lihat hasil' : timedPreview ? 'Selesai Coba' : 'Tutup Pratinjau'}</button> : <button type="button" disabled={isSubmitting || !canEdit} onClick={() => window.confirm('Yakin ingin mengakhiri try out?') && void submitAttempt()} className="min-h-11 rounded-lg bg-emerald-600 px-5 py-2 text-sm font-semibold text-white disabled:cursor-wait disabled:opacity-60">{isSubmitting ? 'Menyimpan jawaban…' : 'Selesai dan kirim'}</button>}
                             </div>
                         </section>
                     </div>

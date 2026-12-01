@@ -27,7 +27,7 @@ AI hanya digunakan untuk pembuatan konten, review, chatbot belajar, dan ringkasa
 ## Fitur Utama
 
 - Multi-sekolah berdasarkan NPSN.
-- Login siswa menggunakan NPSN dan NISN tanpa password; akun dibuat otomatis pada akses pertama.
+- Login siswa menggunakan NISN; akun baru dari operator memakai password yang ditentukan saat pembuatan akun. Akun siswa lama tetap kompatibel.
 - Registrasi guru dengan persetujuan admin sekolah.
 - Empat peran terpisah: admin, operator sekolah, guru, dan siswa. Operator mengelola data sekolah, melihat data siswa sesuai NPSN, serta mengklaim jadwal try out.
 - CRUD mata pelajaran dengan alur klasifikasi `Mata Pelajaran → Kompetensi → Soal`.
@@ -36,6 +36,10 @@ AI hanya digunakan untuk pembuatan konten, review, chatbot belajar, dan ringkasa
 - Stimulus opsional dan bundle satu cerita untuk 2–4 soal.
 - Versioning soal, approval, duplikasi, arsip, audit log, serta snapshot soal yang sudah digunakan.
 - Impor soal melalui CSV/XLSX.
+- Operator dapat membuat akun siswa manual atau mengimpor template Excel berisi nama, NISN, dan password. Jenjang kelas mengikuti sekolah secara otomatis.
+- Pengambilan jadwal melalui popup; halaman Sesi Sekolah menampilkan paket, tanggal, kuota, dan peserta. Sesi yang masih berjalan dapat dipesan sampai sebelum jam berakhir.
+- Admin dan guru dapat mencoba paket dengan autosave, timer yang berlanjut saat refresh, nilai, dan pembahasan. Hasil coba terpisah dari riwayat siswa.
+- Paket terbit dapat dikembalikan ke draft dan diterbitkan ulang. Jadwal dan riwayat dipertahankan; pengerjaan yang sudah dimulai tetap dapat dilanjutkan.
 - AI untuk variasi soal, soal cerita, review, chatbot privat siswa, dan ringkasan hasil.
 - Paket manual, acak, komposisi per kompetensi, dan blueprint berdasarkan kompetensi, bentuk soal, serta kesulitan.
 - Set soal personal per siswa untuk mode otomatis: soal dipilih saat siswa memulai ujian dan memprioritaskan soal yang paling jarang dikerjakan siswa tersebut.
@@ -119,7 +123,7 @@ Akun staff hasil seeder:
 - Operator: `operator@example.com` / `password`
 - Guru: `guru@example.com` / `password`
 
-Login siswa dilakukan dari tab **Siswa** menggunakan NPSN 8 digit dan NISN 10 digit. Jika kombinasi belum ada, aplikasi meminta nama lalu membuat akun siswa secara otomatis. NPSN demo adalah `69999999`.
+Login siswa dilakukan dari pilihan **Siswa** menggunakan NISN 10 digit dan password yang diberikan operator. Sekolah dikenali dari akun siswa. Operator dapat membuat akun secara manual atau melalui template Excel pada halaman Siswa Sekolah; siswa juga dapat mendaftar lalu menunggu persetujuan operator. NISN tidak boleh didaftarkan pada lebih dari satu akun. Login admin TOA memakai pilihan **Guru**; operator memakai pilihan **Operator** melalui SSO Admin Sudin.
 
 > Jangan menjalankan `php artisan migrate:fresh --seed` pada production karena seluruh data akan dihapus dan akun demo berpassword lemah akan dibuat ulang.
 
@@ -588,9 +592,9 @@ Checklist minimum sebelum go-live:
 - Jangan mengirim nama, NISN, NPSN, email, atau identitas siswa ke prompt AI.
 - Gunakan akun dan data sintetis untuk staging/load test.
 
-Login siswa NPSN+NISN dirancang untuk memudahkan siswa SD dan bukan autentikasi identitas tingkat tinggi. Siapa pun yang mengetahui kombinasi tersebut dapat mencoba masuk. Untuk penggunaan di luar lingkungan try out terkontrol, tambahkan PIN sesi, kode ujian, whitelist siswa, atau verifikasi guru.
+Akun siswa yang dibuat operator menggunakan NISN dan password, dengan password tersimpan sebagai hash. Akun lama yang belum memiliki kewajiban password tetap didukung; operator perlu mengelola akun dan memastikan data NISN benar. Login dibatasi percobaan berulang. NISN ganda pada data lama memerlukan perbaikan data sebelum akun dapat masuk.
 
-Siswa yang memasukkan NPSN baru dapat menyebabkan sekolah placeholder dibuat otomatis. Admin perlu memantau dan membersihkan data sekolah yang tidak valid sebelum penggunaan skala besar.
+Pendaftaran siswa mandiri masih meminta NPSN untuk menentukan sekolah dan memerlukan persetujuan operator. Admin perlu memeriksa sekolah placeholder yang dibuat melalui pendaftaran ini.
 
 ## Load Test
 

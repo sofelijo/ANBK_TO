@@ -29,6 +29,23 @@ class RegistrationTest extends TestCase
                 ->where('initialAccountType', UserRole::Teacher->value));
     }
 
+    public function test_student_registration_rejects_nisn_from_another_school(): void
+    {
+        $school = School::create(['name' => 'SD TOA', 'npsn' => '10000020']);
+        School::create(['name' => 'SD TOA Lain', 'npsn' => '10000021']);
+        User::factory()->create([
+            'school_id' => $school->id, 'role' => UserRole::Student,
+            'student_identifier' => '0012345678',
+        ]);
+        $this->post('/register', [
+            'name' => 'Siswa Baru', 'parent_email' => 'orangtua@example.com',
+            'npsn' => '10000021', 'account_type' => UserRole::Student->value,
+            'student_identifier' => '0012345678', 'grade_level' => 6,
+            'password' => 'password', 'password_confirmation' => 'password',
+        ])->assertSessionHasErrors('student_identifier');
+        $this->assertDatabaseCount('users', 1);
+    }
+
     public function test_new_student_registration_waits_for_operator_approval(): void
     {
         School::create(['name' => 'Sekolah Uji', 'npsn' => '10000004']);

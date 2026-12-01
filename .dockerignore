@@ -1,6 +1,12 @@
 .git
 .env
 .env.docker
+.env.*
+!.env.example
+!.env.docker.example
+README.local.md
+outputs
+backups
 node_modules
 vendor
 public/build

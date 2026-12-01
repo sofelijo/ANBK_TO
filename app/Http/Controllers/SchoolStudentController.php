@@ -7,12 +7,15 @@ use App\Models\School;
 use App\Models\User;
 use App\Notifications\ActionNotification;
 use App\Services\AuditLogger;
+use App\Services\SchoolStudentImport;
+use App\Services\SchoolStudentProvisioner;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class SchoolStudentController extends Controller
 {
@@ -72,8 +75,9 @@ class SchoolStudentController extends Controller
             ]);
 
         return Inertia::render('Schools/Students/Index', [
-            'school' => $school?->only(['id', 'name', 'npsn']),
-            'schools' => $isAdmin ? School::query()->orderBy('name')->get(['id', 'name', 'npsn']) : [],
+            'school' => $school ? [...$school->only(['id', 'name', 'npsn']), 'grade_level' => $school->studentGradeLevel()] : null,
+            'schools' => $isAdmin ? School::query()->orderBy('name')->get(['id', 'name', 'npsn', 'settings'])
+                ->map(fn (School $item): array => [...$item->only(['id', 'name', 'npsn']), 'grade_level' => $item->studentGradeLevel()]) : [],
             'canChooseSchool' => $isAdmin,
             'students' => $students,
             'filters' => $filters,
@@ -83,7 +87,49 @@ class SchoolStudentController extends Controller
                 'pending' => (clone $baseQuery)->where('is_active', false)->whereNull('approved_at')->count(),
                 'inactive' => (clone $baseQuery)->where('is_active', false)->whereNotNull('approved_at')->count(),
             ],
+            'importResult' => $request->session()->get('student_import_result'),
         ]);
+    }
+
+    public function store(Request $request, SchoolStudentProvisioner $provisioner, AuditLogger $auditLogger): RedirectResponse
+    {
+        $school = $this->targetSchool($request);
+        $student = $provisioner->create($school, $request->user(), $request->only(['name', 'nisn', 'password', 'parent_email']));
+        $auditLogger->log($request, 'student.created_by_operator', $student, ['school_id' => $school->id]);
+
+        return $this->studentList($request, $school)->with('success', 'Akun siswa berhasil dibuat dan langsung aktif. Siswa dapat login menggunakan NPSN, NISN, dan password dari operator.');
+    }
+
+    public function template(): BinaryFileResponse
+    {
+        return response()->download(resource_path('templates/template-siswa-toa.xlsx'), 'template-siswa-toa.xlsx');
+    }
+
+    public function import(Request $request, SchoolStudentImport $importer, AuditLogger $auditLogger): RedirectResponse
+    {
+        $school = $this->targetSchool($request);
+        $request->validate(['file' => ['required', 'file', 'mimes:xlsx,xls', 'max:5120']]);
+        $result = $importer->import($request->file('file'), $school, $request->user());
+        $auditLogger->log($request, 'students.imported', metadata: ['school_id' => $school->id, 'imported' => $result['imported'], 'failed' => count($result['errors'])]);
+
+        return $this->studentList($request, $school)
+            ->with('success', "{$result['imported']} akun siswa berhasil dibuat; ".count($result['errors']).' baris tidak diimpor.')
+            ->with('student_import_result', $result);
+    }
+
+    private function targetSchool(Request $request): School
+    {
+        if (! $request->user()->hasRole(UserRole::Admin)) {
+            return $request->user()->school()->firstOrFail();
+        }
+        $data = $request->validate(['school_id' => ['required', 'integer', Rule::exists('schools', 'id')]]);
+
+        return School::query()->findOrFail($data['school_id']);
+    }
+
+    private function studentList(Request $request, School $school): RedirectResponse
+    {
+        return to_route('school.students.index', $request->user()->hasRole(UserRole::Admin) ? ['school_id' => $school->id] : []);
     }
 
     public function approve(Request $request, User $student, AuditLogger $auditLogger): RedirectResponse

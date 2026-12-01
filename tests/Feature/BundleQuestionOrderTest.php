@@ -94,13 +94,15 @@ class BundleQuestionOrderTest extends TestCase
     public function test_preview_uses_the_same_grouping_and_disabled_shuffle_preserves_package_order(): void
     {
         [$teacher, , $assessment, $questions, $groups] = $this->scenario();
-        $this->actingAs($teacher)->get(route('assessments.preview', $assessment))->assertInertia(fn (Assert $page) => $page->where('attempt.questions', function ($rows) use ($groups) {
+        $start = $this->actingAs($teacher)->get(route('assessments.preview', $assessment))->assertInertia(fn (Assert $page) => $page->where('attempt.questions', function ($rows) use ($groups) {
             $this->assertGroups(collect($rows)->pluck('id')->all(), $groups);
 
             return true;
         }));
+        $originalOrder = collect($start->viewData('page')['props']['attempt']['questions'])->pluck('id')->all();
         $assessment->update(['settings' => ['shuffle_questions' => false]]);
-        $this->get(route('assessments.preview', $assessment))->assertInertia(fn (Assert $page) => $page->where('attempt.questions', fn ($rows) => collect($rows)->pluck('id')->all() === $questions->pluck('id')->values()->all()));
+        $this->get(route('assessments.preview', $assessment))->assertInertia(fn (Assert $page) => $page->where('attempt.questions', fn ($rows) => collect($rows)->pluck('id')->all() === $originalOrder));
+        $this->get(route('assessments.preview', ['assessment' => $assessment, 'restart' => 1]))->assertInertia(fn (Assert $page) => $page->where('attempt.questions', fn ($rows) => collect($rows)->pluck('id')->all() === $questions->pluck('id')->values()->all()));
     }
 
     public function test_legacy_snapshots_without_bundle_fields_still_keep_bundles_together(): void

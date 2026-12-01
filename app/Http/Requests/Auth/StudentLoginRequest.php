@@ -23,8 +23,8 @@ class StudentLoginRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'npsn' => ['required', 'digits:8'],
             'nisn' => ['required', 'digits:10'],
+            'password' => ['nullable', 'string', 'max:72'],
             'name' => ['nullable', 'string', 'max:255'],
             'grade_level' => ['nullable', 'integer', Rule::in([6, 9, 12])],
         ];
@@ -61,7 +61,7 @@ class StudentLoginRequest extends FormRequest
     private function throttleKey(): string
     {
         return Str::transliterate(
-            Str::lower($this->string('npsn').'|'.$this->string('nisn')).'|'.$this->ip()
+            Str::lower($this->string('nisn')->toString()).'|'.$this->ip()
         );
     }
 }

@@ -1,7 +1,8 @@
+import AssessmentDatePicker from '@/Components/AssessmentDatePicker';
 import InputError from '@/Components/InputError';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link, useForm } from '@inertiajs/react';
-import { FormEvent, useMemo, useState } from 'react';
+import { FormEvent, useMemo } from 'react';
 
 type Question = {
     id: number;
@@ -103,8 +104,8 @@ export default function Create({ questions, competencies, subjects, assessmentTy
                   question_ids: assessment.question_ids,
                   competency_rows: assessment.competency_rows,
                   blueprint_rows: assessment.blueprint_rows,
-                  starts_at: assessment.starts_at,
-                  ends_at: assessment.ends_at,
+                  starts_at: assessment.starts_at?.slice(0, 10) ?? '',
+                  ends_at: assessment.ends_at?.slice(0, 10) ?? '',
                   shuffle_questions: assessment.shuffle_questions,
                   shuffle_options: assessment.shuffle_options,
                   show_navigation: assessment.show_navigation,
@@ -112,9 +113,7 @@ export default function Create({ questions, competencies, subjects, assessmentTy
               }
             : emptyForm,
     );
-    const [scheduleEnabled, setScheduleEnabled] = useState(
-        !!(assessment?.starts_at || assessment?.ends_at),
-    );
+    const scheduleEnabled = Boolean(data.starts_at && data.ends_at && data.starts_at !== data.ends_at);
 
     // Include standalone roots, such as Indonesian bundle competencies.
     const availableSlotCompetencies = useMemo(
@@ -225,6 +224,7 @@ export default function Create({ questions, competencies, subjects, assessmentTy
             subject_id: currentData.subject_id ? Number(currentData.subject_id) : null,
             starts_at: scheduleEnabled && currentData.starts_at ? currentData.starts_at : null,
             ends_at: scheduleEnabled && currentData.ends_at ? currentData.ends_at : null,
+            allowed_schedule_dates: [],
             custom_type_name: null,
             description: currentData.description || null,
         }));
@@ -324,80 +324,101 @@ export default function Create({ questions, competencies, subjects, assessmentTy
                             <InputError message={errors.subject_id} />
                         </label>
 
-                        <label className="text-sm font-medium text-slate-700">
-                            Jenis try out
-                            <select
-                                value={data.assessment_type}
-                                onChange={(e) => setData('assessment_type', e.target.value)}
-                                className="mt-1 block w-full rounded-lg border-slate-300 focus:border-emerald-500 focus:ring-emerald-500"
-                            >
-                                {Object.entries(assessmentTypes).map(([value, label]) => (
-                                    <option key={value} value={value}>{label}</option>
-                                ))}
-                            </select>
-                        </label>
+                        <div className="grid min-w-0 items-start gap-5 sm:col-span-2 lg:grid-cols-2">
+                            <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+                                <label className="text-sm font-medium text-slate-700 sm:col-span-2">
+                                    Jenis try out
+                                    <select
+                                        value={data.assessment_type}
+                                        onChange={(e) => setData('assessment_type', e.target.value)}
+                                        className="mt-1 block w-full rounded-lg border-slate-300 focus:border-emerald-500 focus:ring-emerald-500"
+                                    >
+                                        {Object.entries(assessmentTypes).map(([value, label]) => (
+                                            <option key={value} value={value}>{label}</option>
+                                        ))}
+                                    </select>
+                                </label>
 
-                        {data.assessment_type === 'together' && (
-                            <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 sm:col-span-2">
-                                Saat ini jam operasional sekolah. Try out hanya dapat dikerjakan jika guru sudah mengambil jadwal untuk NPSN sekolahmu.
+                                {data.assessment_type === 'together' && (
+                                    <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 sm:col-span-2">
+                                        Try Out Bersama dikerjakan sesuai periode paket dan sesi yang diambil operator sekolah.
+                                    </div>
+                                )}
+
+                                <label className="text-sm font-medium text-slate-700">
+                                    Jenjang
+                                    <select
+                                        value={data.grade_level}
+                                        onChange={(e) => {
+                                            const gradeLevel = Number(e.target.value);
+                                            setData((current) => ({
+                                                ...current,
+                                                grade_level: gradeLevel,
+                                                question_ids: [],
+                                                competency_slots: [],
+                                                competency_rows:
+                                                    current.selection_mode === 'competency' ? [defaultCompetencyRow(gradeLevel)] : [],
+                                                blueprint_rows:
+                                                    current.selection_mode === 'blueprint' ? [defaultBlueprintRow(gradeLevel)] : [],
+                                                question_count: ['competency', 'blueprint'].includes(current.selection_mode)
+                                                    ? 1
+                                                    : current.question_count,
+                                            }));
+                                        }}
+                                        className="mt-1 block w-full rounded-lg border-slate-300 focus:border-emerald-500 focus:ring-emerald-500"
+                                    >
+                                        <option value={6}>Kelas 6</option>
+                                        <option value={9}>Kelas 9</option>
+                                        <option value={12}>Kelas 12</option>
+                                    </select>
+                                </label>
+
+                                <label className="text-sm font-medium text-slate-700">
+                                    Durasi pengerjaan
+                                    <input
+                                        type="number"
+                                        min={5}
+                                        max={480}
+                                        value={data.duration_minutes}
+                                        onChange={(e) => setData('duration_minutes', Number(e.target.value))}
+                                        className="mt-1 block w-full rounded-lg border-slate-300 focus:border-emerald-500 focus:ring-emerald-500"
+                                    />
+                                    <span className="mt-1 block text-xs text-slate-400">5–480 menit</span>
+                                    <InputError message={errors.duration_minutes} />
+                                </label>
+
+                                <label className="text-sm font-medium text-slate-700 sm:col-span-2">
+                                    Jumlah soal
+                                    <input
+                                        type="number"
+                                        min={1}
+                                        max={100}
+                                        value={data.question_count}
+                                        onChange={(e) => setData('question_count', Number(e.target.value))}
+                                        className="mt-1 block w-full rounded-lg border-slate-300 focus:border-emerald-500 focus:ring-emerald-500"
+                                    />
+                                    <span className="mt-1 block text-xs text-slate-400">1–100 soal</span>
+                                    <InputError message={errors.question_count} />
+                                </label>
                             </div>
-                        )}
-
-                        <label className="text-sm font-medium text-slate-700">
-                            Jenjang
-                            <select
-                                value={data.grade_level}
-                                onChange={(e) => {
-                                    const gradeLevel = Number(e.target.value);
-                                    setData((current) => ({
-                                        ...current,
-                                        grade_level: gradeLevel,
-                                        question_ids: [],
-                                        competency_slots: [],
-                                        competency_rows:
-                                            current.selection_mode === 'competency' ? [defaultCompetencyRow(gradeLevel)] : [],
-                                        blueprint_rows:
-                                            current.selection_mode === 'blueprint' ? [defaultBlueprintRow(gradeLevel)] : [],
-                                        question_count: ['competency', 'blueprint'].includes(current.selection_mode)
-                                            ? 1
-                                            : current.question_count,
-                                    }));
-                                }}
-                                className="mt-1 block w-full rounded-lg border-slate-300 focus:border-emerald-500 focus:ring-emerald-500"
-                            >
-                                <option value={6}>Kelas 6</option>
-                                <option value={9}>Kelas 9</option>
-                                <option value={12}>Kelas 12</option>
-                            </select>
-                        </label>
-
-                        <label className="text-sm font-medium text-slate-700">
-                            Durasi pengerjaan
-                            <input
-                                type="number"
-                                min={5}
-                                max={480}
-                                value={data.duration_minutes}
-                                onChange={(e) => setData('duration_minutes', Number(e.target.value))}
-                                className="mt-1 block w-full rounded-lg border-slate-300 focus:border-emerald-500 focus:ring-emerald-500"
-                            />
-                            <span className="mt-1 block text-xs text-slate-400">5–480 menit</span>
-                            <InputError message={errors.duration_minutes} />
-                        </label>
-
-                        <label className="text-sm font-medium text-slate-700">
-                            Jumlah soal
-                            <input
-                                type="number"
-                                min={1}
-                                max={100}
-                                value={data.question_count}
-                                onChange={(e) => setData('question_count', Number(e.target.value))}
-                                className="mt-1 block w-full rounded-lg border-slate-300 focus:border-emerald-500 focus:ring-emerald-500"
-                            />
-                            <span className="mt-1 block text-xs text-slate-400">1–100 soal</span>
-                            <InputError message={errors.question_count} />
-                        </label>
+                            <section className="min-w-0 self-start rounded-xl border border-slate-200 bg-slate-50 p-4">
+                                <div className="flex flex-wrap items-start justify-between gap-3">
+                                    <div>
+                                        <h3 className="font-semibold text-slate-900">Periode pengerjaan paket</h3>
+                                        <p className="mt-1 text-sm text-slate-500">
+                                            {scheduleEnabled
+                                                ? 'Paket hanya dapat dikerjakan dalam rentang tanggal yang ditentukan.'
+                                                : data.assessment_type === 'together' ? 'Tanpa batas periode paket. Siswa tetap hanya dapat mengerjakan pada sesi sekolah yang diambil.' : 'Paket selalu aktif setelah diterbitkan, tanpa batasan waktu.'}
+                                        </p>
+                                    </div>
+                                </div>
+                                <div className="mt-4">
+                                    <AssessmentDatePicker start={data.starts_at} end={data.ends_at} onChange={(start, end) => setData((current) => ({ ...current, starts_at: start, ends_at: end }))} />
+                                    <p className="mt-2 text-xs text-slate-500">Satu tanggal belum membatasi pengerjaan. Pilih tanggal kedua untuk membatasi periode paket sekaligus tanggal pengambilan sesi sekolah.</p>
+                                    <InputError message={errors.starts_at || errors.ends_at} />
+                                </div>
+                            </section>
+                        </div>
 
                         <label className="text-sm font-medium text-slate-700 sm:col-span-2">
                             Deskripsi / petunjuk
@@ -495,63 +516,6 @@ export default function Create({ questions, competencies, subjects, assessmentTy
                     </section>
                 )}
 
-
-                {/* ── Section 4: Jadwal akses ── */}
-                <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-                    <div className="flex items-center justify-between">
-                        <div>
-                            <h2 className="font-semibold text-slate-900">Jadwal akses</h2>
-                            <p className="mt-1 text-sm text-slate-500">
-                                {scheduleEnabled
-                                    ? 'Paket hanya dapat dikerjakan dalam rentang waktu yang ditentukan.'
-                                    : 'Paket selalu aktif setelah diterbitkan, tanpa batasan waktu.'}
-                            </p>
-                        </div>
-                        <label className="flex cursor-pointer items-center gap-2">
-                            <span className="text-sm font-medium text-slate-700">Batasi waktu</span>
-                            <button
-                                type="button"
-                                role="switch"
-                                aria-checked={scheduleEnabled}
-                                onClick={() => {
-                                    const next = !scheduleEnabled;
-                                    setScheduleEnabled(next);
-                                    if (!next) setData((current) => ({ ...current, starts_at: '', ends_at: '' }));
-                                }}
-                                className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-2 ${scheduleEnabled ? 'bg-emerald-600' : 'bg-slate-200'}`}
-                            >
-                                <span
-                                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition-transform ${scheduleEnabled ? 'translate-x-5' : 'translate-x-0'}`}
-                                />
-                            </button>
-                        </label>
-                    </div>
-
-                    {scheduleEnabled && (
-                        <div className="mt-5 grid gap-4 sm:grid-cols-2">
-                            <label className="text-sm font-medium text-slate-700">
-                                Mulai tersedia
-                                <input
-                                    type="datetime-local"
-                                    value={data.starts_at}
-                                    onChange={(e) => setData('starts_at', e.target.value)}
-                                    className="mt-1 block w-full rounded-lg border-slate-300 focus:border-emerald-500 focus:ring-emerald-500"
-                                />
-                                <InputError message={errors.starts_at} />
-                            </label>
-                            <label className="text-sm font-medium text-slate-700">
-                                Ditutup pada
-                                <input
-                                    type="datetime-local"
-                                    value={data.ends_at}
-                                    onChange={(e) => setData('ends_at', e.target.value)}
-                                    className="mt-1 block w-full rounded-lg border-slate-300 focus:border-emerald-500 focus:ring-emerald-500"
-                                />
-                                <InputError message={errors.ends_at} />
-                            </label>
-                        </div>
-                    )}
-                </section>
 
                 {/* ── Section 5: Perilaku saat ujian ── */}
                 <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">

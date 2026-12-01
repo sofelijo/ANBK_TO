@@ -396,7 +396,7 @@ class QuestionController extends Controller
             'canDelete' => $question->author_id === $request->user()->id,
             'deletionBlockedReason' => $question->author_id === $request->user()->id ? $deletionService->blockedReason($question) : null,
             'availablePackages' => $availablePackages,
-            'canAddToPackage' => $question->superseded_by_id === null && ($question->status === QuestionStatus::Published || ($request->user()->hasRole(UserRole::Admin) && in_array($question->status, [QuestionStatus::Draft, QuestionStatus::Review], true))),
+            'canAddToPackage' => $question->superseded_by_id === null && ($question->status === QuestionStatus::Published || ($request->user()->hasRole(UserRole::Admin) && $question->status === QuestionStatus::Review)),
             'stimulusSvgTemplates' => $this->stimulusSvgTemplates(),
             'verification' => $this->verificationSummary($question, $request->user()),
             'latestGeneration' => ($latestGeneration = AiGeneration::query()
@@ -1511,7 +1511,7 @@ class QuestionController extends Controller
     private function attachToAssessment(Request $request, Question $question): void
     {
         $assessmentId = (int) ($request->input('target_assessment_id') ?? 0);
-        if ($assessmentId === 0) {
+        if ($assessmentId === 0 || $question->status === QuestionStatus::Draft) {
             return;
         }
 

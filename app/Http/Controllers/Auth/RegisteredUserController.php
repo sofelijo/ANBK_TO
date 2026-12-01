@@ -98,7 +98,7 @@ class RegisteredUserController extends Controller
         if ($role === UserRole::Student) {
             $request->validate([
                 'student_identifier' => [
-                    Rule::unique('users')->where('school_id', $school->id),
+                    Rule::unique('users'),
                 ],
             ]);
         }

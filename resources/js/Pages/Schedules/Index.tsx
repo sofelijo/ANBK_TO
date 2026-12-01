@@ -1,11 +1,11 @@
 import InputError from '@/Components/InputError';
 import Modal from '@/Components/Modal';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
-import { Popover, PopoverButton, PopoverPanel } from '@headlessui/react';
+import { DialogTitle, Popover, PopoverButton, PopoverPanel } from '@headlessui/react';
 import { Head, router, useForm } from '@inertiajs/react';
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 
-type Assessment = { id: number; title: string; grade_level: number };
+type Assessment = { id: number; title: string; grade_level: number; starts_at?: string | null; ends_at?: string | null; allowed_schedule_dates?: string[] };
 type Slot = { number: number; label: string };
 type School = { name: string; npsn: string };
 type ScheduleSummary = { assessment_id: number; assessment_title: string; school_npsn: string; session_count: number; student_count: number };
@@ -60,12 +60,29 @@ function addMonths(dateValue: string, months: number): string {
 
 export default function Index({ assessments, schedules, scheduleSummaries, sessionUsage, slots, fridayExcludedSessions, holidays, calendarYears, capacity, schoolNpsn, canChooseNpsn, schools, defaultStudentCount }: { assessments: Assessment[]; schedules: Schedule[]; scheduleSummaries: ScheduleSummary[]; sessionUsage: Record<string, Record<string, number>>; slots: Slot[]; fridayExcludedSessions: number[]; holidays: Record<string, string>; calendarYears: number[]; capacity: { studentsPerSession: number; sessionDurationMinutes: number; sessionCount: number; breakMinutes: number; breakAfterSession: number; daily: number; weekly: number; greenThreshold: number; yellowThreshold: number }; schoolNpsn: string; canChooseNpsn: boolean; schools: School[]; defaultStudentCount: number }) {
     const { data, setData, post, processing, errors, clearErrors } = useForm({
-        assessment_id: assessments[0]?.id || 0,
+        assessment_id: 0,
         school_npsn: schoolNpsn,
         scheduled_date: nextWeekday(holidays, calendarYears),
         session_number: slots[0]?.number || 1,
         student_count: defaultStudentCount,
     });
+    const [currentTime, setCurrentTime] = useState(Date.now);
+    useEffect(() => {
+        const timer = window.setInterval(() => setCurrentTime(Date.now()), 15000);
+        return () => window.clearInterval(timer);
+    }, []);
+    const modalSlot = slots.find((slot) => slot.number === data.session_number);
+    const modalStartsAt = modalSlot ? new Date(`${data.scheduled_date}T${modalSlot.label.split('–')[0]}:00+07:00`).getTime() : 0;
+    const modalEndsAt = modalSlot ? new Date(`${data.scheduled_date}T${modalSlot.label.split('–')[1]}:00+07:00`).getTime() : 0;
+    const modalSessionStarted = modalStartsAt <= currentTime && modalEndsAt > currentTime;
+    const modalSessionEnded = modalEndsAt <= currentTime;
+    const selectedAssessment = assessments.find((assessment) => assessment.id === data.assessment_id);
+    const [bookingModalOpen, setBookingModalOpen] = useState(false);
+    const [infoAssessmentId, setInfoAssessmentId] = useState(0);
+    const [infoSchoolNpsn, setInfoSchoolNpsn] = useState('');
+    const schoolSchedules = schedules.filter((schedule) => (!infoAssessmentId || schedule.assessment.id === infoAssessmentId) && (!infoSchoolNpsn || schedule.school_npsn === infoSchoolNpsn));
+    const infoAssessments = Array.from(new Map(schedules.map((schedule) => [schedule.assessment.id, schedule.assessment])).values()).sort((a, b) => a.title.localeCompare(b.title, 'id'));
+    const infoSummaries = scheduleSummaries.filter((summary) => (!infoAssessmentId || summary.assessment_id === infoAssessmentId) && (!infoSchoolNpsn || summary.school_npsn === infoSchoolNpsn));
     const capacityForm = useForm({ student_capacity: capacity.studentsPerSession });
     const durationForm = useForm({
         session_duration_minutes: capacity.sessionDurationMinutes,
@@ -88,24 +105,57 @@ export default function Index({ assessments, schedules, scheduleSummaries, sessi
     const [scheduleListDate, setScheduleListDate] = useState(nextWeekday(holidays, calendarYears));
     const [calendarMonth, setCalendarMonth] = useState(`${nextWeekday(holidays, calendarYears).slice(0, 7)}-01`);
     const selectedScheduleListUsage = sessionUsage[scheduleListDate] ?? {};
-    const selectedDateSchedules = schedules.filter((schedule) => schedule.scheduled_date.slice(0, 10) === scheduleListDate);
+    const selectedDateSchedules = schedules.filter((schedule) => schedule.scheduled_date.slice(0, 10) === scheduleListDate && (!selectedAssessment || schedule.assessment.id === selectedAssessment.id));
     const scheduleDateOptions = Array.from({ length: 5 }, (_, index) => addDays(scheduleListDate, index - 2));
     const calendarMonthDate = new Date(`${calendarMonth}T00:00:00`);
     const calendarGridOffset = (calendarMonthDate.getDay() + 6) % 7;
     const calendarDays = Array.from({ length: 42 }, (_, index) => addDays(calendarMonth, index - calendarGridOffset));
 
-    const unavailableDateReason = (dateValue: string): string | null => {
+    const unavailableDateReason = (dateValue: string, assessment = selectedAssessment): string | null => {
+        if (!assessment) return 'Pilih paket terlebih dahulu untuk melihat tanggal dan sesi yang tersedia.';
+        if (assessment.allowed_schedule_dates?.length && !assessment.allowed_schedule_dates.includes(dateValue)) return 'Tanggal ini tidak diizinkan untuk paket yang dipilih.';
+        if ((assessment.starts_at && new Date(`${dateValue}T23:59:59+07:00`) < new Date(assessment.starts_at)) || (assessment.ends_at && new Date(`${dateValue}T00:00:00+07:00`) >= new Date(assessment.ends_at))) return 'Tanggal berada di luar periode pengerjaan paket.';
         const date = new Date(`${dateValue}T00:00:00`);
         if (dateValue < dateKey(new Date())) return 'Tanggal sudah berlalu.';
         if ([0, 6].includes(date.getDay())) return 'Jadwal tidak tersedia pada Sabtu dan Minggu.';
         if (!calendarYears.includes(date.getFullYear())) return 'Kalender libur tahun ini belum tersedia. Hubungi admin.';
         return holidays[dateValue] ?? null;
     };
-    const slotsForDate = (dateValue: string) => {
-        if (unavailableDateReason(dateValue)) return [];
-        return new Date(`${dateValue}T00:00:00`).getDay() === 5
-            ? slots.filter((slot) => !fridayExcludedSessions.includes(slot.number))
-            : slots;
+    const slotsForDate = (dateValue: string, assessment = selectedAssessment) => {
+        if (!assessment || unavailableDateReason(dateValue, assessment)) return [];
+        return slots.filter((slot) => {
+            if (new Date(`${dateValue}T00:00:00`).getDay() === 5 && fridayExcludedSessions.includes(slot.number)) return false;
+            const [start, end] = slot.label.split('–');
+            const startsAt = new Date(`${dateValue}T${start}:00+07:00`).getTime();
+            const endsAt = new Date(`${dateValue}T${end}:00+07:00`).getTime();
+            return endsAt > currentTime
+                && (!assessment.starts_at || startsAt >= new Date(assessment.starts_at).getTime())
+                && (!assessment.ends_at || endsAt <= new Date(assessment.ends_at).getTime());
+        });
+    };
+
+    const selectAssessment = (id: number) => {
+        const assessment = assessments.find((item) => item.id === id);
+        clearErrors();
+        setData((current) => ({ ...current, assessment_id: id }));
+        setExpandedScheduleId(null);
+        setExpandedSessionNumber(null);
+        setAddScheduleModalOpen(false);
+        let candidate = dateKey(new Date());
+        if (assessment?.starts_at) {
+            const startsOn = new Date(assessment.starts_at).toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
+            if (startsOn > candidate) candidate = startsOn;
+        }
+        for (let day = 0; day < 366; day += 1) {
+            const next = addDays(candidate, day);
+            if (slotsForDate(next, assessment).some((slot) => (sessionUsage[next]?.[String(slot.number)] ?? 0) < capacity.studentsPerSession)) {
+                setScheduleListDate(next);
+                setCalendarMonth(`${next.slice(0, 7)}-01`);
+                return;
+            }
+        }
+        setScheduleListDate(candidate);
+        setCalendarMonth(`${candidate.slice(0, 7)}-01`);
     };
 
     const dateCapacity = (dateValue: string) => {
@@ -119,6 +169,7 @@ export default function Index({ assessments, schedules, scheduleSummaries, sessi
             remainingSessions: availableSlots.filter((slot) => (usage[String(slot.number)] ?? 0) < capacity.studentsPerSession).length,
             remainingQuota: Math.max(0, total - used),
             percentage,
+            unavailable: availableSlots.length === 0,
             full: total === 0 || used >= total,
         };
     };
@@ -150,7 +201,11 @@ export default function Index({ assessments, schedules, scheduleSummaries, sessi
         event.preventDefault();
         post(route('schedules.store'), {
             preserveScroll: true,
-            onSuccess: () => setAddScheduleModalOpen(false),
+            onSuccess: () => {
+                setAddScheduleModalOpen(false);
+                setInfoAssessmentId(data.assessment_id);
+                setBookingModalOpen(false);
+            },
         });
     };
 
@@ -166,36 +221,101 @@ export default function Index({ assessments, schedules, scheduleSummaries, sessi
     };
 
     return (
-        <AuthenticatedLayout header={<div><p className="text-sm font-medium text-emerald-600">Pelaksanaan</p><h1 className="mt-1 text-2xl font-bold text-slate-900">Jadwal Try Out Sekolah</h1></div>}>
-            <Head title="Jadwal Try Out" />
-            <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
+        <AuthenticatedLayout header={<div><p className="text-sm font-medium text-emerald-600">Pelaksanaan</p><h1 className="mt-1 text-2xl font-bold text-slate-900">Sesi Sekolah</h1></div>}>
+            <Head title="Sesi Sekolah" />
+            <div className="mx-auto max-w-7xl space-y-6 px-4 pb-28 pt-8 sm:px-6 lg:px-8">
+                    <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+                        <h2 className="font-semibold text-slate-900">Sesi yang diambil sekolah</h2>
+                        <p className="mt-1 text-sm text-slate-500">Cek paket, tanggal, jam sesi, kuota sekolah, dan peserta yang sudah masuk.</p>
+                        <div className={`mt-4 grid gap-4 ${canChooseNpsn ? 'sm:grid-cols-2' : ''}`}>
+                            <label className="text-sm font-medium text-slate-700">Paket ujian
+                                <select value={infoAssessmentId} onChange={(event) => { setInfoAssessmentId(Number(event.target.value)); setExpandedScheduleId(null); }} className="mt-1 block w-full rounded-lg border-slate-300">
+                                    <option value={0}>Semua paket yang diambil</option>
+                                    {infoAssessments.map((assessment) => <option key={assessment.id} value={assessment.id}>{assessment.title}</option>)}
+                                </select>
+                            </label>
+                            {canChooseNpsn && <label className="text-sm font-medium text-slate-700">Sekolah
+                                <select value={infoSchoolNpsn} onChange={(event) => { setInfoSchoolNpsn(event.target.value); setExpandedScheduleId(null); }} className="mt-1 block w-full rounded-lg border-slate-300">
+                                    <option value="">Semua sekolah</option>
+                                    {schools.map((school) => <option key={school.npsn} value={school.npsn}>{school.name} · {school.npsn}</option>)}
+                                </select>
+                            </label>}
+                        </div>
+                        <div className="mt-5 grid gap-3 sm:grid-cols-3">
+                            <div className="rounded-xl bg-indigo-50 p-4"><p className="text-xs text-indigo-700">Sesi diambil</p><p className="mt-1 text-2xl font-bold text-indigo-900">{schoolSchedules.length}</p></div>
+                            <div className="rounded-xl bg-emerald-50 p-4"><p className="text-xs text-emerald-700">Total kuota sekolah</p><p className="mt-1 text-2xl font-bold text-emerald-900">{schoolSchedules.reduce((total, schedule) => total + schedule.student_count, 0).toLocaleString('id-ID')}</p></div>
+                            <div className="rounded-xl bg-slate-50 p-4"><p className="text-xs text-slate-600">Peserta sudah masuk</p><p className="mt-1 text-2xl font-bold text-slate-900">{schoolSchedules.reduce((total, schedule) => total + schedule.participants.length, 0).toLocaleString('id-ID')}</p></div>
+                        </div>
+                    </section>
+                    {infoSummaries.length > 0 && <section className="grid gap-3 lg:grid-cols-2 xl:grid-cols-3" aria-label="Ringkasan paket yang diambil">{infoSummaries.map((summary) => <div key={`${summary.assessment_id}-${summary.school_npsn}`} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><p className="font-semibold text-slate-900">{summary.assessment_title}</p>{canChooseNpsn && <p className="mt-1 text-xs text-slate-500">{schools.find((school) => school.npsn === summary.school_npsn)?.name || `NPSN ${summary.school_npsn}`}</p>}<p className="mt-2 text-sm text-slate-600">{summary.session_count} sesi · {summary.student_count.toLocaleString('id-ID')} kuota siswa</p></div>)}</section>}
+                    {schoolSchedules.length === 0 ? <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center"><p className="text-sm text-slate-600">{schedules.length === 0 ? 'Sekolah belum mengambil sesi try out.' : 'Belum ada sesi yang sesuai dengan filter ini.'}</p><button type="button" onClick={() => setBookingModalOpen(true)} className="mt-4 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">Ambil Jadwal</button></div> : (
+                        <section className="space-y-3" aria-label="Daftar sesi yang diambil">
+                            {schoolSchedules.map((schedule) => {
+                                const started = new Date(schedule.starts_at).getTime() <= currentTime;
+                                const ended = new Date(schedule.ends_at).getTime() <= currentTime;
+                                const status = ended ? 'Selesai' : started ? 'Berlangsung' : 'Mendatang';
+                                const formatTime = (value: string) => new Date(value).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' });
+                                return <article key={schedule.id} className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+                                    <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-start sm:justify-between">
+                                        <div><div className="flex flex-wrap items-center gap-2"><h3 className="font-semibold text-slate-900">{schedule.assessment.title}</h3><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${ended ? 'bg-slate-100 text-slate-600' : started ? 'bg-emerald-100 text-emerald-800' : 'bg-indigo-100 text-indigo-800'}`}>{status}</span></div>
+                                            {canChooseNpsn && <p className="mt-1 text-sm text-slate-600">{schools.find((school) => school.npsn === schedule.school_npsn)?.name || `NPSN ${schedule.school_npsn}`} · {schedule.school_npsn}</p>}
+                                            <p className="mt-2 text-sm text-slate-700">{new Date(schedule.starts_at).toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' })}</p>
+                                            <p className="mt-1 text-sm font-semibold text-indigo-700">Sesi {schedule.session_number} · {formatTime(schedule.starts_at)}–{formatTime(schedule.ends_at)} WIB</p>
+                                            <p className="mt-2 text-xs text-slate-500">Diambil oleh {schedule.creator.name} · Kelas {schedule.assessment.grade_level}</p>
+                                        </div>
+                                        <div className="sm:text-right"><p className="text-sm text-slate-600">Kuota sekolah <strong className="text-slate-900">{schedule.student_count} siswa</strong></p><p className="mt-1 text-sm text-slate-600">Sudah masuk <strong className="text-emerald-700">{schedule.participants.length}</strong> · sisa {Math.max(0, schedule.student_count - schedule.participants.length)}</p><button type="button" onClick={() => setExpandedScheduleId(expandedScheduleId === schedule.id ? null : schedule.id)} aria-expanded={expandedScheduleId === schedule.id} className="mt-3 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100">{expandedScheduleId === schedule.id ? 'Tutup peserta' : 'Lihat peserta'}</button></div>
+                                    </div>
+                                    {expandedScheduleId === schedule.id && <div className="border-t border-slate-200 bg-slate-50 p-5">{schedule.participants.length === 0 ? <p className="text-sm text-slate-500">Belum ada siswa yang mulai mengerjakan.</p> : <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{schedule.participants.map((participant) => <div key={participant.id} className="rounded-lg border border-slate-200 bg-white p-3"><p className="text-sm font-semibold text-slate-900">{participant.name}</p><p className="mt-1 text-xs text-slate-500">NISN {participant.student_identifier || '—'}</p><p className="mt-1 text-xs text-slate-500">Masuk {formatTime(participant.pivot.started_at)} WIB</p></div>)}</div>}</div>}
+                                </article>;
+                            })}
+                        </section>
+                    )}
+            </div>
+
+            <button type="button" onClick={() => { setAddScheduleModalOpen(false); setBookingModalOpen(true); }} className="fixed bottom-6 right-4 z-40 inline-flex min-h-14 items-center gap-2 rounded-full bg-orange-500 px-6 py-3.5 text-sm font-bold text-white shadow-lg transition hover:bg-orange-600 focus:outline-none focus:ring-4 focus:ring-orange-200 sm:right-6" aria-haspopup="dialog">
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-5 w-5"><path d="M12 5v14M5 12h14" /></svg>
+                Ambil Jadwal
+            </button>
+
+            <Modal show={bookingModalOpen} maxWidth={addScheduleModalOpen ? 'lg' : '7xl'} closeable={!processing} onClose={() => { setBookingModalOpen(false); setAddScheduleModalOpen(false); }}>
+                {!addScheduleModalOpen ? <>
+                    <div className="sticky top-0 z-20 flex items-start justify-between gap-4 rounded-t-lg border-b border-slate-200 bg-white px-6 py-5">
+                        <div><DialogTitle className="text-lg font-bold text-slate-900">Ambil Jadwal</DialogTitle><p className="mt-1 text-sm text-slate-500">Pilih paket, tanggal, dan sesi untuk sekolah.</p></div>
+                        <button type="button" onClick={() => setBookingModalOpen(false)} aria-label="Tutup popup ambil jadwal" className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-xl text-slate-500 hover:bg-slate-100">×</button>
+                    </div>
+                    <div className="space-y-6 p-4 sm:p-6">
+                <section className="rounded-2xl border border-indigo-200 bg-white p-6 shadow-sm">
+                    <h2 className="font-semibold text-slate-900">1. Pilih paket Try Out Bersama</h2>
+                    <p className="mt-1 text-sm text-slate-500">Pilih paket, lalu tanggal dan sesi yang diizinkan. Kapasitas sesi tetap dihitung bersama seluruh paket.</p>
+                    <label className="mt-4 block text-sm font-medium text-slate-700">Paket ujian
+                        <select value={data.assessment_id || ''} onChange={(event) => selectAssessment(Number(event.target.value))} className="mt-1 block w-full rounded-lg border-slate-300">
+                            <option value="">Pilih paket terlebih dahulu</option>
+                            {assessments.map((assessment) => <option key={assessment.id} value={assessment.id}>{assessment.title} · Kelas {assessment.grade_level}</option>)}
+                        </select>
+                    </label>
+                    <InputError message={errors.assessment_id} className="mt-1" />
+                    {selectedAssessment && <div className="mt-3 rounded-lg bg-indigo-50 p-3 text-sm text-indigo-800">
+                        <p>Periode: {selectedAssessment.starts_at ? new Date(selectedAssessment.starts_at).toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta' }) : 'Tanpa batas mulai'} — {selectedAssessment.ends_at ? new Date(selectedAssessment.ends_at).toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta' }) : 'Tanpa batas akhir'}.</p>
+                        <p className="mt-1">{selectedAssessment.allowed_schedule_dates?.length ? `Rentang tanggal sesi: ${new Date(`${selectedAssessment.allowed_schedule_dates[0]}T00:00:00`).toLocaleDateString('id-ID')} – ${new Date(`${selectedAssessment.allowed_schedule_dates.at(-1)}T00:00:00`).toLocaleDateString('id-ID')}.` : 'Semua hari operasional dalam periode paket dapat dipilih.'}</p>
+                        <p className="mt-1">Setiap siswa hanya dapat mengerjakan paket ini satu kali.</p>
+                    </div>}
+                </section>
+                {selectedAssessment && (
                 <section className="grid gap-4 sm:grid-cols-3">
                     <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><p className="text-sm text-slate-500">Jam operasional</p><p className="mt-2 text-xl font-bold text-slate-900">06:30–16:30</p><p className="mt-1 text-xs text-slate-500">{slots.length} sesi · {capacity.sessionDurationMinutes} menit/sesi</p>{capacity.breakMinutes > 0 && <p className="mt-1 text-xs text-amber-700">Istirahat {capacity.breakMinutes} menit setelah sesi {capacity.breakAfterSession}</p>}</div>
                     <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><p className="text-sm text-slate-500">Kapasitas per sesi</p><p className="mt-2 text-xl font-bold text-emerald-700">{capacity.studentsPerSession.toLocaleString('id-ID')} siswa</p><p className="mt-1 text-xs text-slate-500">Akumulasi kuota yang dipesan sekolah</p></div>
                     <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><p className="text-sm text-slate-500">Kapasitas mingguan</p><p className="mt-2 text-xl font-bold text-indigo-700">{capacity.weekly.toLocaleString('id-ID')} siswa</p><p className="mt-1 text-xs text-slate-500">Senin–Kamis {slots.length} sesi · Jumat {slots.filter((slot) => !fridayExcludedSessions.includes(slot.number)).length} sesi; di luar hari libur</p></div>
                 </section>
+                )}
 
-                {canChooseNpsn && <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"><h2 className="font-semibold text-slate-900">Konfigurasi sesi</h2><p className="mt-1 text-sm text-slate-500">Atur kapasitas, jumlah sesi, durasi, istirahat, dan indikator warna ketersediaan tanggal.</p><div className="mt-5 grid gap-6 lg:grid-cols-2 xl:grid-cols-3"><form onSubmit={(event) => { event.preventDefault(); capacityForm.patch(route('schedules.capacity.update'), { preserveScroll: true }); }} className="rounded-xl border border-slate-200 p-4"><label className="block text-sm font-medium text-slate-700">Maksimal siswa per sesi<input type="number" min={1} max={100000} value={capacityForm.data.student_capacity} onChange={(event) => capacityForm.setData('student_capacity', Number(event.target.value))} className="mt-2 block w-full rounded-lg border-slate-300" /><InputError message={capacityForm.errors.student_capacity} className="mt-1" /></label><p className="mt-2 text-xs text-slate-500">Penurunan kapasitas mengurangi kuota booking dari pendaftar terakhir pada setiap sesi yang belum berakhir. Booking dengan kuota 0 dibatalkan. Kuota peserta yang sudah mulai ujian tetap dilindungi.</p><button disabled={capacityForm.processing} className="mt-3 rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{capacityForm.processing ? 'Menyimpan...' : 'Simpan kapasitas'}</button></form><form onSubmit={(event) => { event.preventDefault(); durationForm.patch(route('schedules.duration.update'), { preserveScroll: true }); }} className="rounded-xl border border-slate-200 p-4"><h3 className="font-semibold text-slate-800">Sesi dan istirahat</h3>
-                            <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                                <label className="text-sm font-medium text-slate-700">Jumlah sesi per hari<input type="number" min={1} max={20} value={durationForm.data.session_count} onChange={(event) => durationForm.setData('session_count', Number(event.target.value))} className="mt-2 block w-full rounded-lg border-slate-300" /><InputError message={durationForm.errors.session_count} className="mt-1" /></label>
-                                <label className="text-sm font-medium text-slate-700">Durasi satu sesi (menit)<input type="number" min={30} max={600} value={durationForm.data.session_duration_minutes} onChange={(event) => durationForm.setData('session_duration_minutes', Number(event.target.value))} className="mt-2 block w-full rounded-lg border-slate-300" /><InputError message={durationForm.errors.session_duration_minutes} className="mt-1" /></label>
-                                <label className="text-sm font-medium text-slate-700">Istirahat (menit)<input type="number" min={0} max={570} value={durationForm.data.break_minutes} onChange={(event) => durationForm.setData('break_minutes', Number(event.target.value))} className="mt-2 block w-full rounded-lg border-slate-300" /><span className="mt-1 block text-xs text-slate-500">Isi 0 untuk tanpa istirahat.</span><InputError message={durationForm.errors.break_minutes} className="mt-1" /></label>
-                                <label className="text-sm font-medium text-slate-700">Istirahat setelah sesi<input type="number" min={1} max={Math.max(1, durationForm.data.session_count - 1)} disabled={durationForm.data.break_minutes === 0} value={durationForm.data.break_after_session} onChange={(event) => durationForm.setData('break_after_session', Number(event.target.value))} className="mt-2 block w-full rounded-lg border-slate-300 disabled:bg-slate-100" /><InputError message={durationForm.errors.break_after_session} className="mt-1" /></label>
-                            </div>
-                            <p className="mt-3 text-xs text-slate-500">Mulai 06:30, selesai paling lambat 16:30. Jadwal mendatang ikut diperbarui saat disimpan. Khusus Jumat, sesi 3 ditiadakan untuk salat Jumat; jam sesi berikutnya tetap.</p>
-                            {configuredMinutes > 600 && <p role="alert" className="mt-2 text-sm text-rose-600">Total sesi dan istirahat melebihi jam operasional.</p>}
-                            {durationForm.data.break_minutes > 0 && durationForm.data.break_after_session >= durationForm.data.session_count && <p role="alert" className="mt-2 text-sm text-rose-600">Tempatkan istirahat sebelum sesi terakhir.</p>}
-                            <div className="mt-3 flex gap-2 text-xs"><button type="button" onClick={() => setPreviewFriday(false)} aria-pressed={!previewFriday} className={`rounded-lg px-3 py-2 ${!previewFriday ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-100 text-slate-600'}`}>Senin–Kamis</button><button type="button" onClick={() => setPreviewFriday(true)} aria-pressed={previewFriday} className={`rounded-lg px-3 py-2 ${previewFriday ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-100 text-slate-600'}`}>Jumat</button></div>
-                            <div className="mt-3 space-y-1 rounded-lg bg-slate-50 p-3 text-xs text-slate-600" aria-label="Pratinjau sesi">
-                                {previewSlots.map((slot) => <div key={slot.number}>{previewFriday && fridayExcludedSessions.includes(slot.number) ? <p className="py-1 font-semibold text-amber-700">Salat Jumat · Sesi {slot.number} ditiadakan ({slot.label})</p> : <p>Sesi {slot.number}: {slot.label}</p>}{durationForm.data.break_minutes > 0 && slot.number === durationForm.data.break_after_session && slot.number < durationForm.data.session_count && <p className="py-1 font-semibold text-amber-700">Istirahat {durationForm.data.break_minutes} menit</p>}</div>)}
-                            </div>
-                            <button disabled={durationForm.processing || configuredMinutes > 600 || (durationForm.data.break_minutes > 0 && durationForm.data.break_after_session >= durationForm.data.session_count)} className="mt-3 rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{durationForm.processing ? 'Menyimpan...' : 'Simpan sesi dan istirahat'}</button></form><form onSubmit={(event) => { event.preventDefault(); thresholdForm.patch(route('schedules.thresholds.update'), { preserveScroll: true }); }} className="rounded-xl border border-slate-200 p-4"><p className="text-sm font-medium text-slate-700">Ambang warna tanggal</p><div className="mt-2 grid grid-cols-2 gap-3"><label className="text-xs text-slate-600">Hijau sampai (%)<input type="number" min={1} max={98} value={thresholdForm.data.green_threshold} onChange={(event) => thresholdForm.setData('green_threshold', Number(event.target.value))} className="mt-1 block w-full rounded-lg border-slate-300" /></label><label className="text-xs text-slate-600">Kuning sampai (%)<input type="number" min={2} max={99} value={thresholdForm.data.yellow_threshold} onChange={(event) => thresholdForm.setData('yellow_threshold', Number(event.target.value))} className="mt-1 block w-full rounded-lg border-slate-300" /></label></div><InputError message={thresholdForm.errors.green_threshold || thresholdForm.errors.yellow_threshold} className="mt-1" /><p className="mt-1 text-xs text-slate-500">Di atas batas kuning menjadi merah; 100% tetap abu-abu.</p><button disabled={thresholdForm.processing} className="mt-3 rounded-lg bg-orange-500 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{thresholdForm.processing ? 'Menyimpan...' : 'Simpan warna'}</button></form></div></section>}
 
-                {scheduleSummaries.length > 0 && <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"><div><h2 className="font-semibold text-slate-900">Ringkasan paket yang diambil</h2><p className="mt-1 text-sm text-slate-500">Akumulasi sesi dan jumlah siswa yang sudah dipesan.</p></div><div className="mt-4 grid gap-3 lg:grid-cols-2 xl:grid-cols-3">{scheduleSummaries.map((summary) => <div key={`${summary.assessment_id}-${summary.school_npsn}`} className="rounded-xl border border-slate-200 bg-slate-50 p-4"><p className="font-semibold text-slate-900">{summary.assessment_title}</p>{canChooseNpsn && <p className="mt-1 font-mono text-xs text-indigo-700">NPSN {summary.school_npsn}</p>}<p className="mt-3 text-sm text-slate-600"><strong className="text-slate-900">{summary.session_count} sesi</strong> · total <strong className="text-emerald-700">{summary.student_count.toLocaleString('id-ID')} siswa</strong></p></div>)}</div></section>}
 
+
+
+                {selectedAssessment && (
                 <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
                     <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                        <div><h2 className="font-semibold text-slate-900">Daftar jadwal</h2><p className="mt-1 text-sm text-slate-500">Sabtu/Minggu, libur nasional, dan cuti bersama tidak tersedia. Khusus Jumat, sesi 3 ditiadakan untuk salat Jumat.</p></div>
+                        <div><h2 className="font-semibold text-slate-900">2. Pilih tanggal dan sesi</h2><p className="mt-1 text-sm text-slate-500">Sabtu/Minggu, libur nasional, dan cuti bersama tidak tersedia. Khusus Jumat, sesi 3 ditiadakan untuk salat Jumat.</p></div>
                         <Popover className="relative">
                             <PopoverButton onClick={() => setCalendarMonth(`${scheduleListDate.slice(0, 7)}-01`)} className="inline-flex min-w-44 items-center justify-between gap-4 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-800 shadow-sm hover:bg-slate-50">
                                 <span>{new Date(`${scheduleListDate}T00:00:00`).toLocaleDateString('id-ID')}</span>
@@ -217,7 +337,7 @@ export default function Index({ assessments, schedules, scheduleSummaries, sessi
                                         const disabled = weekend || dateStatus.full;
                                         const selected = dateValue === scheduleListDate;
 
-                                        return <button key={dateValue} type="button" disabled={disabled} title={unavailableDateReason(dateValue) ?? (dateStatus.full ? 'Semua sesi penuh' : `${Math.round(dateStatus.percentage)}% terisi`)} onClick={() => { setScheduleListDate(dateValue); setExpandedScheduleId(null); setExpandedSessionNumber(null); close(); }} className={`relative aspect-square rounded-lg border text-sm font-semibold transition ${disabled ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400' : availabilityClasses(dateStatus.percentage, false)} ${outsideMonth ? 'opacity-40' : ''} ${selected ? 'ring-2 ring-indigo-500 ring-offset-1' : ''}`}>{date.getDate()}</button>;
+                                        return <button key={dateValue} type="button" disabled={disabled} title={unavailableDateReason(dateValue) ?? (dateStatus.unavailable ? 'Tidak ada sesi yang sesuai dengan periode paket' : dateStatus.full ? 'Semua sesi penuh' : `${Math.round(dateStatus.percentage)}% terisi`)} onClick={() => { setScheduleListDate(dateValue); setExpandedScheduleId(null); setExpandedSessionNumber(null); close(); }} className={`relative aspect-square rounded-lg border text-sm font-semibold transition ${disabled ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400' : availabilityClasses(dateStatus.percentage, false)} ${outsideMonth ? 'opacity-40' : ''} ${selected ? 'ring-2 ring-indigo-500 ring-offset-1' : ''}`}>{date.getDate()}</button>;
                                     })}</div>
                                 </>}
                             </PopoverPanel>
@@ -233,14 +353,14 @@ export default function Index({ assessments, schedules, scheduleSummaries, sessi
                             const weekend = [0, 6].includes(date.getDay());
                             const disabled = weekend || dateStatus.full;
 
-                            return <button key={dateOption} type="button" disabled={disabled} title={unavailableDateReason(dateOption) ?? (dateStatus.full ? 'Semua sesi penuh' : `${Math.round(dateStatus.percentage)}% terisi`)} onClick={() => { setScheduleListDate(dateOption); setExpandedScheduleId(null); setExpandedSessionNumber(null); }} className={`min-w-28 shrink-0 snap-center rounded-lg border px-2 py-2 text-center sm:min-w-0 transition ${disabled ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400' : availabilityClasses(dateStatus.percentage, false)} ${selected ? 'ring-2 ring-indigo-500 ring-offset-1' : ''}`}>
+                            return <button key={dateOption} type="button" disabled={disabled} title={unavailableDateReason(dateOption) ?? (dateStatus.unavailable ? 'Tidak ada sesi yang sesuai dengan periode paket' : dateStatus.full ? 'Semua sesi penuh' : `${Math.round(dateStatus.percentage)}% terisi`)} onClick={() => { setScheduleListDate(dateOption); setExpandedScheduleId(null); setExpandedSessionNumber(null); }} className={`min-w-28 shrink-0 snap-center rounded-lg border px-2 py-2 text-center sm:min-w-0 transition ${disabled ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400' : availabilityClasses(dateStatus.percentage, false)} ${selected ? 'ring-2 ring-indigo-500 ring-offset-1' : ''}`}>
                                 <span className="flex items-baseline justify-center gap-1 truncate">
                                     <span className="text-[10px] font-semibold uppercase sm:text-xs">{date.toLocaleDateString('id-ID', { weekday: 'short' })}</span>
                                     <span className="text-base font-bold">{date.getDate()}</span>
                                     <span className="text-[10px] sm:text-xs">{date.toLocaleDateString('id-ID', { month: 'short' })}</span>
                                 </span>
                                 <span className="mt-1 block truncate border-t border-current/20 pt-1 text-[9px] font-semibold sm:text-[11px]">
-                                    {dateStatus.full ? 'Semua sesi penuh' : weekend ? 'Tidak tersedia' : `${dateStatus.remainingSessions} sesi · ${dateStatus.remainingQuota.toLocaleString('id-ID')} kuota`}
+                                    {dateStatus.unavailable ? 'Tidak tersedia' : dateStatus.full ? 'Semua sesi penuh' : weekend ? 'Tidak tersedia' : `${dateStatus.remainingSessions} sesi · ${dateStatus.remainingQuota.toLocaleString('id-ID')} kuota`}
                                 </span>
                             </button>;
                         })}</div>
@@ -254,12 +374,14 @@ export default function Index({ assessments, schedules, scheduleSummaries, sessi
                             const remaining = unavailable ? 0 : Math.max(0, capacity.studentsPerSession - used);
                             const percentage = Math.min(100, Math.round((used / capacity.studentsPerSession) * 100));
                             const [startTime, endTime] = slot.label.split('–');
+                            const ongoing = !unavailable && new Date(`${scheduleListDate}T${startTime}:00+07:00`).getTime() <= currentTime;
+                            const remainingMinutes = Math.max(0, Math.ceil((new Date(`${scheduleListDate}T${endTime}:00+07:00`).getTime() - currentTime) / 60000));
 
                             return <article key={slot.number} className="overflow-hidden rounded-xl border border-slate-200 bg-white transition hover:border-orange-200 hover:shadow-sm">
                                 <div className="grid items-center gap-4 p-4 sm:grid-cols-[100px_minmax(0,1fr)_auto] sm:px-5">
-                                    <div><p className="text-xs font-bold uppercase tracking-wide text-orange-600">Sesi {slot.number}</p><p className="mt-1 text-xs text-slate-500">{capacity.sessionDurationMinutes} menit</p></div>
+                                    <div><p className="text-xs font-bold uppercase tracking-wide text-orange-600">Sesi {slot.number}</p><p className="mt-1 text-xs text-slate-500">{ongoing ? `Berlangsung · sisa ${remainingMinutes} menit` : `${capacity.sessionDurationMinutes} menit`}</p></div>
                                     <div className="flex items-center gap-3"><div><p className="text-xl font-bold text-slate-900">{startTime}</p><p className="text-xs text-slate-500">Mulai</p></div><div className="min-w-12 flex-1"><div className="flex items-center"><span className="h-2 w-2 rounded-full border-2 border-orange-500 bg-white" /><span className="h-px flex-1 bg-slate-300" /><span className="text-sm text-orange-500">›</span></div></div><div className="text-right"><p className="text-xl font-bold text-slate-900">{endTime}</p><p className="text-xs text-slate-500">Selesai</p></div></div>
-                                    <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-end sm:text-right"><span className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${remaining > 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>{unavailable ? (unavailableDateReason(scheduleListDate) ? 'Tidak tersedia · Hari libur' : 'Ditiadakan · Salat Jumat') : remaining > 0 ? `Sisa ${remaining.toLocaleString('id-ID')} dari ${capacity.studentsPerSession.toLocaleString('id-ID')}` : 'Kuota penuh'}</span>{bookings.length > 0 && <button type="button" onClick={() => { setExpandedSessionNumber(expandedSessionNumber === slot.number ? null : slot.number); setExpandedScheduleId(null); }} className="shrink-0 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100">{expandedSessionNumber === slot.number ? 'Sembunyikan' : `Lihat booking (${bookings.length})`}</button>}{remaining > 0 && assessments.length > 0 && <button type="button" onClick={() => openAddScheduleModal(slot.number)} className="shrink-0 rounded-lg bg-orange-500 px-3 py-2 text-xs font-semibold text-white transition hover:bg-orange-600">+ Tambah</button>}</div>
+                                    <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-end sm:text-right"><span className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${remaining > 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>{unavailable ? ('Tidak tersedia untuk paket ini') : remaining > 0 ? `Sisa ${remaining.toLocaleString('id-ID')} dari ${capacity.studentsPerSession.toLocaleString('id-ID')}` : 'Kuota penuh'}</span>{bookings.length > 0 && <button type="button" onClick={() => { setExpandedSessionNumber(expandedSessionNumber === slot.number ? null : slot.number); setExpandedScheduleId(null); }} className="shrink-0 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100">{expandedSessionNumber === slot.number ? 'Sembunyikan' : `Lihat booking (${bookings.length})`}</button>}{remaining > 0 && assessments.length > 0 && <button type="button" onClick={() => openAddScheduleModal(slot.number)} className="shrink-0 rounded-lg bg-orange-500 px-3 py-2 text-xs font-semibold text-white transition hover:bg-orange-600">+ Tambah</button>}</div>
                                 </div>
                                 {capacity.breakMinutes > 0 && slot.number === capacity.breakAfterSession && slot.number < slots.length && <p className="border-t border-amber-100 bg-amber-50 px-5 py-2 text-xs font-semibold text-amber-800">Istirahat {capacity.breakMinutes} menit setelah sesi {slot.number}</p>}
                                 {unavailable && bookings.length > 0 && <p className="border-t border-amber-100 bg-amber-50 px-5 py-2 text-xs text-amber-800">Pemesanan lama pada tanggal atau sesi ini perlu dipindahkan ke jadwal lain.</p>}
@@ -284,14 +406,30 @@ export default function Index({ assessments, schedules, scheduleSummaries, sessi
                         })}
                     </div>
                 </section>
-            </div>
+                )}
 
-            <Modal show={addScheduleModalOpen} maxWidth="lg" onClose={() => setAddScheduleModalOpen(false)}>
+                {canChooseNpsn && <details className="rounded-xl border border-slate-200 bg-white"><summary className="cursor-pointer px-5 py-4 text-sm font-semibold text-slate-700">Konfigurasi sesi</summary><section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"><h2 className="font-semibold text-slate-900">Konfigurasi sesi</h2><p className="mt-1 text-sm text-slate-500">Atur kapasitas, jumlah sesi, durasi, istirahat, dan indikator warna ketersediaan tanggal.</p><div className="mt-5 grid gap-6 lg:grid-cols-2 xl:grid-cols-3"><form onSubmit={(event) => { event.preventDefault(); capacityForm.patch(route('schedules.capacity.update'), { preserveScroll: true }); }} className="rounded-xl border border-slate-200 p-4"><label className="block text-sm font-medium text-slate-700">Maksimal siswa per sesi<input type="number" min={1} max={100000} value={capacityForm.data.student_capacity} onChange={(event) => capacityForm.setData('student_capacity', Number(event.target.value))} className="mt-2 block w-full rounded-lg border-slate-300" /><InputError message={capacityForm.errors.student_capacity} className="mt-1" /></label><p className="mt-2 text-xs text-slate-500">Penurunan kapasitas mengurangi kuota booking dari pendaftar terakhir pada setiap sesi yang belum berakhir. Booking dengan kuota 0 dibatalkan. Kuota peserta yang sudah mulai ujian tetap dilindungi.</p><button disabled={capacityForm.processing} className="mt-3 rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{capacityForm.processing ? 'Menyimpan...' : 'Simpan kapasitas'}</button></form><form onSubmit={(event) => { event.preventDefault(); durationForm.patch(route('schedules.duration.update'), { preserveScroll: true }); }} className="rounded-xl border border-slate-200 p-4"><h3 className="font-semibold text-slate-800">Sesi dan istirahat</h3>
+                            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                                <label className="text-sm font-medium text-slate-700">Jumlah sesi per hari<input type="number" min={1} max={20} value={durationForm.data.session_count} onChange={(event) => durationForm.setData('session_count', Number(event.target.value))} className="mt-2 block w-full rounded-lg border-slate-300" /><InputError message={durationForm.errors.session_count} className="mt-1" /></label>
+                                <label className="text-sm font-medium text-slate-700">Durasi satu sesi (menit)<input type="number" min={30} max={600} value={durationForm.data.session_duration_minutes} onChange={(event) => durationForm.setData('session_duration_minutes', Number(event.target.value))} className="mt-2 block w-full rounded-lg border-slate-300" /><InputError message={durationForm.errors.session_duration_minutes} className="mt-1" /></label>
+                                <label className="text-sm font-medium text-slate-700">Istirahat (menit)<input type="number" min={0} max={570} value={durationForm.data.break_minutes} onChange={(event) => durationForm.setData('break_minutes', Number(event.target.value))} className="mt-2 block w-full rounded-lg border-slate-300" /><span className="mt-1 block text-xs text-slate-500">Isi 0 untuk tanpa istirahat.</span><InputError message={durationForm.errors.break_minutes} className="mt-1" /></label>
+                                <label className="text-sm font-medium text-slate-700">Istirahat setelah sesi<input type="number" min={1} max={Math.max(1, durationForm.data.session_count - 1)} disabled={durationForm.data.break_minutes === 0} value={durationForm.data.break_after_session} onChange={(event) => durationForm.setData('break_after_session', Number(event.target.value))} className="mt-2 block w-full rounded-lg border-slate-300 disabled:bg-slate-100" /><InputError message={durationForm.errors.break_after_session} className="mt-1" /></label>
+                            </div>
+                            <p className="mt-3 text-xs text-slate-500">Mulai 06:30, selesai paling lambat 16:30. Jadwal mendatang ikut diperbarui saat disimpan. Khusus Jumat, sesi 3 ditiadakan untuk salat Jumat; jam sesi berikutnya tetap.</p>
+                            {configuredMinutes > 600 && <p role="alert" className="mt-2 text-sm text-rose-600">Total sesi dan istirahat melebihi jam operasional.</p>}
+                            {durationForm.data.break_minutes > 0 && durationForm.data.break_after_session >= durationForm.data.session_count && <p role="alert" className="mt-2 text-sm text-rose-600">Tempatkan istirahat sebelum sesi terakhir.</p>}
+                            <div className="mt-3 flex gap-2 text-xs"><button type="button" onClick={() => setPreviewFriday(false)} aria-pressed={!previewFriday} className={`rounded-lg px-3 py-2 ${!previewFriday ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-100 text-slate-600'}`}>Senin–Kamis</button><button type="button" onClick={() => setPreviewFriday(true)} aria-pressed={previewFriday} className={`rounded-lg px-3 py-2 ${previewFriday ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-100 text-slate-600'}`}>Jumat</button></div>
+                            <div className="mt-3 space-y-1 rounded-lg bg-slate-50 p-3 text-xs text-slate-600" aria-label="Pratinjau sesi">
+                                {previewSlots.map((slot) => <div key={slot.number}>{previewFriday && fridayExcludedSessions.includes(slot.number) ? <p className="py-1 font-semibold text-amber-700">Salat Jumat · Sesi {slot.number} ditiadakan ({slot.label})</p> : <p>Sesi {slot.number}: {slot.label}</p>}{durationForm.data.break_minutes > 0 && slot.number === durationForm.data.break_after_session && slot.number < durationForm.data.session_count && <p className="py-1 font-semibold text-amber-700">Istirahat {durationForm.data.break_minutes} menit</p>}</div>)}
+                            </div>
+                            <button disabled={durationForm.processing || configuredMinutes > 600 || (durationForm.data.break_minutes > 0 && durationForm.data.break_after_session >= durationForm.data.session_count)} className="mt-3 rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{durationForm.processing ? 'Menyimpan...' : 'Simpan sesi dan istirahat'}</button></form><form onSubmit={(event) => { event.preventDefault(); thresholdForm.patch(route('schedules.thresholds.update'), { preserveScroll: true }); }} className="rounded-xl border border-slate-200 p-4"><p className="text-sm font-medium text-slate-700">Ambang warna tanggal</p><div className="mt-2 grid grid-cols-2 gap-3"><label className="text-xs text-slate-600">Hijau sampai (%)<input type="number" min={1} max={98} value={thresholdForm.data.green_threshold} onChange={(event) => thresholdForm.setData('green_threshold', Number(event.target.value))} className="mt-1 block w-full rounded-lg border-slate-300" /></label><label className="text-xs text-slate-600">Kuning sampai (%)<input type="number" min={2} max={99} value={thresholdForm.data.yellow_threshold} onChange={(event) => thresholdForm.setData('yellow_threshold', Number(event.target.value))} className="mt-1 block w-full rounded-lg border-slate-300" /></label></div><InputError message={thresholdForm.errors.green_threshold || thresholdForm.errors.yellow_threshold} className="mt-1" /><p className="mt-1 text-xs text-slate-500">Di atas batas kuning menjadi merah; 100% tetap abu-abu.</p><button disabled={thresholdForm.processing} className="mt-3 rounded-lg bg-orange-500 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{thresholdForm.processing ? 'Menyimpan...' : 'Simpan warna'}</button></form></div></section></details>}
+                    </div>
+                </> : (
                 <form onSubmit={submit}>
                     <div className="border-b border-slate-200 px-6 py-5">
                         <div className="flex items-start justify-between gap-4">
-                            <div><h2 className="text-lg font-bold text-slate-900">Tambah jadwal sesi</h2><p className="mt-1 text-sm text-slate-500">Pilih paket dan tentukan jumlah siswa untuk sesi ini.</p></div>
-                            <button type="button" onClick={() => setAddScheduleModalOpen(false)} className="rounded-lg p-1 text-xl leading-none text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Tutup popup">×</button>
+                            <div><DialogTitle className="text-lg font-bold text-slate-900">3. Tentukan jumlah peserta</DialogTitle><p className="mt-1 text-sm text-slate-500">Pilih paket dan tentukan jumlah siswa untuk sesi ini.</p></div>
+                            <button type="button" onClick={() => { setBookingModalOpen(false); setAddScheduleModalOpen(false); }} disabled={processing} className="rounded-lg p-1 text-xl leading-none text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Tutup popup">×</button>
                         </div>
                     </div>
                     <div className="space-y-4 px-6 py-5">
@@ -299,17 +437,20 @@ export default function Index({ assessments, schedules, scheduleSummaries, sessi
                             <div><p className="text-xs text-slate-500">Tanggal</p><p className="mt-1 font-semibold text-slate-900">{new Date(`${data.scheduled_date}T00:00:00`).toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p></div>
                             <div><p className="text-xs text-slate-500">Sesi</p><p className="mt-1 font-semibold text-slate-900">Sesi {data.session_number} · {slots.find((slot) => slot.number === data.session_number)?.label}</p></div>
                         </div>
+                        {modalSessionStarted && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Sesi sudah berlangsung. Waktu pengerjaan mengikuti sisa sesi, maksimal {Math.ceil((modalEndsAt - currentTime) / 60000)} menit dan berakhir pukul {modalSlot?.label.split('–')[1]} WIB.</p>}
+                        {modalSessionEnded && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">Sesi sudah berakhir. Tutup formulir dan pilih sesi lain.</p>}
                         <InputError message={errors.scheduled_date || errors.session_number} />
-                        <label className="block text-sm font-medium text-slate-700">Paket ujian<select value={data.assessment_id} onChange={(event) => setData('assessment_id', Number(event.target.value))} className="mt-1 block w-full rounded-lg border-slate-300">{assessments.map((assessment) => <option key={assessment.id} value={assessment.id}>{assessment.title} · Kelas {assessment.grade_level}</option>)}</select><InputError message={errors.assessment_id} className="mt-1" /></label>
+                        <div className="rounded-lg bg-indigo-50 p-3 text-sm font-semibold text-indigo-800">{selectedAssessment?.title} · Kelas {selectedAssessment?.grade_level}</div>
                         {canChooseNpsn && <label className="block text-sm font-medium text-slate-700">NPSN tujuan<input type="text" inputMode="numeric" maxLength={8} list="registered-school-npsn-modal" value={data.school_npsn} onChange={(event) => setData('school_npsn', event.target.value.replace(/\D/g, '').slice(0, 8))} placeholder="8 digit NPSN" className="mt-1 block w-full rounded-lg border-slate-300 font-mono" /><datalist id="registered-school-npsn-modal">{schools.map((school) => <option key={school.npsn} value={school.npsn}>{school.name}</option>)}</datalist><InputError message={errors.school_npsn} className="mt-1" /></label>}
                         {!canChooseNpsn && <div className="rounded-lg bg-indigo-50 px-4 py-3 text-sm text-indigo-800">NPSN sekolah: <strong className="font-mono">{schoolNpsn}</strong></div>}
-                        <label className="block text-sm font-medium text-slate-700">Siswa / sesi<input type="text" inputMode="numeric" pattern="[0-9]*" maxLength={6} value={data.student_count || ''} onChange={(event) => setData('student_count', Number(event.target.value.replace(/\D/g, '').slice(0, 6)))} placeholder="Contoh: 20" className="mt-1 block w-full rounded-lg border-slate-300" /><InputError message={errors.student_count} className="mt-1" /></label>
+                        <label className="block text-sm font-medium text-slate-700">Siswa / sesi<input autoFocus type="text" inputMode="numeric" pattern="[0-9]*" maxLength={6} value={data.student_count || ''} onChange={(event) => setData('student_count', Number(event.target.value.replace(/\D/g, '').slice(0, 6)))} placeholder="Contoh: 20" className="mt-1 block w-full rounded-lg border-slate-300" /><InputError message={errors.student_count} className="mt-1" /></label>
                     </div>
                     <div className="flex justify-end gap-3 border-t border-slate-200 bg-slate-50 px-6 py-4">
-                        <button type="button" onClick={() => setAddScheduleModalOpen(false)} className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">Batal</button>
-                        <button disabled={processing} className="rounded-lg bg-orange-500 px-5 py-2.5 text-sm font-semibold text-white hover:bg-orange-600 disabled:opacity-50">{processing ? 'Menyimpan...' : 'Tambah sesi'}</button>
+                        <button type="button" onClick={() => setAddScheduleModalOpen(false)} disabled={processing} className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">Kembali pilih sesi</button>
+                        <button disabled={processing || modalSessionEnded} className="rounded-lg bg-orange-500 px-5 py-2.5 text-sm font-semibold text-white hover:bg-orange-600 disabled:opacity-50">{processing ? 'Menyimpan...' : 'Tambah sesi'}</button>
                     </div>
                 </form>
+                )}
             </Modal>
         </AuthenticatedLayout>
     );

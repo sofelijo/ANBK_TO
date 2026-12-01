@@ -13,16 +13,19 @@ use App\Models\Question;
 use App\Models\Subject;
 use App\Models\User;
 use App\Notifications\ActionNotification;
+use App\Services\AuditLogger;
 use App\Services\NotificationAudience;
 use App\Services\QuestionOrderService;
 use App\Services\QuestionSnapshotService;
 use App\Services\QuestionVerificationService;
 use App\Services\StudentQuestionPresenter;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -365,8 +368,8 @@ class AssessmentController extends Controller
                 'grade_level' => $assessment->grade_level,
                 'duration_minutes' => $assessment->duration_minutes,
                 'status' => $assessment->status,
-                'starts_at' => $assessment->starts_at?->translatedFormat('d M Y H:i'),
-                'ends_at' => $assessment->ends_at?->translatedFormat('d M Y H:i'),
+                'starts_at' => $assessment->starts_at?->translatedFormat('d M Y'),
+                'ends_at' => $assessment->ends_at?->translatedFormat('d M Y'),
                 'subject' => $assessment->subject ? [
                     'id' => $assessment->subject->id,
                     'name' => $assessment->subject->name,
@@ -417,6 +420,17 @@ class AssessmentController extends Controller
         QuestionOrderService $questionOrder,
     ): Response {
         $this->ensureDraftsAccessible($request, $assessment);
+        $previews = collect($request->session()->get('assessment_previews', []))
+            ->filter(fn (array $entry): bool => ($entry['expires_at'] ?? 0) > now()->timestamp);
+        if (! $request->boolean('restart')) {
+            $token = $previews->keys()->last(fn (string $key): bool => $previews[$key]['user_id'] === $request->user()->id
+                && $previews[$key]['assessment_id'] === $assessment->id
+                && isset($previews[$key]['attempt'], $previews[$key]['deadline'])
+                && ! isset($previews[$key]['result']));
+            if ($token !== null) {
+                return $this->renderPreview($request, $assessment, $token, $previews[$token]);
+            }
+        }
         $assessment->load(['questions.options', 'questions.competency.subject']);
         abort_if($assessment->questions->isEmpty(), 409, 'Tambahkan soal sebelum membuka pratinjau siswa.');
 
@@ -430,21 +444,58 @@ class AssessmentController extends Controller
             $questions = $questionOrder->shuffle($questions, $previewKey);
         }
 
+        $token = (string) Str::uuid();
+        $previews = $previews->take(-9)->all();
+        $previews[$token] = [
+            'user_id' => $request->user()->id,
+            'assessment_id' => $assessment->id,
+            'title' => $assessment->title,
+            'expires_at' => now()->addDay()->timestamp,
+            'deadline' => now()->addMinutes($assessment->duration_minutes)->timestamp,
+            'answers' => [],
+            'questions' => $questions->values()->map(fn (Question $question, int $index): array => [
+                'id' => $question->id,
+                'position' => $index + 1,
+                'points' => (float) $question->pivot->points,
+                'snapshot' => $snapshotService->forQuestion($question),
+                'competency' => $question->competency->only(['id', 'code', 'domain', 'name']),
+            ])->all(),
+        ];
+        $previews[$token]['attempt'] = [
+            'public_id' => "assessment-preview:{$request->user()->id}:{$token}",
+            'remaining_seconds' => $assessment->duration_minutes * 60,
+            'assessment' => [
+                'title' => $assessment->title,
+                'duration_minutes' => $assessment->duration_minutes,
+                'type_label' => config("assessment.types.{$assessment->assessmentType()}", 'Try Out Adaptif'),
+                'show_navigation' => (bool) data_get($settings, 'show_navigation', true),
+                'require_all_answers' => (bool) data_get($settings, 'require_all_answers', false),
+            ],
+            'questions' => $questions->values()->map(fn (Question $question, int $questionIndex): array => app(StudentQuestionPresenter::class)
+                ->present($question, $questionIndex, $previewKey, $shuffleOptions, null))->all(),
+        ];
+        $request->session()->put('assessment_previews', $previews);
+
+        return $this->renderPreview($request, $assessment, $token, $previews[$token]);
+    }
+
+    private function renderPreview(Request $request, Assessment $assessment, string $token, array $preview): Response
+    {
+        $attempt = $preview['attempt'];
+        $attempt['remaining_seconds'] = max(0, $preview['deadline'] - now()->timestamp);
+        $attempt['answer_versions'] = collect($preview['answers'])->map(fn (array $answer): int => $answer['version'])->all();
+        $attempt['questions'] = array_map(function (array $question) use ($preview): array {
+            $question['response'] = $preview['answers'][$question['id']]['response'] ?? null;
+
+            return $question;
+        }, $attempt['questions']);
+
         return Inertia::render('Attempts/Show', [
             'preview' => true,
-            'attempt' => [
-                'public_id' => $previewKey,
-                'remaining_seconds' => $assessment->duration_minutes * 60,
-                'assessment' => [
-                    'title' => $assessment->title,
-                    'duration_minutes' => $assessment->duration_minutes,
-                    'type_label' => config("assessment.types.{$assessment->assessmentType()}", 'Try Out Adaptif'),
-                    'show_navigation' => (bool) data_get($settings, 'show_navigation', true),
-                    'require_all_answers' => (bool) data_get($settings, 'require_all_answers', false),
-                ],
-                'questions' => $questions->values()->map(fn (Question $question, int $questionIndex): array => app(StudentQuestionPresenter::class)
-                    ->present($question, $questionIndex, $previewKey, $shuffleOptions, null)),
-            ],
+            'timedPreview' => true,
+            'previewSubmitUrl' => route('assessments.preview.submit', [$assessment, $token]),
+            'previewSaveUrl' => route('assessments.preview.answers', [$assessment, $token]),
+            'attempt' => $attempt,
         ]);
     }
 
@@ -525,7 +576,7 @@ class AssessmentController extends Controller
                 && $questions->isNotEmpty()
                 && $questions->every(fn (Question $question): bool => $this->questionCanBeAttached($request, $assessment, $question)),
                 422,
-                $request->user()->hasRole(UserRole::Admin) ? 'Bundel memuat soal yang diarsipkan, digantikan, atau tidak sesuai dengan paket.' : 'Seluruh soal dalam bundel harus sudah terbit dan sesuai dengan paket.',
+                'Bundel tidak boleh memuat soal draft, arsip, soal yang digantikan, atau soal yang tidak sesuai dengan paket.',
             );
 
             $attachedIds = $assessment->questions()->pluck('questions.id');
@@ -548,7 +599,7 @@ class AssessmentController extends Controller
         }
 
         $question = Question::findOrFail($data['question_id']);
-        abort_unless($this->questionCanBeAttached($request, $assessment, $question), 422, 'Soal tidak sesuai dengan paket.');
+        abort_unless($this->questionCanBeAttached($request, $assessment, $question), 422, 'Soal draft tidak boleh dimasukkan ke paket. Pastikan status dan jenjang soal sesuai dengan paket.');
 
         if (! $assessment->questions()->where('question_id', $question->id)->exists()) {
             $nextPosition = ((int) $assessment->questions()->max('assessment_question.position')) + 1;
@@ -574,7 +625,7 @@ class AssessmentController extends Controller
     private function attachableQuestionStatuses(Request $request): array
     {
         return $request->user()->hasRole(UserRole::Admin)
-            ? [QuestionStatus::Draft, QuestionStatus::Review, QuestionStatus::Published]
+            ? [QuestionStatus::Review, QuestionStatus::Published]
             : [QuestionStatus::Published];
     }
 
@@ -610,8 +661,9 @@ class AssessmentController extends Controller
                 'competency_rows' => data_get($settings, 'competency_rows', []),
                 'blueprint_rows' => data_get($settings, 'blueprint_rows', []),
                 'competency_slots' => $assessment->competency_slots ?? [],
-                'starts_at' => $assessment->starts_at?->format('Y-m-d\TH:i') ?? '',
-                'ends_at' => $assessment->ends_at?->format('Y-m-d\TH:i') ?? '',
+                'starts_at' => $assessment->starts_at?->format('Y-m-d') ?? '',
+                'ends_at' => $assessment->ends_at?->format('Y-m-d') ?? '',
+                'allowed_schedule_dates' => data_get($settings, 'allowed_schedule_dates', []),
                 'shuffle_questions' => (bool) data_get($settings, 'shuffle_questions', false),
                 'shuffle_options' => (bool) data_get($settings, 'shuffle_options', false),
                 'show_navigation' => (bool) data_get($settings, 'show_navigation', true),
@@ -690,6 +742,22 @@ class AssessmentController extends Controller
         return null;
     }
 
+    public function unpublish(Request $request, Assessment $assessment, AuditLogger $audit): RedirectResponse
+    {
+        $this->ensureEditable($request, $assessment);
+        DB::transaction(function () use ($request, $assessment, $audit): void {
+            $assessment = Assessment::query()->lockForUpdate()->findOrFail($assessment->id);
+            abort_unless(in_array($assessment->status, [AssessmentStatus::Published, AssessmentStatus::Draft], true), 422, 'Hanya paket terbit yang dapat dikembalikan ke draft.');
+            if ($assessment->status === AssessmentStatus::Draft) {
+                return;
+            }
+            $assessment->update(['status' => AssessmentStatus::Draft]);
+            $audit->log($request, 'assessment.unpublished', $assessment, ['previous_status' => 'published', 'status' => 'draft']);
+        });
+
+        return back()->with('success', 'Paket dikembalikan ke draft. Terbitkan ulang agar siswa dapat mulai mengerjakan.');
+    }
+
     public function publish(
         Request $request,
         Assessment $assessment,
@@ -733,6 +801,28 @@ class AssessmentController extends Controller
 
     private function validatedData(Request $request): array
     {
+        // Two distinct dates activate a period. Preserve timestamp payloads from older clients.
+        $dateOnlyValues = [];
+        foreach (['starts_at', 'ends_at'] as $field) {
+            $value = $request->input($field);
+            if (! is_string($value) || ! preg_match('/^\d{4}-\d{2}-\d{2}$/D', $value)) {
+                continue;
+            }
+            $parsed = \DateTimeImmutable::createFromFormat('!Y-m-d', $value);
+            if (! $parsed || $parsed->format('Y-m-d') !== $value) {
+                continue;
+            }
+            $dateOnlyValues[$field] = $value;
+            $date = CarbonImmutable::parse($value);
+            $request->merge([$field => ($field === 'starts_at' ? $date->startOfDay() : $date->endOfDay())->format('Y-m-d H:i:s')]);
+        }
+
+        if ((count($dateOnlyValues) === 2 && $dateOnlyValues['starts_at'] === $dateOnlyValues['ends_at'])
+            || (isset($dateOnlyValues['starts_at']) && ! $request->filled('ends_at'))
+            || (isset($dateOnlyValues['ends_at']) && ! $request->filled('starts_at'))) {
+            $request->merge(['starts_at' => null, 'ends_at' => null]);
+        }
+
         $request->merge([
             'subject_id' => $request->input('subject_id') ? (int) $request->input('subject_id') : null,
             'starts_at' => $request->input('starts_at') ?: null,
@@ -763,6 +853,8 @@ class AssessmentController extends Controller
             'blueprint_rows.*.count' => ['required_if:selection_mode,blueprint', 'integer', 'between:1,100'],
             'starts_at' => ['nullable', 'date'],
             'ends_at' => ['nullable', 'date', 'after:starts_at'],
+            'allowed_schedule_dates' => ['sometimes', 'array', 'max:366'],
+            'allowed_schedule_dates.*' => ['required', 'date_format:Y-m-d', 'distinct'],
             'shuffle_questions' => ['required', 'boolean'],
             'shuffle_options' => ['required', 'boolean'],
             'show_navigation' => ['required', 'boolean'],
@@ -776,7 +868,7 @@ class AssessmentController extends Controller
             'duration_minutes.between' => 'Durasi pengerjaan harus antara 5 sampai 480 menit.',
             'question_count.required' => 'Jumlah soal wajib diisi.',
             'question_count.between' => 'Jumlah soal harus antara 1 sampai 100.',
-            'ends_at.after' => 'Waktu ditutup harus setelah waktu mulai tersedia.',
+            'ends_at.after' => 'Tanggal selesai harus sama dengan atau setelah tanggal mulai.',
         ]);
 
         if ($data['selection_mode'] === 'competency') {
@@ -826,6 +918,16 @@ class AssessmentController extends Controller
             }
         }
 
+        foreach ($data['allowed_schedule_dates'] ?? [] as $index => $date) {
+            $day = CarbonImmutable::parse($date);
+            if ((! empty($data['starts_at']) && $day->endOfDay()->lt(CarbonImmutable::parse($data['starts_at'])))
+                || (! empty($data['ends_at']) && $day->startOfDay()->gte(CarbonImmutable::parse($data['ends_at'])))) {
+                throw ValidationException::withMessages([
+                    "allowed_schedule_dates.{$index}" => 'Tanggal pengambilan sesi harus berada dalam periode pengerjaan paket.',
+                ]);
+            }
+        }
+
         return $data;
     }
 
@@ -833,6 +935,7 @@ class AssessmentController extends Controller
     {
         $questionQuery = Question::query()
             ->where('grade_level', $data['grade_level'])
+            ->where('status', '!=', QuestionStatus::Draft)
             ->when(! empty($data['subject_id']), function ($q) use ($data) {
                 $q->whereHas('competency', fn ($comp) => $comp->where('subject_id', $data['subject_id']));
             });
@@ -860,6 +963,7 @@ class AssessmentController extends Controller
             $existingComposition = data_get($assessment?->settings, 'competency_rows', []);
             if ($assessment
                 && $assessment->grade_level === (int) $data['grade_level']
+                && ! $assessment->questions()->where('status', QuestionStatus::Draft)->exists()
                 && $assessment->questions()->count() === (int) $data['question_count']
                 && $existingComposition === $data['competency_rows']) {
                 return $assessment->questions()->get();
@@ -889,6 +993,7 @@ class AssessmentController extends Controller
             $existingBlueprint = data_get($assessment?->settings, 'blueprint_rows', []);
             if ($assessment
                 && $assessment->grade_level === (int) $data['grade_level']
+                && ! $assessment->questions()->where('status', QuestionStatus::Draft)->exists()
                 && $assessment->questions()->count() === (int) $data['question_count']
                 && $existingBlueprint === $data['blueprint_rows']) {
                 return $assessment->questions()->get();
@@ -918,6 +1023,7 @@ class AssessmentController extends Controller
             }
         } elseif ($assessment
             && $assessment->grade_level === (int) $data['grade_level']
+            && ! $assessment->questions()->where('status', QuestionStatus::Draft)->exists()
             && $assessment->questions()->count() === (int) $data['question_count']) {
             $questions = $assessment->questions()->get();
         } else {
@@ -975,6 +1081,9 @@ class AssessmentController extends Controller
                 'type_label' => $typeLabel,
                 'selection_mode' => $data['selection_mode'],
                 'question_count' => (int) $data['question_count'],
+                'allowed_schedule_dates' => $data['assessment_type'] === Assessment::TYPE_TOGETHER
+                    ? array_values($data['allowed_schedule_dates'] ?? data_get($existingSettings, 'allowed_schedule_dates', []))
+                    : [],
                 'candidate_question_ids' => $candidateQuestionIds,
                 'competency_rows' => $data['selection_mode'] === 'competency'
                     ? array_values($data['competency_rows'])
@@ -998,6 +1107,7 @@ class AssessmentController extends Controller
 
         $query = Question::query()
             ->where('grade_level', $data['grade_level'])
+            ->where('status', '!=', QuestionStatus::Draft)
             ->when(! empty($data['subject_id']), function ($q) use ($data) {
                 $q->whereHas('competency', fn ($comp) => $comp->where('subject_id', $data['subject_id']));
             })
@@ -1051,6 +1161,7 @@ class AssessmentController extends Controller
                 ->orderBy('code')
                 ->get(['id', 'parent_id', 'code', 'name', 'grade_level', 'subject_id', 'domain']),
             'questions' => Question::query()
+                ->where('status', '!=', QuestionStatus::Draft)
                 ->where(fn ($query) => $query
                     ->whereIn('status', $this->attachableQuestionStatuses($request))
                     ->when($includedQuestionIds !== [], fn ($nested) => $nested->orWhereIn('id', $includedQuestionIds)))

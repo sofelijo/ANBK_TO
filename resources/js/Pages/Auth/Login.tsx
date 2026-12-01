@@ -7,7 +7,7 @@ import GuestLayout from '@/Layouts/GuestLayout';
 import { Head, Link, useForm } from '@inertiajs/react';
 import { FormEventHandler, useState } from 'react';
 
-type LoginMode = 'student' | 'staff';
+type LoginMode = 'student' | 'staff' | 'operator';
 
 export default function Login({
     status,
@@ -24,11 +24,12 @@ export default function Login({
     adminSsoUrl?: string | null;
     ssoError?: string | null;
 }) {
-    const [mode, setMode] = useState<LoginMode>('student');
+    const [mode, setMode] = useState<LoginMode>(ssoError ? 'operator' : 'student');
     const [showPassword, setShowPassword] = useState(false);
+    const [showStudentPassword, setShowStudentPassword] = useState(false);
     const studentForm = useForm({
-        npsn: '',
         nisn: '',
+        password: '',
     });
     const staffForm = useForm({
         email: '',
@@ -38,7 +39,7 @@ export default function Login({
 
     const submitStudent: FormEventHandler = (event) => {
         event.preventDefault();
-        studentForm.post(route('student-login'));
+        studentForm.post(route('student-login'), { onFinish: () => studentForm.reset('password') });
     };
 
     const submitStaff: FormEventHandler = (event) => {
@@ -76,20 +77,6 @@ export default function Login({
                 </div>
             )}
 
-            {adminSsoUrl && (
-                <div className="mb-6 rounded-xl border border-indigo-200 bg-indigo-50 p-4">
-                    <a
-                        href={adminSsoUrl}
-                        className="flex min-h-11 items-center justify-center rounded-lg bg-indigo-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
-                    >
-                        Masuk dengan akun Admin Sudin
-                    </a>
-                    <p className="mt-2 text-center text-xs leading-5 text-indigo-900">
-                        Operator sekolah wajib masuk melalui akun admin.sudindikju2.com.
-                    </p>
-                </div>
-            )}
-
             {status && (
                 adminWhatsapp ? (
                     <a
@@ -116,29 +103,26 @@ export default function Login({
                 )
             )}
 
-            <div className="mb-6 grid grid-cols-2 rounded-xl bg-gray-100 p-1">
-                <button
-                    type="button"
-                    onClick={() => setMode('student')}
-                    className={`rounded-lg px-3 py-3 text-sm font-semibold transition ${
-                        mode === 'student'
-                            ? 'bg-white text-indigo-700 shadow-sm'
-                            : 'text-gray-600'
-                    }`}
-                >
-                    Siswa
-                </button>
-                <button
-                    type="button"
-                    onClick={() => setMode('staff')}
-                    className={`rounded-lg px-3 py-3 text-sm font-semibold transition ${
-                        mode === 'staff'
-                            ? 'bg-white text-indigo-700 shadow-sm'
-                            : 'text-gray-600'
-                    }`}
-                >
-                    Guru / Admin
-                </button>
+            <div className="mb-6 grid grid-cols-3 rounded-xl bg-gray-100 p-1" role="group" aria-label="Pilih jenis akun">
+                {([
+                    ['student', 'Siswa'],
+                    ['staff', 'Guru'],
+                    ['operator', 'Operator'],
+                ] as const).map(([value, label]) => (
+                    <button
+                        key={value}
+                        type="button"
+                        onClick={() => setMode(value)}
+                        aria-pressed={mode === value}
+                        className={`rounded-lg px-3 py-3 text-sm font-semibold transition focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
+                            mode === value
+                                ? 'bg-white text-indigo-700 shadow-sm'
+                                : 'text-gray-600'
+                        }`}
+                    >
+                        {label}
+                    </button>
+                ))}
             </div>
 
             {mode === 'student' ? (
@@ -152,34 +136,6 @@ export default function Login({
                     </div>
 
                     <div className="mt-5">
-                        <InputLabel htmlFor="npsn" value="NPSN Sekolah" />
-                        <TextInput
-                            id="npsn"
-                            name="npsn"
-                            type="text"
-                            inputMode="numeric"
-                            autoComplete="off"
-                            maxLength={8}
-                            value={studentForm.data.npsn}
-                            className="mt-1 block w-full px-4 py-3 text-lg"
-                            isFocused
-                            onChange={(event) =>
-                                studentForm.setData(
-                                    'npsn',
-                                    digitsOnly(event.target.value, 8),
-                                )
-                            }
-                        />
-                        <p className="mt-1 text-xs text-gray-500">
-                            Masukkan 8 angka NPSN sekolahmu.
-                        </p>
-                        <InputError
-                            message={studentForm.errors.npsn}
-                            className="mt-2"
-                        />
-                    </div>
-
-                    <div className="mt-5">
                         <InputLabel htmlFor="nisn" value="NISN" />
                         <TextInput
                             id="nisn"
@@ -189,6 +145,7 @@ export default function Login({
                             autoComplete="username"
                             maxLength={10}
                             value={studentForm.data.nisn}
+                            isFocused
                             className="mt-1 block w-full px-4 py-3 text-lg"
                             onChange={(event) =>
                                 studentForm.setData(
@@ -206,6 +163,62 @@ export default function Login({
                         />
                     </div>
 
+                    <div className="mt-4">
+                        <InputLabel htmlFor="student-password" value="Password siswa" />
+                        <div className="relative mt-1">
+                            <TextInput
+                                id="student-password"
+                                name="password"
+                                type={showStudentPassword ? 'text' : 'password'}
+                                autoComplete="current-password"
+                                value={studentForm.data.password}
+                                onChange={(event) => studentForm.setData('password', event.target.value)}
+                                className="block w-full pe-12"
+                            />
+                            <button
+                                type="button"
+                                onClick={() => setShowStudentPassword((value) => !value)}
+                                className="absolute inset-y-0 end-0 flex w-12 items-center justify-center rounded-e-md text-gray-500 transition hover:text-gray-700 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-indigo-500"
+                                aria-label={
+                                    showStudentPassword
+                                        ? 'Sembunyikan password'
+                                        : 'Tampilkan password'
+                                }
+                                aria-pressed={showStudentPassword}
+                            >
+                                {showStudentPassword ? (
+                                    <svg
+                                        className="h-5 w-5"
+                                        viewBox="0 0 24 24"
+                                        fill="none"
+                                        stroke="currentColor"
+                                        strokeWidth="2"
+                                        aria-hidden="true"
+                                    >
+                                        <path d="m3 3 18 18" />
+                                        <path d="M10.6 10.7a2 2 0 0 0 2.7 2.7" />
+                                        <path d="M9.9 4.2A10.7 10.7 0 0 1 12 4c5.5 0 9 6 9 6a15.8 15.8 0 0 1-2.1 2.9" />
+                                        <path d="M6.6 6.6C4.4 8 3 10 3 10s3.5 6 9 6a9.7 9.7 0 0 0 3.4-.6" />
+                                    </svg>
+                                ) : (
+                                    <svg
+                                        className="h-5 w-5"
+                                        viewBox="0 0 24 24"
+                                        fill="none"
+                                        stroke="currentColor"
+                                        strokeWidth="2"
+                                        aria-hidden="true"
+                                    >
+                                        <path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6Z" />
+                                        <circle cx="12" cy="12" r="2.5" />
+                                    </svg>
+                                )}
+                            </button>
+                        </div>
+                        <p className="mt-1 text-xs text-gray-500">Isi password yang diberikan operator sekolah.</p>
+                        <InputError message={studentForm.errors.password} className="mt-2" />
+                    </div>
+
                     <PrimaryButton
                         className="mt-6 w-full justify-center py-3 text-sm"
                         disabled={studentForm.processing}
@@ -215,6 +228,24 @@ export default function Login({
                             : 'Masuk sebagai Siswa'}
                     </PrimaryButton>
                 </form>
+            ) : mode === 'operator' ? (
+                <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-4">
+                    {adminSsoUrl ? (
+                        <a
+                            href={adminSsoUrl}
+                            className="flex min-h-11 items-center justify-center rounded-lg bg-indigo-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
+                        >
+                            Masuk dengan akun Admin Sudin
+                        </a>
+                    ) : (
+                        <p role="alert" className="text-sm text-indigo-900">
+                            Login operator belum tersedia. Hubungi admin TOA.
+                        </p>
+                    )}
+                    <p className="mt-2 text-center text-xs leading-5 text-indigo-900">
+                        Gunakan akun Admin Sudin sekolahmu untuk masuk sebagai operator.
+                    </p>
+                </div>
             ) : (
                 <form onSubmit={submitStaff}>
                     <div>

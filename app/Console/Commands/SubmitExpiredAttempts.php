@@ -23,7 +23,7 @@ class SubmitExpiredAttempts extends Command
 
         Attempt::query()
             ->where('status', AttemptStatus::InProgress)
-            ->with('assessment')
+            ->with(['assessment', 'schedule'])
             ->orderBy('id')
             ->chunkById($chunkSize, function ($attempts) use ($submissionService, &$submittedCount, &$failedCount): void {
                 foreach ($attempts as $attempt) {

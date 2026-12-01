@@ -8,6 +8,8 @@ use App\Enums\AttemptStatus;
 use App\Jobs\GenerateStudentChatReply;
 use App\Models\AiGeneration;
 use App\Models\Attempt;
+use App\Models\CensoredResponse;
+use App\Models\CensoredWord;
 use App\Models\ChatMessage;
 use App\Models\ChatRoom;
 use App\Models\User;
@@ -151,7 +153,7 @@ class StudentChatService
 
         // 2. Censored Words Match
         $schoolId = $user?->school_id;
-        $censoredWords = \App\Models\CensoredWord::query()
+        $censoredWords = CensoredWord::query()
             ->where(function ($query) use ($schoolId) {
                 $query->whereNull('school_id');
                 if ($schoolId) {
@@ -174,7 +176,7 @@ class StudentChatService
         }
 
         // 3. Pick a random active response from the CensoredResponse pool
-        $randomResponse = \App\Models\CensoredResponse::query()
+        $randomResponse = CensoredResponse::query()
             ->where('is_active', true)
             ->where(function ($query) use ($schoolId) {
                 $query->whereNull('school_id');
@@ -187,6 +189,7 @@ class StudentChatService
 
         if ($randomResponse && ! empty($randomResponse->response_text)) {
             $text = trim($randomResponse->response_text);
+
             return str_contains(mb_strtolower($text), 'aska')
                 ? $text
                 : "Menurut ASKA, {$text}";

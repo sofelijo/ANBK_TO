@@ -686,7 +686,7 @@ class AiStoryQuestionController extends Controller
             && $questions->every(fn (Question $question): bool => $question->superseded_by_id === null
                 && ($question->status === QuestionStatus::Published
                     || ($request->user()->hasRole(UserRole::Admin)
-                        && in_array($question->status, [QuestionStatus::Draft, QuestionStatus::Review], true))));
+                        && $question->status === QuestionStatus::Review)));
 
         $packageUsage = $questions->isEmpty() ? collect() : Assessment::query()
             ->whereHas('questions', fn ($query) => $query->whereIn('questions.id', $questions->modelKeys()))

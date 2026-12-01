@@ -13,6 +13,7 @@ use App\Http\Controllers\AiStoryIllustrationController;
 use App\Http\Controllers\AiStoryQuestionController;
 use App\Http\Controllers\AssessmentController;
 use App\Http\Controllers\AssessmentMonitoringController;
+use App\Http\Controllers\AssessmentPreviewController;
 use App\Http\Controllers\AssessmentScheduleController;
 use App\Http\Controllers\AttemptController;
 use App\Http\Controllers\AttemptEventController;
@@ -124,11 +125,15 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/assessments/create', [AssessmentController::class, 'create'])->name('assessments.create');
         Route::post('/assessments', [AssessmentController::class, 'store'])->name('assessments.store');
         Route::get('/assessments/{assessment}', [AssessmentController::class, 'show'])->name('assessments.show');
-        Route::get('/assessments/{assessment}/preview', [AssessmentController::class, 'preview'])->name('assessments.preview');
+        Route::get('/assessments/{assessment}/preview', [AssessmentController::class, 'preview'])->block()->name('assessments.preview');
+        Route::put('/assessments/{assessment}/preview/{token}/answers', [AssessmentPreviewController::class, 'saveAnswers'])->block()->name('assessments.preview.answers');
+        Route::post('/assessments/{assessment}/preview/{token}/submit', [AssessmentPreviewController::class, 'submit'])->block()->name('assessments.preview.submit');
+        Route::get('/assessments/{assessment}/preview/{token}/result', [AssessmentPreviewController::class, 'result'])->name('assessments.preview.result');
         Route::get('/assessments/{assessment}/edit', [AssessmentController::class, 'edit'])->name('assessments.edit');
         Route::put('/assessments/{assessment}', [AssessmentController::class, 'update'])->name('assessments.update');
         Route::delete('/assessments/{assessment}', [AssessmentController::class, 'destroy'])->name('assessments.destroy');
         Route::post('/assessments/{assessment}/publish', [AssessmentController::class, 'publish'])->name('assessments.publish');
+        Route::post('/assessments/{assessment}/unpublish', [AssessmentController::class, 'unpublish'])->name('assessments.unpublish');
         Route::delete('/assessments/{assessment}/questions/{question}', [AssessmentController::class, 'removeQuestion'])->name('assessments.questions.remove');
         Route::post('/assessments/{assessment}/questions/swap', [AssessmentController::class, 'swapQuestion'])->name('assessments.questions.swap');
         Route::post('/assessments/{assessment}/questions/attach', [AssessmentController::class, 'attachQuestion'])->name('assessments.questions.attach');
@@ -145,6 +150,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/school/settings', [SchoolProfileController::class, 'edit'])->name('school.edit');
         Route::patch('/school/settings', [SchoolProfileController::class, 'update'])->name('school.update');
         Route::get('/school/students', SchoolStudentController::class)->name('school.students.index');
+        Route::post('/school/students', [SchoolStudentController::class, 'store'])->name('school.students.store');
+        Route::get('/school/students/template', [SchoolStudentController::class, 'template'])->name('school.students.template');
+        Route::post('/school/students/import', [SchoolStudentController::class, 'import'])->name('school.students.import');
         Route::patch('/school/students/{student}/approve', [SchoolStudentController::class, 'approve'])->name('school.students.approve');
     });
 

@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Enums\UserRole;
 use App\Models\CensoredResponse;
 use App\Models\CensoredWord;
+use App\Models\ChatMessage;
 use App\Models\School;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -100,7 +101,7 @@ class CensoredWordsTest extends TestCase
             'type' => 'safety',
         ]);
 
-        $reply = \App\Models\ChatMessage::where('sender_type', 'assistant')->latest('id')->first();
+        $reply = ChatMessage::where('sender_type', 'assistant')->latest('id')->first();
         $this->assertNotNull($reply);
         $this->assertStringContainsString('ASKA', $reply->content);
     }

@@ -1,5 +1,7 @@
+import InputError from '@/Components/InputError';
+import Modal from '@/Components/Modal';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
-import { Head, router } from '@inertiajs/react';
+import { Head, router, useForm } from '@inertiajs/react';
 import { FormEvent, useState } from 'react';
 
 type Student = {
@@ -14,12 +16,12 @@ type Student = {
     completed_attempts_count: number;
     last_login_at?: string;
     registered_at: string;
-    school?: { id: number; name: string; npsn: string };
+    school?: { id: number; name: string; npsn: string; grade_level?: number | null };
 };
 
 type Props = {
-    school?: { id: number; name: string; npsn: string };
-    schools: { id: number; name: string; npsn: string }[];
+    school?: { id: number; name: string; npsn: string; grade_level?: number | null };
+    schools: { id: number; name: string; npsn: string; grade_level?: number | null }[];
     canChooseSchool: boolean;
     students: {
         data: Student[];
@@ -29,14 +31,40 @@ type Props = {
         total: number;
     };
     filters: { search?: string; grade?: number; status?: string; school_id?: number };
+    importResult?: { imported: number; errors: { row: number; message: string }[] } | null;
     summary: { total: number; active: number; pending: number; inactive: number };
 };
 
-export default function Index({ school, schools, canChooseSchool, students, filters, summary }: Props) {
+export default function Index({ school, schools, canChooseSchool, students, filters, summary, importResult }: Props) {
     const [search, setSearch] = useState(filters.search || '');
     const [grade, setGrade] = useState(filters.grade?.toString() || '');
     const [status, setStatus] = useState(filters.status || '');
     const [schoolId, setSchoolId] = useState(filters.school_id?.toString() || '');
+    const [manualOpen, setManualOpen] = useState(false);
+    const [importOpen, setImportOpen] = useState(false);
+    const manual = useForm({ school_id: school?.id || '', name: '', nisn: '', password: '', parent_email: '' });
+    const upload = useForm<{ school_id: number | string; file: File | null }>({ school_id: school?.id || '', file: null });
+    const targetSchool = canChooseSchool ? schools.find((item) => item.id === Number(schoolId)) : school;
+    const canCreate = !!targetSchool?.grade_level;
+    const openManual = () => {
+        manual.clearErrors();
+        manual.setData('school_id', canChooseSchool ? schoolId : school?.id || '');
+        setManualOpen(true);
+    };
+    const openImport = () => {
+        upload.clearErrors();
+        upload.setData({ school_id: canChooseSchool ? schoolId : school?.id || '', file: null });
+        setImportOpen(true);
+    };
+    const createStudent = (event: FormEvent) => {
+        event.preventDefault();
+        manual.post(route('school.students.store'), { preserveScroll: true, onSuccess: () => { setManualOpen(false); manual.reset('name', 'nisn', 'password', 'parent_email'); } });
+    };
+    const importStudents = (event: FormEvent) => {
+        event.preventDefault();
+        upload.post(route('school.students.import'), { preserveScroll: true, forceFormData: true, onSuccess: () => { setImportOpen(false); upload.reset('file'); } });
+    };
+
 
     const filter = (event: FormEvent) => {
         event.preventDefault();
@@ -62,6 +90,21 @@ export default function Index({ school, schools, canChooseSchool, students, filt
                     <button className="rounded-lg bg-slate-900 px-5 py-2 text-sm font-semibold text-white">Terapkan</button>
                 </form>
 
+                <section className="flex flex-col justify-between gap-4 rounded-xl border border-slate-200 bg-white p-5 sm:flex-row sm:items-center">
+                    <div><h2 className="font-semibold text-slate-900">Buat akun siswa</h2><p className="mt-1 text-sm text-slate-500">Akun langsung aktif. Kelas otomatis mengikuti jenjang sekolah. Siswa login dengan NPSN, NISN, dan password dari operator.</p>{!canCreate && <p className="mt-1 text-xs text-amber-700">Pilih sekolah dengan jenjang yang sudah terdata. Jenjang disinkronkan melalui login Admin Sudin.</p>}</div>
+                    <div className="flex flex-wrap gap-2">
+                        <a href={route('school.students.template')} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Unduh Template Excel</a>
+                        <button type="button" disabled={!canCreate} onClick={openImport} className="rounded-lg border border-indigo-300 px-4 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-40">Impor Excel</button>
+                        <button type="button" disabled={!canCreate} onClick={openManual} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-40">Tambah Siswa</button>
+                    </div>
+                </section>
+
+                {importResult && <section role="status" className="rounded-xl border border-indigo-200 bg-indigo-50 p-5">
+                    <h2 className="font-semibold text-indigo-900">Hasil impor Excel</h2>
+                    <p className="mt-1 text-sm text-indigo-800">{importResult.imported} akun siswa dibuat. {importResult.errors.length} baris tidak diimpor. Akun yang sudah ada tidak diubah.</p>
+                    {importResult.errors.length > 0 && <div className="mt-3 max-h-64 overflow-auto rounded-lg bg-white p-3"><ul className="space-y-2 text-sm text-rose-700">{importResult.errors.map((error) => <li key={error.row}><strong>Baris {error.row}:</strong> {error.message}</li>)}</ul></div>}
+                </section>}
+
                 <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
                     {students.data.length === 0 ? <p className="p-10 text-center text-sm text-slate-500">Belum ada siswa yang sesuai filter.</p> : <div className="overflow-x-auto"><table className="min-w-full divide-y divide-slate-200 text-sm"><thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-5 py-3">Siswa</th><th className="px-5 py-3">Kelas</th><th className="px-5 py-3">Status</th><th className="px-5 py-3">Try Out</th><th className="px-5 py-3">Login terakhir</th><th className="px-5 py-3">Terdaftar</th><th className="px-5 py-3">Aksi</th></tr></thead><tbody className="divide-y divide-slate-100">{students.data.map((student) => {
                         const pending = !student.is_active && !student.approved_at;
@@ -71,6 +114,32 @@ export default function Index({ school, schools, canChooseSchool, students, filt
 
                 <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center"><p className="text-sm text-slate-500">Menampilkan {students.from || 0}–{students.to || 0} dari {students.total} siswa.</p><div className="flex flex-wrap gap-2">{students.links.map((link, index) => <button key={index} disabled={!link.url} onClick={() => link.url && router.get(link.url, {}, { preserveState: true })} className={`rounded-lg border px-3 py-2 text-sm ${link.active ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-200 bg-white text-slate-600'} disabled:opacity-40`} dangerouslySetInnerHTML={{ __html: link.label }} />)}</div></div>
             </div>
+            <Modal show={manualOpen} maxWidth="lg" onClose={() => !manual.processing && setManualOpen(false)}>
+                <form onSubmit={createStudent} className="p-6">
+                    <h2 className="text-lg font-semibold text-slate-900">Tambah siswa</h2>
+                    <p className="mt-1 text-sm text-slate-500">{canChooseSchool ? schools.find((item) => item.id === Number(manual.data.school_id))?.name : school?.name}</p>
+                    <div className="mt-5 space-y-4">
+                        <label className="block text-sm font-medium text-slate-700">Nama lengkap<input required maxLength={255} value={manual.data.name} onChange={(event) => manual.setData('name', event.target.value)} className="mt-1 block w-full rounded-lg border-slate-300" autoFocus /><InputError message={manual.errors.name} /></label>
+                        <label className="block text-sm font-medium text-slate-700">NISN<input required type="text" inputMode="numeric" pattern="[0-9]{10}" maxLength={10} placeholder="10 digit, termasuk nol di depan" value={manual.data.nisn} onChange={(event) => manual.setData('nisn', event.target.value.replace(/\D/g, ''))} className="mt-1 block w-full rounded-lg border-slate-300 font-mono" /><InputError message={manual.errors.nisn} /></label>
+                        <p className="rounded-lg bg-indigo-50 p-3 text-sm text-indigo-800">Kelas {targetSchool?.grade_level} otomatis mengikuti jenjang sekolah.</p>
+                        <label className="block text-sm font-medium text-slate-700">Password siswa<input required type="text" autoComplete="off" minLength={6} maxLength={72} value={manual.data.password} onChange={(event) => manual.setData('password', event.target.value)} className="mt-1 block w-full rounded-lg border-slate-300" placeholder="Minimal 6 karakter yang mudah diingat siswa" /><InputError message={manual.errors.password} /></label>
+                        <label className="block text-sm font-medium text-slate-700">Email orang tua <span className="font-normal text-slate-400">(opsional)</span><input type="email" maxLength={255} value={manual.data.parent_email} onChange={(event) => manual.setData('parent_email', event.target.value)} className="mt-1 block w-full rounded-lg border-slate-300" /><InputError message={manual.errors.parent_email} /></label>
+                        <InputError message={manual.errors.school_id} />
+                    </div>
+                    <div className="mt-6 flex justify-end gap-3"><button type="button" disabled={manual.processing} onClick={() => setManualOpen(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">Batal</button><button disabled={manual.processing} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{manual.processing ? 'Menyimpan...' : 'Buat Akun Siswa'}</button></div>
+                </form>
+            </Modal>
+            <Modal show={importOpen} maxWidth="lg" onClose={() => !upload.processing && setImportOpen(false)}>
+                <form onSubmit={importStudents} className="p-6">
+                    <h2 className="text-lg font-semibold text-slate-900">Impor siswa dari Excel</h2>
+                    <p className="mt-2 text-sm leading-6 text-slate-500">Isi kolom nama, nisn, dan password pada template. Kelas otomatis mengikuti jenjang sekolah. Maksimal 1.000 siswa dan 5 MB per file. NISN harus tetap 10 digit. Baris yang tidak valid atau duplikat akan dilaporkan.</p>
+                    <a href={route('school.students.template')} className="mt-3 inline-block text-sm font-semibold text-indigo-700 underline">Unduh template Excel</a>
+                    <label className="mt-5 block text-sm font-medium text-slate-700">File Excel (.xlsx atau .xls)<input required type="file" accept=".xlsx,.xls" onChange={(event) => upload.setData('file', event.target.files?.[0] || null)} className="mt-2 block w-full rounded-lg border border-slate-300 p-2 text-sm" /><InputError message={upload.errors.file} /></label>
+                    <InputError message={upload.errors.school_id} />
+                    {upload.progress && <p className="mt-3 text-sm text-indigo-700">Mengunggah {upload.progress.percentage}%</p>}
+                    <div className="mt-6 flex justify-end gap-3"><button type="button" disabled={upload.processing} onClick={() => setImportOpen(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">Batal</button><button disabled={upload.processing || !upload.data.file} className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{upload.processing ? 'Memproses...' : 'Unggah dan Buat Akun'}</button></div>
+                </form>
+            </Modal>
         </AuthenticatedLayout>
     );
 }

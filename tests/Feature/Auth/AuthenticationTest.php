@@ -6,6 +6,7 @@ use App\Enums\UserRole;
 use App\Models\School;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia;
 use Tests\TestCase;
 
 class AuthenticationTest extends TestCase
@@ -83,7 +84,6 @@ class AuthenticationTest extends TestCase
     public function test_unknown_student_cannot_create_account_from_login_form(): void
     {
         $this->post(route('student-login'), [
-            'npsn' => '10001001',
             'nisn' => '0012345678',
         ])->assertSessionHasErrors([
             'nisn' => 'Akun belum terdaftar. Silakan daftar sebagai murid terlebih dahulu.',
@@ -108,7 +108,6 @@ class AuthenticationTest extends TestCase
         ]);
 
         $response = $this->post(route('student-login'), [
-            'npsn' => $school->npsn,
             'nisn' => $student->student_identifier,
         ]);
 
@@ -137,7 +136,6 @@ class AuthenticationTest extends TestCase
         ]);
 
         $this->post(route('student-login'), [
-            'npsn' => $school->npsn,
             'nisn' => '0012345680',
         ])->assertSessionHasErrors([
             'nisn' => 'Pendaftaran akun masih menunggu persetujuan operator sekolah.',
@@ -160,7 +158,6 @@ class AuthenticationTest extends TestCase
         ]);
 
         $this->post(route('student-login'), [
-            'npsn' => $school->npsn,
             'nisn' => '0012345681',
         ])->assertSessionHasErrors('nisn');
 
@@ -170,13 +167,12 @@ class AuthenticationTest extends TestCase
     public function test_student_login_validates_identifiers_and_is_rate_limited(): void
     {
         $this->post(route('student-login'), [
-            'npsn' => '1234',
             'nisn' => '5678',
-        ])->assertSessionHasErrors(['npsn', 'nisn']);
+        ])->assertSessionHasErrors(['nisn']);
 
         for ($attempt = 0; $attempt < 5; $attempt++) {
             $this->post(route('student-login'), [
-                'npsn' => '10001999',
+                'npsn' => (string) (10001999 + $attempt),
                 'nisn' => '0012345699',
             ])->assertSessionHasErrors('nisn');
         }
@@ -184,9 +180,60 @@ class AuthenticationTest extends TestCase
         $this->post(route('student-login'), [
             'npsn' => '10001999',
             'nisn' => '0012345699',
-        ])->assertSessionHasErrors('nisn');
+        ])->assertSessionHasErrors(['nisn' => trans('auth.throttle', ['seconds' => 60, 'minutes' => 1])]);
 
         $this->assertGuest();
         $this->assertDatabaseMissing('schools', ['npsn' => '10001999']);
+    }
+
+    public function test_login_derives_school_from_nisn_and_ignores_submitted_npsn(): void
+    {
+        $school = School::create(['name' => 'SD TOA', 'npsn' => '10001005']);
+        $student = User::factory()->create([
+            'school_id' => $school->id, 'role' => UserRole::Student,
+            'student_identifier' => '0012345682', 'is_active' => true,
+            'student_password_required' => true,
+        ]);
+        $this->post(route('student-login'), [
+            'nisn' => '0012345682', 'password' => 'password', 'npsn' => 'wrong-school',
+        ])->assertSessionHasNoErrors();
+        $this->assertAuthenticatedAs($student);
+        $this->assertDatabaseHas('audit_logs', ['actor_id' => $student->id, 'action' => 'student.logged_in_with_password']);
+    }
+
+    public function test_duplicate_legacy_nisn_does_not_log_into_an_arbitrary_school(): void
+    {
+        foreach (['10001006', '10001007'] as $npsn) {
+            $school = School::create(['name' => 'SD TOA', 'npsn' => $npsn]);
+            User::factory()->create([
+                'school_id' => $school->id, 'role' => UserRole::Student,
+                'student_identifier' => '0012345683', 'is_active' => true,
+            ]);
+        }
+        $this->post(route('student-login'), ['nisn' => '0012345683'])
+            ->assertSessionHasErrors(['nisn' => 'NISN terdaftar pada lebih dari satu akun. Hubungi operator sekolah untuk memperbaiki data akun.']);
+        $this->assertGuest();
+        $this->assertDatabaseCount('users', 2);
+    }
+
+    public function test_student_login_discards_saved_operator_destination_and_opens_student_dashboard(): void
+    {
+        $school = School::create(['name' => 'SD TOA', 'npsn' => '10001008']);
+        $student = User::factory()->create([
+            'school_id' => $school->id, 'role' => UserRole::Student,
+            'student_identifier' => '0012345684', 'grade_level' => 6,
+            'is_active' => true, 'email_verified_at' => now(),
+            'student_password_required' => true,
+        ]);
+        $this->get(route('school.students.index'))->assertRedirect(route('login'));
+        $this->assertSame(route('school.students.index'), session('url.intended'));
+
+        $this->post(route('student-login'), ['nisn' => '0012345684', 'password' => 'password'])
+            ->assertRedirect(route('dashboard'))
+            ->assertSessionMissing('url.intended');
+        $this->assertAuthenticatedAs($student);
+        $this->get(route('dashboard'))->assertOk()
+            ->assertInertia(fn (AssertableInertia $page) => $page->where('mode', 'student'));
+        $this->get(route('school.students.index'))->assertForbidden();
     }
 }

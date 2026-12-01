@@ -313,6 +313,11 @@ export default function Show({
                         >
                             Edit Komposisi
                         </Link>}
+                        {canManage && assessment.status === 'published' && <button type="button"
+                            onClick={() => window.confirm('Kembalikan paket ke draft? Siswa tidak bisa mulai mengerjakan sampai paket diterbitkan ulang.') && router.post(route('assessments.unpublish', assessment.id), {}, { preserveScroll: true })}
+                            className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-800 hover:bg-amber-100">
+                            Kembalikan ke Draft
+                        </button>}
                     </div>
                 </div>
             }

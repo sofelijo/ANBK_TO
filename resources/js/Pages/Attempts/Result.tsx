@@ -9,15 +9,16 @@ type Recommendation = { id: number; reason: string; competency: { code: string; 
 type Attempt = { public_id: string; score: number; max_score: number; summary: string; assessment: { title: string }; competency_results: Result[]; recommendations: Recommendation[] };
 type QuestionReview = { id: number; position: number; prompt: string; explanation?: string; explanation_image_url?: string; explanation_image_alt?: string; is_correct: boolean };
 
-export default function ResultPage({ attempt, questionReviews }: { attempt: Attempt; questionReviews: QuestionReview[] }) {
+export default function ResultPage({ attempt, questionReviews, preview = false, retryUrl }: { attempt: Attempt; questionReviews: QuestionReview[]; preview?: boolean; retryUrl?: string }) {
     const [openingChat, setOpeningChat] = useState(false);
     const [unsentBackup, setUnsentBackup] = useState<string | null>(null);
     useEffect(() => {
+        if (preview) return;
         try {
             const stored = window.localStorage.getItem(`toa-attempt-${attempt.public_id}`);
             if (hasUnconfirmedBackup(stored)) setUnsentBackup(stored);
         } catch { /* Browser storage may be unavailable. */ }
-    }, [attempt.public_id]);
+    }, [attempt.public_id, preview]);
     const downloadUnsentBackup = () => {
         const url = URL.createObjectURL(new Blob([unsentBackup ?? '{}'], { type: 'application/json' }));
         const link = document.createElement('a');
@@ -35,8 +36,8 @@ export default function ResultPage({ attempt, questionReviews }: { attempt: Atte
     };
 
     return (
-        <AuthenticatedLayout header={<div><p className="text-sm font-medium text-emerald-600">Hasil Try Out</p><h1 className="mt-1 text-2xl font-bold text-slate-900">{attempt.assessment.title}</h1></div>}>
-            <Head title="Hasil Try Out" />
+        <AuthenticatedLayout header={<div><p className="text-sm font-medium text-emerald-600">{preview ? 'Hasil Coba Paket' : 'Hasil Try Out'}</p><h1 className="mt-1 text-2xl font-bold text-slate-900">{attempt.assessment.title}</h1></div>}>
+            <Head title={preview ? 'Hasil Coba Paket' : 'Hasil Try Out'} />
             <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6">
                 {unsentBackup && <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900"><p>Ada cadangan jawaban di browser yang belum terkonfirmasi tersimpan saat ujian ditutup. Nilai ini memakai jawaban di server. Simpan cadangan dan hubungi operator untuk pemeriksaan; cadangan tidak otomatis mengubah nilai.</p><button type="button" onClick={downloadUnsentBackup} className="mt-2 font-semibold underline">Unduh cadangan jawaban</button></div>}
                 <section className="grid gap-5 rounded-2xl bg-slate-900 p-8 text-white md:grid-cols-[180px_minmax(0,1fr)] md:items-center">
@@ -44,6 +45,7 @@ export default function ResultPage({ attempt, questionReviews }: { attempt: Atte
                         <p className="text-sm text-slate-300">Capaian</p>
                         <p className="mt-1 text-5xl font-bold text-emerald-400">{percentage}%</p>
                         <p className="mt-2 text-sm text-slate-300">{attempt.score} dari {attempt.max_score} poin</p>
+                        {!preview && <>
                         <button
                             type="button"
                             disabled={openingChat}
@@ -55,6 +57,7 @@ export default function ResultPage({ attempt, questionReviews }: { attempt: Atte
                         <p className="mt-2 text-xs leading-5 text-slate-300">
                             AI membuat contoh soal dari materi yang paling banyak salah.
                         </p>
+                        </>}
                     </div>
                     <div><h2 className="font-semibold">Ringkasan belajar</h2><p className="mt-2 leading-7 text-slate-300">{attempt.summary}</p></div>
                 </section>
@@ -91,7 +94,7 @@ export default function ResultPage({ attempt, questionReviews }: { attempt: Atte
                     </div>
                 </section>
 
-                <section>
+                {!preview && <section>
                     <h2 className="text-lg font-semibold text-slate-900">Latihan yang disarankan</h2>
                     <p className="mt-1 text-sm text-slate-500">Dipilih dari kompetensi dengan capaian terendah.</p>
                     <div className="mt-4 grid gap-4">
@@ -103,8 +106,9 @@ export default function ResultPage({ attempt, questionReviews }: { attempt: Atte
                             </article>
                         ))}
                     </div>
-                </section>
+                </section>}
 
+                {preview && retryUrl && <a href={retryUrl} className="me-3 inline-flex rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white">Coba lagi</a>}
                 <Link href={route('assessments.index')} className="inline-flex rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white">Kembali ke daftar try out</Link>
             </div>
         </AuthenticatedLayout>

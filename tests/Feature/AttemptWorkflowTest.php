@@ -1079,7 +1079,7 @@ class AttemptWorkflowTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->component('Attempts/Show')
                 ->where('preview', true)
-                ->where('attempt.public_id', "assessment-preview:{$assessment->id}")
+                ->where('attempt.public_id', fn (string $id): bool => str_starts_with($id, "assessment-preview:{$teacher->id}:"))
                 ->where('attempt.assessment.title', $assessment->title)
                 ->where('attempt.remaining_seconds', 1800)
                 ->has('attempt.questions', 2)
@@ -1091,9 +1091,158 @@ class AttemptWorkflowTest extends TestCase
             ->assertForbidden();
     }
 
+    public function test_staff_can_return_published_package_to_draft_and_republish_without_changing_questions(): void
+    {
+        [, $assessment, , , , $teacher] = $this->scenario();
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        foreach ([$teacher, $admin] as $staff) {
+            $this->actingAs($staff)->post(route('assessments.publish', $assessment))->assertRedirect();
+            $snapshots = DB::table('assessment_question')->where('assessment_id', $assessment->id)->pluck('snapshot', 'question_id')->all();
+            $this->from(route('assessments.index'))->post(route('assessments.unpublish', $assessment))
+                ->assertRedirect(route('assessments.index'))->assertSessionHasNoErrors();
+            $this->assertSame(AssessmentStatus::Draft, $assessment->fresh()->status);
+            $this->assertSame($snapshots, DB::table('assessment_question')->where('assessment_id', $assessment->id)->pluck('snapshot', 'question_id')->all());
+            $this->assertSame(2, $assessment->questions()->where('status', QuestionStatus::Published)->count());
+            $this->post(route('assessments.unpublish', $assessment))->assertRedirect()->assertSessionHasNoErrors();
+        }
+        $this->assertSame(2, DB::table('audit_logs')->where('action', 'assessment.unpublished')->count());
+        $this->post(route('assessments.publish', $assessment))->assertRedirect();
+        $this->assertSame(AssessmentStatus::Published, $assessment->fresh()->status);
+    }
+
+    public function test_student_and_operator_cannot_unpublish_packages(): void
+    {
+        [$student, $assessment] = $this->scenario();
+        $this->post(route('assessments.unpublish', $assessment))->assertRedirect(route('login'));
+        $operator = User::factory()->create(['role' => UserRole::Operator, 'school_id' => $student->school_id]);
+        foreach ([$student, $operator] as $user) {
+            $this->actingAs($user)->post(route('assessments.unpublish', $assessment))->assertForbidden();
+        }
+        $this->assertSame(AssessmentStatus::Published, $assessment->fresh()->status);
+    }
+
     public static function previewQuestionTypes(): array
     {
         return array_map(fn (string $type): array => [$type], ['single_choice', 'multiple_choice', 'short_answer', 'matching', 'category_matrix']);
+    }
+
+    #[DataProvider('previewQuestionTypes')]
+    public function test_staff_can_complete_trial_and_view_weighted_results_and_explanations_without_student_records(string $type): void
+    {
+        [, $assessment, $question, $second, , $teacher] = $this->scenario();
+        $question->update(['type' => $type, 'explanation' => 'Pembahasan TOA', 'metadata' => [
+            'accepted_answers' => ['Jawaban tepat'],
+            'matching_pairs' => [['left_id' => 'l1', 'left' => 'Kiri', 'right_id' => 'r1', 'right' => 'Kanan']],
+            'matrix_columns' => [['id' => 'true', 'label' => 'Benar']],
+            'matrix_rows' => [['id' => 'row1', 'statement' => 'Pernyataan', 'correct_column_id' => 'true']],
+        ]]);
+        if ($type === 'multiple_choice') {
+            $question->options()->create(['label' => 'C', 'content' => 'Jawaban benar kedua', 'is_correct' => true, 'position' => 3]);
+        }
+        $assessment->questions()->updateExistingPivot($question->id, ['points' => 3]);
+        $assessment->questions()->updateExistingPivot($second->id, ['points' => 2]);
+        $correctResponse = match ($type) {
+            'short_answer' => ['text' => '  JAWABAN tepat  '],
+            'matching' => ['matches' => ['l1' => 'r1']],
+            'category_matrix' => ['matrix_answers' => ['row1' => 'true']],
+            default => ['option_ids' => $question->options()->where('is_correct', true)->pluck('id')->all()],
+        };
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        foreach ([$teacher, $admin] as $staff) {
+            $start = $this->actingAs($staff)->get(route('assessments.preview', $assessment))->assertOk();
+            $submitUrl = $start->viewData('page')['props']['previewSubmitUrl'];
+            $saveUrl = $start->viewData('page')['props']['previewSaveUrl'];
+            $publicId = $start->viewData('page')['props']['attempt']['public_id'];
+            $this->putJson($saveUrl, ['answers' => [[
+                'question_id' => $question->id, 'response' => $correctResponse, 'expected_version' => 0,
+            ]]])->assertOk()->assertJsonPath("versions.{$question->id}", 1);
+            $this->travel(5)->seconds();
+            $restoredResponse = $type === 'short_answer' ? ['text' => trim($correctResponse['text'])] : $correctResponse;
+            $this->get(route('assessments.preview', $assessment))->assertInertia(fn (Assert $page) => $page
+                ->where('previewSaveUrl', $saveUrl)->where('previewSubmitUrl', $submitUrl)
+                ->where('attempt.public_id', $publicId)->where('attempt.remaining_seconds', 1795)
+                ->where('attempt.questions.0.response', $restoredResponse)
+                ->where("attempt.answer_versions.{$question->id}", 1));
+            $this->post($submitUrl, ['answers' => [['question_id' => $question->id, 'response' => $correctResponse]]])
+                ->assertRedirect();
+            $token = array_key_last(session('assessment_previews'));
+            $resultUrl = route('assessments.preview.result', [$assessment, $token]);
+            $this->get($resultUrl)->assertInertia(fn (Assert $page) => $page
+                ->component('Attempts/Result')->where('preview', true)
+                ->where('attempt.score', 3)->where('attempt.max_score', 5)
+                ->where('questionReviews.0.is_correct', true)->where('questionReviews.1.is_correct', false)
+                ->where('questionReviews.0.explanation', 'Pembahasan TOA')
+                ->where('attempt.competency_results.0.percentage', 100)
+                ->where('attempt.competency_results.1.percentage', 0));
+            // Retrying submission cannot replace the completed result.
+            $this->post($submitUrl, ['answers' => []])->assertRedirect($resultUrl);
+            $this->get($resultUrl)->assertInertia(fn (Assert $page) => $page->where('attempt.score', 3));
+        }
+        foreach (['attempts', 'attempt_answers', 'competency_results', 'recommendations'] as $table) {
+            $this->assertDatabaseCount($table, 0);
+        }
+    }
+
+    public function test_trial_uses_original_snapshot_and_rejects_other_users_and_invalid_answers(): void
+    {
+        [$student, $assessment, $question, , , $teacher] = $this->scenario();
+        $correct = $question->options()->where('is_correct', true)->firstOrFail();
+        $question->update(['explanation' => 'Pembahasan saat mulai']);
+        $start = $this->actingAs($teacher)->get(route('assessments.preview', $assessment));
+        $submitUrl = $start->viewData('page')['props']['previewSubmitUrl'];
+        $token = array_key_last(session('assessment_previews'));
+        $resultUrl = route('assessments.preview.result', [$assessment, $token]);
+        $this->get($resultUrl)->assertNotFound();
+        $this->post($submitUrl, ['answers' => [['question_id' => 999999, 'response' => []]]])->assertUnprocessable();
+        $this->post($submitUrl, ['answers' => [['question_id' => $question->id, 'response' => ['text' => []]]]])
+            ->assertSessionHasErrors('answers.0.response.text');
+        $this->actingAs($student)->post($submitUrl, ['answers' => []])->assertForbidden();
+        $this->get($resultUrl)->assertForbidden();
+        $otherTeacher = User::factory()->create(['role' => UserRole::Teacher]);
+        $this->actingAs($otherTeacher)->post($submitUrl, ['answers' => []])->assertNotFound();
+        $this->get($resultUrl)->assertNotFound();
+        $question->update(['explanation' => 'Pembahasan diubah']);
+        $correct->update(['is_correct' => false]);
+        $this->actingAs($teacher)->post($submitUrl, ['answers' => [['question_id' => $question->id, 'response' => ['option_ids' => [$correct->id]]]]])
+            ->assertRedirect($resultUrl);
+        $this->get($resultUrl)->assertInertia(fn (Assert $page) => $page
+            ->where('attempt.score', 1)->where('questionReviews.0.explanation', 'Pembahasan saat mulai'));
+        $this->get(route('assessments.preview', $assessment));
+        $newToken = array_key_last(session('assessment_previews'));
+        $this->assertNotSame($token, $newToken);
+        $this->get(route('assessments.preview.result', [$assessment, $newToken]))->assertNotFound();
+        $this->travel(2)->days();
+        $this->get($resultUrl)->assertNotFound();
+    }
+
+    public function test_trial_autosave_retries_are_idempotent_conflicts_preserve_answers_and_restart_is_explicit(): void
+    {
+        [$student, $assessment, $question, , , $teacher] = $this->scenario();
+        $start = $this->actingAs($teacher)->get(route('assessments.preview', $assessment));
+        $saveUrl = $start->viewData('page')['props']['previewSaveUrl'];
+        $submitUrl = $start->viewData('page')['props']['previewSubmitUrl'];
+        $answer = ['question_id' => $question->id, 'response' => ['option_ids' => [$question->options()->first()->id]], 'expected_version' => 0];
+        $this->putJson($saveUrl, ['answers' => [$answer]])->assertOk()->assertJsonPath("versions.{$question->id}", 1);
+        $this->putJson($saveUrl, ['answers' => [$answer]])->assertOk()->assertJsonPath("versions.{$question->id}", 1);
+        $this->putJson($saveUrl, ['answers' => [[...$answer, 'response' => []]]])->assertConflict()->assertJsonPath('code', 'conflict');
+        $this->putJson($saveUrl, ['answers' => [[...$answer, 'question_id' => 999999]]])->assertNotFound();
+        $this->actingAs($student)->putJson($saveUrl, ['answers' => [$answer]])->assertForbidden();
+        $otherTeacher = User::factory()->create(['role' => UserRole::Teacher]);
+        $this->actingAs($otherTeacher)->putJson($saveUrl, ['answers' => [$answer]])->assertNotFound();
+        $question->update(['prompt' => 'Soal diubah setelah percobaan dimulai']);
+        $this->travel(30)->minutes();
+        $this->actingAs($teacher)->get(route('assessments.preview', $assessment))->assertInertia(fn (Assert $page) => $page
+            ->where('previewSaveUrl', $saveUrl)->where('attempt.remaining_seconds', 0)
+            ->where('attempt.questions.0.prompt', 'Pilih jawaban yang tepat.')
+            ->where('attempt.questions.0.response', $answer['response']));
+        $this->post($submitUrl, ['answers' => [['question_id' => $question->id, 'response' => $answer['response']]]])->assertRedirect();
+        $this->putJson($saveUrl, ['answers' => [$answer]])->assertConflict()->assertJsonPath('code', 'closed');
+        $restart = $this->get(route('assessments.preview', ['assessment' => $assessment, 'restart' => 1]))->assertOk();
+        $this->assertNotSame($saveUrl, $restart->viewData('page')['props']['previewSaveUrl']);
+        $restart->assertInertia(fn (Assert $page) => $page
+            ->where('attempt.remaining_seconds', 1800)->where('attempt.questions.0.response', null)
+            ->where('attempt.questions.0.prompt', 'Soal diubah setelah percobaan dimulai'));
+        $this->assertDatabaseCount('attempts', 0);
     }
 
     #[DataProvider('previewQuestionTypes')]

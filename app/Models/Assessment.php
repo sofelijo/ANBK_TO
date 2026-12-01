@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\AssessmentStatus;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -70,5 +71,20 @@ class Assessment extends Model
     public function requiresSchoolSchedule(): bool
     {
         return $this->assessmentType() === self::TYPE_TOGETHER;
+    }
+
+    public function scheduleUnavailableReason(CarbonInterface $startsAt, CarbonInterface $endsAt): ?string
+    {
+        if (($this->starts_at && $startsAt->lt($this->starts_at))
+            || ($this->ends_at && $endsAt->gt($this->ends_at))) {
+            return 'Sesi harus berada dalam periode tanggal dan jam pengerjaan paket.';
+        }
+
+        $dates = data_get($this->settings, 'allowed_schedule_dates', []);
+        if ($dates !== [] && ! in_array($startsAt->format('Y-m-d'), $dates, true)) {
+            return 'Tanggal ini tidak diizinkan untuk pengambilan sesi paket yang dipilih.';
+        }
+
+        return null;
     }
 }

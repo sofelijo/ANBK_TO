@@ -33,6 +33,23 @@ class QuestionWorkflowTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_saving_a_draft_does_not_attach_it_to_the_selected_package_even_for_admin(): void
+    {
+        [$teacher, $competency] = $this->teacherAndCompetency();
+        $teacher->update(['role' => UserRole::Admin]);
+        $package = Assessment::create([
+            'created_by' => $teacher->id, 'title' => 'Paket Tujuan Draft',
+            'grade_level' => 6, 'duration_minutes' => 60, 'status' => AssessmentStatus::Draft,
+        ]);
+        $this->actingAs($teacher)->post(route('questions.store'), [
+            ...$this->payload($competency, 'Draft tidak masuk paket'),
+            'intent' => 'draft', 'target_assessment_id' => $package->id,
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $question = Question::where('prompt', 'Draft tidak masuk paket')->sole();
+        $this->assertSame(QuestionStatus::Draft, $question->status);
+        $this->assertSame(0, $package->questions()->count());
+    }
+
     public function test_question_index_package_labels_include_all_packages_and_an_empty_list_for_unused_questions(): void
     {
         [$teacher, $competency] = $this->teacherAndCompetency();

@@ -5,11 +5,11 @@ namespace App\Http\Controllers\Auth;
 use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\StudentLoginRequest;
-use App\Models\School;
 use App\Models\User;
 use App\Services\AuditLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
 
 class StudentAccessController extends Controller
@@ -18,17 +18,17 @@ class StudentAccessController extends Controller
     {
         $request->ensureIsNotRateLimited();
 
-        $npsn = $request->string('npsn')->toString();
         $nisn = $request->string('nisn')->toString();
-        $school = School::query()
-            ->where('npsn', $npsn)
-            ->first();
-        $student = $school
-            ? User::query()
-                ->where('school_id', $school->id)
-                ->where('student_identifier', $nisn)
-                ->first()
-            : null;
+        $matches = User::query()->with('school')
+            ->where('student_identifier', $nisn)
+            ->limit(2)->get();
+        if ($matches->count() > 1) {
+            $request->recordFailedAttempt();
+            throw ValidationException::withMessages([
+                'nisn' => 'NISN terdaftar pada lebih dari satu akun. Hubungi operator sekolah untuk memperbaiki data akun.',
+            ]);
+        }
+        $student = $matches->first();
         if ($student && $student->role !== UserRole::Student) {
             $request->recordFailedAttempt();
 
@@ -55,6 +55,12 @@ class StudentAccessController extends Controller
             ]);
         }
 
+        if ($student->student_password_required
+            && (! $request->filled('password') || ! Hash::check($request->string('password')->toString(), $student->password))) {
+            $request->recordFailedAttempt();
+            throw ValidationException::withMessages(['password' => 'Password siswa belum diisi atau tidak sesuai. Gunakan password dari operator sekolah.']);
+        }
+
         Auth::login($student);
         $request->session()->regenerate();
         $student->update(['last_login_at' => now()]);
@@ -62,11 +68,14 @@ class StudentAccessController extends Controller
 
         $auditLogger->log(
             $request,
-            'student.logged_in_without_password',
+            $student->student_password_required ? 'student.logged_in_with_password' : 'student.logged_in_without_password',
             $student,
-            ['npsn' => $school->npsn]
+            ['npsn' => $student->school?->npsn]
         );
 
-        return redirect()->intended(route('dashboard', absolute: false));
+        // The saved destination may belong to an operator using this browser earlier.
+        $request->session()->forget('url.intended');
+
+        return redirect()->route('dashboard');
     }
 }

@@ -42,18 +42,38 @@ class GroqAiProviderTest extends TestCase
 
     public function test_fallback_ai_provider_switches_when_primary_fails(): void
     {
-        $primary = new class implements AiProvider {
-            public function name(): string { return 'failing-primary'; }
-            public function model(): string { return 'fail-v1'; }
-            public function generateJson(string $prompt, array $context = []): AiResponse {
+        $primary = new class implements AiProvider
+        {
+            public function name(): string
+            {
+                return 'failing-primary';
+            }
+
+            public function model(): string
+            {
+                return 'fail-v1';
+            }
+
+            public function generateJson(string $prompt, array $context = []): AiResponse
+            {
                 throw new RuntimeException('429 Rate limit exceeded');
             }
         };
 
-        $fallback = new class implements AiProvider {
-            public function name(): string { return 'groq-backup'; }
-            public function model(): string { return 'llama-3.3-70b'; }
-            public function generateJson(string $prompt, array $context = []): AiResponse {
+        $fallback = new class implements AiProvider
+        {
+            public function name(): string
+            {
+                return 'groq-backup';
+            }
+
+            public function model(): string
+            {
+                return 'llama-3.3-70b';
+            }
+
+            public function generateJson(string $prompt, array $context = []): AiResponse
+            {
                 return new AiResponse(data: ['status' => 'fallback-success'], inputTokens: 50, outputTokens: 50);
             }
         };

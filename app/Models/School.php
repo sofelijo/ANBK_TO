@@ -56,4 +56,21 @@ class School extends Model
     {
         return $this->hasMany(User::class);
     }
+
+    public function studentGradeLevel(): ?int
+    {
+        $level = strtoupper(trim((string) data_get($this->settings, 'admin_profile.jenjang', '')));
+        if ($level === '') {
+            preg_match('/^(SDN?|SDS|SDIT|MI|SMPN?|SMPS|MTS|SMAN?|SMAS|SMKN?|SMKS|MAN?)\b/i', trim($this->name), $match);
+            $level = strtoupper($match[1] ?? '');
+        }
+        $level = preg_replace('/[^A-Z]/', '', $level);
+
+        return match (true) {
+            str_starts_with($level, 'SMP'), str_starts_with($level, 'MTS'), $level === 'SEKOLAHMENENGAHPERTAMA', $level === 'MADRASAHTSANAWIYAH' => 9,
+            str_starts_with($level, 'SMA'), str_starts_with($level, 'SMK'), in_array($level, ['MA', 'MAN', 'MAS', 'MADRASAHALIYAH', 'SEKOLAHMENENGAHATAS', 'SEKOLAHMENENGAHKEJURUAN'], true) => 12,
+            str_starts_with($level, 'SD'), $level === 'MI', $level === 'SEKOLAHDASAR', $level === 'MADRASAHIBTIDAIYAH' => 6,
+            default => null,
+        };
+    }
 }
