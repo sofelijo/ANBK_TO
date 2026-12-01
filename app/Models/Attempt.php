@@ -12,7 +12,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
     'public_id', 'assessment_id', 'assessment_schedule_id', 'user_id', 'status', 'started_at',
-    'submitted_at', 'duration_seconds', 'score', 'max_score', 'summary',
+    'submitted_at', 'grading_queued_at', 'grading_failed_at', 'duration_seconds', 'score', 'max_score', 'summary',
 ])]
 class Attempt extends Model
 {
@@ -24,6 +24,8 @@ class Attempt extends Model
             'status' => AttemptStatus::class,
             'started_at' => 'datetime',
             'submitted_at' => 'datetime',
+            'grading_queued_at' => 'datetime',
+            'grading_failed_at' => 'datetime',
             'score' => 'decimal:2',
             'max_score' => 'decimal:2',
         ];

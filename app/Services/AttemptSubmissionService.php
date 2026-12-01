@@ -31,6 +31,8 @@ class AttemptSubmissionService
             $score = 0.0;
             $maxScore = 0.0;
             $competencies = [];
+            $answerRows = [];
+            $scoredAt = now();
 
             foreach ($attempt->questions as $question) {
                 $snapshot = $this->snapshotService->forQuestion($question);
@@ -39,14 +41,12 @@ class AttemptSubmissionService
                 $isCorrect = $this->scorer->isCorrect($question, $answer?->response, $snapshot);
                 $awarded = $isCorrect ? $points : 0.0;
 
-                $attempt->answers()->updateOrCreate(
-                    ['question_id' => $question->id],
-                    [
-                        'response' => $answer?->response,
-                        'is_correct' => $isCorrect,
-                        'points_awarded' => $awarded,
-                    ],
-                );
+                $answerRows[] = [
+                    'attempt_id' => $attempt->id, 'question_id' => $question->id,
+                    'response' => $answer?->response === null ? null : json_encode($answer->response, JSON_THROW_ON_ERROR),
+                    'is_correct' => $isCorrect, 'points_awarded' => $awarded,
+                    'created_at' => $scoredAt, 'updated_at' => $scoredAt,
+                ];
 
                 $score += $awarded;
                 $maxScore += $points;
@@ -56,24 +56,32 @@ class AttemptSubmissionService
                 $competencies[$competencyId]['total']++;
             }
 
+            if ($answerRows !== []) {
+                DB::table('attempt_answers')->upsert($answerRows, ['attempt_id', 'question_id'], ['response', 'is_correct', 'points_awarded', 'updated_at']);
+            }
+            $attempt->load('answers');
             $attempt->competencyResults()->delete();
+            $resultRows = [];
             foreach ($competencies as $competencyId => $result) {
                 $percentage = $result['total'] > 0
                     ? round(($result['correct'] / $result['total']) * 100, 2)
                     : 0;
 
-                $attempt->competencyResults()->create([
-                    'competency_id' => $competencyId,
-                    'correct_count' => $result['correct'],
-                    'question_count' => $result['total'],
-                    'percentage' => $percentage,
-                ]);
+                $resultRows[] = [
+                    'attempt_id' => $attempt->id, 'competency_id' => $competencyId,
+                    'correct_count' => $result['correct'], 'question_count' => $result['total'],
+                    'percentage' => $percentage, 'created_at' => $scoredAt, 'updated_at' => $scoredAt,
+                ];
+            }
+            if ($resultRows !== []) {
+                DB::table('competency_results')->insert($resultRows);
             }
 
             $attempt->update([
                 'status' => AttemptStatus::Submitted,
-                'submitted_at' => now(),
-                'duration_seconds' => (int) min(
+                'submitted_at' => $attempt->submitted_at ?? now(),
+                'grading_failed_at' => null,
+                'duration_seconds' => $attempt->status === AttemptStatus::Processing ? $attempt->duration_seconds : (int) min(
                     $attempt->started_at->diffInSeconds(now()),
                     $attempt->assessment->duration_minutes * 60,
                 ),
@@ -86,7 +94,7 @@ class AttemptSubmissionService
             $this->chatService->postAttemptSummary($attempt->fresh());
             GenerateAttemptSummary::dispatch($attempt->id)->afterCommit();
 
-            return $attempt->fresh(['competencyResults.competency', 'recommendations.question']);
+            return $attempt->refresh();
         });
     }
 

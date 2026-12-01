@@ -7,12 +7,14 @@ use App\Enums\AttemptStatus;
 use App\Enums\QuestionStatus;
 use App\Enums\UserRole;
 use App\Jobs\GenerateAttemptSummary;
+use App\Jobs\GradeAttempt;
 use App\Models\Assessment;
 use App\Models\Attempt;
 use App\Models\Competency;
 use App\Models\Question;
 use App\Models\School;
 use App\Models\User;
+use App\Services\AttemptSubmissionService;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -43,6 +45,10 @@ class SubmitExpiredAttemptsCommandTest extends TestCase
             ->expectsOutputToContain('1 attempt kedaluwarsa berhasil dikirim.')
             ->assertSuccessful();
 
+        $expiredAttempt->refresh();
+        $this->assertSame(AttemptStatus::Processing, $expiredAttempt->status);
+        Queue::assertPushed(GradeAttempt::class, 1);
+        (new GradeAttempt($expiredAttempt->id))->handle(app(AttemptSubmissionService::class));
         $expiredAttempt->refresh();
         $this->assertSame(AttemptStatus::Submitted, $expiredAttempt->status);
         $this->assertSame('1.00', $expiredAttempt->score);

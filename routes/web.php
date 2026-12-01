@@ -180,6 +180,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::put('/attempts/{attempt:public_id}/answers/{question}', [AttemptController::class, 'saveAnswer'])->middleware('throttle:120,1')->name('attempts.answers.update');
         Route::post('/attempts/{attempt:public_id}/events', [AttemptEventController::class, 'store'])->middleware('throttle:30,1')->name('attempts.events.store');
         Route::post('/attempts/{attempt:public_id}/submit', [AttemptController::class, 'submit'])->name('attempts.submit');
+        Route::get('/attempts/{attempt:public_id}/grading-status', [AttemptController::class, 'gradingStatus'])->name('attempts.grading-status');
         Route::get('/attempts/{attempt:public_id}/result', [AttemptController::class, 'result'])->name('attempts.result');
         Route::post('/attempts/{attempt:public_id}/practice-chat', [AttemptController::class, 'practiceChat'])->name('attempts.practice-chat');
     });

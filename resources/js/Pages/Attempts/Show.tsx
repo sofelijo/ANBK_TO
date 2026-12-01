@@ -365,7 +365,7 @@ export default function Show({ attempt, preview = false, onClosePreview }: { att
         let submissionSucceeded = false;
         router.post(route('attempts.submit', attempt.public_id), { answer_versions: queue.getVersions() }, {
             onSuccess: (page) => {
-                if (page.component !== 'Attempts/Result' || queue.hasPending()) return;
+                if (!['Attempts/Result', 'Attempts/Processing'].includes(page.component) || queue.hasPending()) return;
                 submissionSucceeded = true;
                 queue.dispose();
                 try { window.localStorage.removeItem(storageKey); window.localStorage.removeItem(legacyStorageKey); } catch { /* A retained backup is safe. */ }

@@ -10,7 +10,7 @@ const integrity = new Rate('answer_integrity');
 const startedParticipants = new Counter('participants_started');
 const submittedParticipants = new Counter('participants_submitted');
 export const options = {
-    scenarios: { exam: { executor: 'per-vu-iterations', vus: target, iterations: 1, maxDuration: '6m' } },
+    scenarios: { exam: { executor: 'per-vu-iterations', vus: target, iterations: 1, maxDuration: __ENV.MAX_DURATION || '8m' } },
     thresholds: {
         http_req_failed: [{ threshold: 'rate<0.01', abortOnFail: true, delayAbortEval: '30s' }],
         workflow_success: ['rate>0.99'],
@@ -43,21 +43,23 @@ export default function () {
     sleep((__VU - 1) * Number(__ENV.RAMP_SECONDS || 30) / target);
     let ok = true;
     const loginPage = http.get(`${base}/login`, { tags: { step: 'csrf' } });
+    const initialPage = page(loginPage);
     const token = loginPage.cookies['XSRF-TOKEN']?.[0]?.value;
     if (!token) { correctness.add(false); return; }
     const headers = { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': decodeURIComponent(token), Referer: `${base}/login`, Origin: base };
+    const navigation = { ...headers, 'X-Inertia': 'true', 'X-Inertia-Version': initialPage?.version || '' };
     const suffix = String(__VU).padStart(4, '0');
     const emailLogin = __ENV.LOGIN_MODE === 'email';
     const loginBody = emailLogin
         ? { email: `loadtest+${suffix}@toa.invalid`, password: __ENV.LOAD_PASSWORD || 'load-test-only' }
         : { npsn: String(Number(__ENV.SCHOOL_BASE_NPSN || 69999990) + ((__VU - 1) % Number(__ENV.SCHOOL_COUNT || 10))), nisn: String(Number(__ENV.NISN_BASE || 9000000000) + __VU) };
-    const login = http.post(`${base}/${emailLogin ? 'login' : 'student-login'}`, JSON.stringify(loginBody), { headers, tags: { step: 'login' } });
+    const login = http.post(`${base}/${emailLogin ? 'login' : 'student-login'}`, JSON.stringify(loginBody), { headers: navigation, tags: { step: 'login' } });
     if (!valid(login, 'Dashboard')) { correctness.add(false); return; }
     // Laravel regenerates the CSRF token when the session is regenerated.
     const refreshed = http.cookieJar().cookiesForURL(base)['XSRF-TOKEN']?.[0];
-    if (refreshed) headers['X-XSRF-TOKEN'] = decodeURIComponent(refreshed);
-    ok = !!valid(http.get(`${base}/assessments`, { tags: { step: 'list' } }), 'Assessments/Index') && ok;
-    const started = http.post(`${base}/assessments/${__ENV.ASSESSMENT_ID}/start`, null, { headers, tags: { step: 'start' } });
+    if (refreshed) { headers['X-XSRF-TOKEN'] = decodeURIComponent(refreshed); navigation['X-XSRF-TOKEN'] = decodeURIComponent(refreshed); }
+    ok = !!valid(http.get(`${base}/assessments`, { headers: navigation, tags: { step: 'list' } }), 'Assessments/Index') && ok;
+    const started = http.post(`${base}/assessments/${__ENV.ASSESSMENT_ID}/start`, null, { headers: navigation, tags: { step: 'start' } });
     const data = valid(started, 'Attempts/Show');
     if (!data?.props?.attempt?.questions?.length) { correctness.add(false); return; }
     startedParticipants.add(1);
@@ -68,7 +70,9 @@ export default function () {
     const batchAutosave = __ENV.BATCH_AUTOSAVE !== '0';
     const rounds = __ENV.ANSWER_ROUNDS ? Number(__ENV.ANSWER_ROUNDS) : Infinity;
     for (let i = 0; i < rounds && (__ENV.ANSWER_ROUNDS || Date.now() < finishAt); i++) {
-        sleep(Number(__ENV.ANSWER_INTERVAL || 15));
+        const minimumThink = Number(__ENV.THINK_MIN_SECONDS || __ENV.ANSWER_INTERVAL || 15);
+        const maximumThink = Number(__ENV.THINK_MAX_SECONDS || minimumThink);
+        sleep(minimumThink + Math.random() * Math.max(0, maximumThink - minimumThink));
         const q = questions[i % questions.length];
         const answer = { option_ids: [q.options[0].id], duration_seconds: 15 };
         const payload = batchAutosave ? { answers: [{ question_id: q.id, expected_version: versions[q.id], response: answer }] } : answer;
@@ -81,7 +85,7 @@ export default function () {
     }
     const event = http.post(`${base}/attempts/${attempt.public_id}/events`, JSON.stringify({ event_type: 'connection_restored', payload: { test: true } }), { headers, tags: { step: 'event' } });
     ok = (event.status === 201) && ok;
-    const resumed = valid(http.get(`${base}/attempts/${attempt.public_id}`, { tags: { step: 'resume' } }), 'Attempts/Show');
+    const resumed = valid(http.get(`${base}/attempts/${attempt.public_id}`, { headers: navigation, tags: { step: 'resume' } }), 'Attempts/Show');
     const answersMatch = !!resumed && Object.entries(expected).every(([id, optionIds]) => {
         const answer = resumed.props.attempt.questions.find((question) => String(question.id) === id)?.response;
         return JSON.stringify(answer?.option_ids) === JSON.stringify(optionIds);
@@ -90,9 +94,11 @@ export default function () {
     check(resumed, { 'saved answers match after reload': () => answersMatch });
     ok = answersMatch && ok;
     sleep((__VU % 10) / 2);
-    const submitted = http.post(`${base}/attempts/${attempt.public_id}/submit`, batchAutosave ? JSON.stringify({ answer_versions: versions }) : null, { headers, tags: { step: 'submit' } });
-    const result = valid(submitted, 'Attempts/Result');
-    if (result) submittedParticipants.add(1);
-    ok = !!result && ok;
+    const submitted = http.post(`${base}/attempts/${attempt.public_id}/submit`, batchAutosave ? JSON.stringify({ answer_versions: versions }) : null, { headers: navigation, tags: { step: 'submit' } });
+    const result = page(submitted);
+    const received = result && ['Attempts/Result', 'Attempts/Processing'].includes(result.component);
+    check(submitted, { 'durable submission receipt received': () => !!received });
+    if (received) submittedParticipants.add(1);
+    ok = !!received && ok;
     correctness.add(ok);
 }

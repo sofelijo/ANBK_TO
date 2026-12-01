@@ -31,7 +31,7 @@ class DashboardController extends Controller
                         ->count(),
                     'completedAttempts' => Attempt::query()
                         ->where('user_id', $user->id)
-                        ->whereNotNull('submitted_at')
+                        ->where('status', 'submitted')
                         ->count(),
                 ],
                 'mode' => 'student',
@@ -81,7 +81,7 @@ class DashboardController extends Controller
                 'assessments' => Assessment::query()->count(),
                 'completedAttempts' => Attempt::query()
                     ->whereHas('student', fn ($query) => $query->where('school_id', $user->school_id))
-                    ->whereNotNull('submitted_at')
+                    ->where('status', 'submitted')
                     ->count(),
             ],
             'mode' => 'teacher',
@@ -160,7 +160,7 @@ class DashboardController extends Controller
     {
         return Attempt::query()
             ->join('users', 'users.id', '=', 'attempts.user_id')
-            ->whereNotNull('attempts.submitted_at')
+            ->where('attempts.status', 'submitted')
             ->whereNotNull('users.school_id')
             ->when($schoolIds !== null, fn ($query) => $query->whereIn('users.school_id', $schoolIds))
             ->selectRaw('users.school_id as school_id')

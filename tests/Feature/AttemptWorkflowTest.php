@@ -8,6 +8,8 @@ use App\Enums\AssessmentStatus;
 use App\Enums\AttemptStatus;
 use App\Enums\QuestionStatus;
 use App\Enums\UserRole;
+use App\Jobs\GenerateAttemptSummary;
+use App\Jobs\GradeAttempt;
 use App\Models\AiGeneration;
 use App\Models\Assessment;
 use App\Models\Attempt;
@@ -16,10 +18,13 @@ use App\Models\Question;
 use App\Models\School;
 use App\Models\Subject;
 use App\Models\User;
+use App\Services\AttemptSubmissionService;
 use App\Services\StimulusFontNormalizer;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
 use Inertia\Testing\AssertableInertia as Assert;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
@@ -280,6 +285,78 @@ class AttemptWorkflowTest extends TestCase
         $this->putJson($url, ['answers' => [$one, $two]])->assertConflict();
         $this->assertSame(1, $attempt->answers()->count());
         $this->assertDatabaseMissing('attempt_answers', ['attempt_id' => $attempt->id, 'question_id' => $first->id]);
+    }
+
+    public function test_queued_submission_locks_answers_preserves_receipt_and_grades_once(): void
+    {
+        Queue::fake([GradeAttempt::class, GenerateAttemptSummary::class]);
+        [$student, $assessment, $question] = $this->scenario();
+        $this->actingAs($student)->post(route('attempts.start', $assessment));
+        $attempt = Attempt::firstOrFail();
+        $this->putJson(route('attempts.answers.batch', $attempt->public_id), ['answers' => [[
+            'question_id' => $question->id, 'expected_version' => 0,
+            'response' => ['option_ids' => [$question->options()->where('is_correct', true)->first()->id]],
+        ]]])->assertOk();
+        $this->travelTo(CarbonImmutable::parse('2026-08-08 18:00:01.750000'));
+        $this->post(route('attempts.submit', $attempt->public_id), ['answer_versions' => [$question->id => 1]])
+            ->assertRedirect(route('attempts.result', $attempt->public_id));
+        $attempt->refresh();
+        $receivedAt = $attempt->submitted_at->toIso8601String();
+        $this->assertSame(AttemptStatus::Processing, $attempt->status);
+        $this->assertSame(1, $attempt->duration_seconds);
+        Queue::assertPushed(GradeAttempt::class, fn ($job) => $job->queue === 'grading');
+        $this->get(route('attempts.result', $attempt->public_id))->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->component('Attempts/Processing')->where('attempt.received_at', $receivedAt));
+        $this->getJson(route('attempts.grading-status', $attempt->public_id))->assertOk()->assertJsonPath('status', 'processing');
+        $this->putJson(route('attempts.answers.update', [$attempt->public_id, $question]), ['text' => 'Perubahan terlambat'])->assertStatus(409);
+        $this->post(route('attempts.submit', $attempt->public_id))->assertRedirect();
+        Queue::assertPushed(GradeAttempt::class, 1);
+        $this->travelTo(now()->addMinutes(20));
+        $job = new GradeAttempt($attempt->id);
+        $job->handle(app(AttemptSubmissionService::class));
+        $job->handle(app(AttemptSubmissionService::class));
+        $attempt->refresh();
+        $this->assertSame(AttemptStatus::Submitted, $attempt->status);
+        $this->assertSame(1, $attempt->duration_seconds);
+        $this->assertSame($receivedAt, $attempt->submitted_at->toIso8601String());
+        $this->assertSame('1.00', $attempt->score);
+        $this->assertSame(1, $attempt->answers()->where('question_id', $question->id)->first()->version);
+        Queue::assertPushed(GenerateAttemptSummary::class, 1);
+        $this->getJson(route('attempts.grading-status', $attempt->public_id))->assertJsonPath('status', 'submitted');
+    }
+
+    public function test_durable_receipt_survives_unavailable_queue_and_scheduler_can_recover(): void
+    {
+        [$student, $assessment] = $this->scenario();
+        $this->actingAs($student)->post(route('attempts.start', $assessment));
+        $attempt = Attempt::firstOrFail();
+        Bus::shouldReceive('dispatch')->once()->andThrow(new \RuntimeException('Queue unavailable'));
+        $this->post(route('attempts.submit', $attempt->public_id))->assertRedirect();
+        $this->assertSame(AttemptStatus::Processing, $attempt->fresh()->status);
+        $this->assertNull($attempt->fresh()->grading_queued_at);
+        $this->assertNotNull($attempt->fresh()->submitted_at);
+    }
+
+    public function test_stalled_and_failed_grading_can_be_recovered_without_reopening_answers(): void
+    {
+        Queue::fake();
+        [$student, $assessment] = $this->scenario();
+        $this->actingAs($student)->post(route('attempts.start', $assessment));
+        $attempt = Attempt::firstOrFail();
+        $this->post(route('attempts.submit', $attempt->public_id))->assertRedirect();
+        $this->travelTo(now()->addMinutes(6));
+        $this->artisan('attempts:retry-grading')->assertSuccessful();
+        $this->artisan('attempts:retry-grading')->assertSuccessful();
+        Queue::assertPushed(GradeAttempt::class, 2);
+        (new GradeAttempt($attempt->id))->failed(new \RuntimeException('Worker failed'));
+        $this->getJson(route('attempts.grading-status', $attempt->public_id))->assertJsonPath('delayed', true);
+        $this->travelTo(now()->addMinutes(6));
+        $this->artisan('attempts:retry-grading')->assertSuccessful();
+        Queue::assertPushed(GradeAttempt::class, 2);
+        $this->artisan('attempts:retry-grading', ['--failed' => true])->assertSuccessful();
+        Queue::assertPushed(GradeAttempt::class, 3);
+        $this->assertNull($attempt->fresh()->grading_failed_at);
+        $this->assertSame(AttemptStatus::Processing, $attempt->fresh()->status);
     }
 
     public function test_legacy_autosave_still_works_and_advances_version_for_new_clients(): void

@@ -12,8 +12,8 @@ use App\Models\Attempt;
 use App\Models\Question;
 use App\Services\AI\AiManager;
 use App\Services\AssessmentScheduleCapacityService;
+use App\Services\AttemptGradingService;
 use App\Services\AttemptQuestionSelector;
-use App\Services\AttemptSubmissionService;
 use App\Services\QuestionOrderService;
 use App\Services\QuestionScorer;
 use App\Services\QuestionSnapshotService;
@@ -101,7 +101,7 @@ class AttemptController extends Controller
                 ]);
             }
 
-            if ($attempt->questions()->doesntExist()) {
+            if ($attempt->status === AttemptStatus::InProgress && $attempt->questions()->doesntExist()) {
                 $questions = $questionSelector->select($assessment, $user);
                 $attempt->questions()->attach(
                     $questions->values()->mapWithKeys(fn (Question $question, int $index): array => [
@@ -117,7 +117,7 @@ class AttemptController extends Controller
             return $attempt;
         });
 
-        return $attempt->status === AttemptStatus::Submitted
+        return $attempt->status !== AttemptStatus::InProgress
             ? to_route('attempts.result', $attempt->public_id)
             : to_route('attempts.show', $attempt->public_id);
     }
@@ -125,18 +125,18 @@ class AttemptController extends Controller
     public function show(
         Request $request,
         Attempt $attempt,
-        AttemptSubmissionService $submissionService,
+        AttemptGradingService $submissionService,
         QuestionSnapshotService $snapshotService,
         QuestionOrderService $questionOrder,
     ): Response|RedirectResponse {
         $this->authorizeStudent($request, $attempt);
 
-        if ($attempt->status === AttemptStatus::Submitted) {
+        if ($attempt->status !== AttemptStatus::InProgress) {
             return to_route('attempts.result', $attempt->public_id);
         }
 
         if ($attempt->isExpired() && ! ($request->isMethodSafe() && $request->user()->hasRole(UserRole::Admin))) {
-            $submissionService->submit($attempt);
+            $submissionService->request($attempt);
 
             return to_route('attempts.result', $attempt->public_id);
         }
@@ -326,14 +326,14 @@ class AttemptController extends Controller
     public function submit(
         Request $request,
         Attempt $attempt,
-        AttemptSubmissionService $submissionService,
+        AttemptGradingService $submissionService,
         QuestionSnapshotService $snapshotService,
     ): RedirectResponse {
         $this->authorizeStudent($request, $attempt);
 
         DB::transaction(function () use ($request, $attempt, $submissionService, $snapshotService): void {
             $attempt = Attempt::query()->lockForUpdate()->findOrFail($attempt->id);
-            if ($attempt->status === AttemptStatus::Submitted) {
+            if ($attempt->status !== AttemptStatus::InProgress) {
                 return;
             }
             if ($request->has('answer_versions')) {
@@ -362,7 +362,7 @@ class AttemptController extends Controller
                 }
             }
 
-            $submissionService->submit($attempt);
+            $submissionService->request($attempt);
 
         });
 
@@ -372,6 +372,13 @@ class AttemptController extends Controller
     public function result(Request $request, Attempt $attempt, QuestionSnapshotService $snapshotService): Response|RedirectResponse
     {
         $this->authorizeStudent($request, $attempt);
+        if ($attempt->status === AttemptStatus::Processing) {
+            return Inertia::render('Attempts/Processing', ['attempt' => [
+                'public_id' => $attempt->public_id, 'title' => $attempt->assessment->title,
+                'received_at' => $attempt->submitted_at?->toIso8601String(),
+                'delayed' => $attempt->grading_failed_at !== null,
+            ]]);
+        }
         if ($attempt->status !== AttemptStatus::Submitted) {
             return to_route('attempts.show', $attempt->public_id);
         }
@@ -402,6 +409,13 @@ class AttemptController extends Controller
             'attempt' => $attempt,
             'questionReviews' => $questionReviews,
         ]);
+    }
+
+    public function gradingStatus(Request $request, Attempt $attempt): JsonResponse
+    {
+        $this->authorizeStudent($request, $attempt);
+
+        return response()->json(['status' => $attempt->status->value, 'delayed' => $attempt->grading_failed_at !== null]);
     }
 
     public function practiceChat(

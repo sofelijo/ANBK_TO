@@ -281,6 +281,13 @@ export default function Index({
                                         >
                                             Lihat paket bersama
                                         </Link>
+                                    ) : attempt && ['submitted', 'processing'].includes(attempt.status) ? (
+                                        <Link
+                                            href={route('attempts.result', attempt.public_id)}
+                                            className="mt-4 rounded-lg border border-emerald-600 px-4 py-2 text-center text-sm font-semibold text-emerald-700"
+                                        >
+                                            {attempt?.status === 'processing' ? 'Jawaban diterima · Lihat status' : 'Lihat hasil'}
+                                        </Link>
                                     ) : isTogether && !schoolSchedule ? (
                                         <button
                                             disabled
@@ -302,13 +309,6 @@ export default function Index({
                                         >
                                             Sudah ditutup
                                         </button>
-                                    ) : attempt?.status === 'submitted' ? (
-                                        <Link
-                                            href={route('attempts.result', attempt.public_id)}
-                                            className="mt-4 rounded-lg border border-emerald-600 px-4 py-2 text-center text-sm font-semibold text-emerald-700"
-                                        >
-                                            Lihat hasil
-                                        </Link>
                                     ) : attempt ? (
                                         <Link
                                             href={route('attempts.show', attempt.public_id)}

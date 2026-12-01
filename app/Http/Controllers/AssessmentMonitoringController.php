@@ -220,7 +220,7 @@ class AssessmentMonitoringController extends Controller
             'question_count' => $questionCount,
             'participant_count' => $rows->count(),
             'in_progress_count' => $rows->where('status', AttemptStatus::InProgress->value)->count(),
-            'submitted_count' => $rows->where('status', AttemptStatus::Submitted->value)->count(),
+            'submitted_count' => $rows->whereIn('status', [AttemptStatus::Submitted->value, AttemptStatus::Processing->value])->count(),
             'rows' => $rows,
             'refreshed_at' => now()->toIso8601String(),
         ];

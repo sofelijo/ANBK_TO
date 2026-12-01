@@ -36,7 +36,7 @@ class HandleInertiaRequests extends Middleware
             'auth' => [
                 'user' => $user,
             ],
-            'notifications' => $user ? [
+            'notifications' => fn () => $user && ! $request->routeIs('attempts.show', 'attempts.grading-status') ? [
                 'unread_count' => $user->unreadNotifications()->count(),
                 'items' => $user->notifications()->latest()->limit(8)->get()->map(fn ($notification): array => [
                     'id' => $notification->id,

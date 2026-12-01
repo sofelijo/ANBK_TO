@@ -49,7 +49,7 @@ class SchoolStudentController extends Controller
             })
             ->withCount([
                 'attempts',
-                'attempts as completed_attempts_count' => fn ($query) => $query->whereNotNull('submitted_at'),
+                'attempts as completed_attempts_count' => fn ($query) => $query->where('status', 'submitted'),
             ])
             ->with('school:id,name,npsn')
             ->orderBy('grade_level')

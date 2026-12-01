@@ -4,7 +4,7 @@ namespace App\Console\Commands;
 
 use App\Enums\AttemptStatus;
 use App\Models\Attempt;
-use App\Services\AttemptSubmissionService;
+use App\Services\AttemptGradingService;
 use Illuminate\Console\Command;
 use Throwable;
 
@@ -15,7 +15,7 @@ class SubmitExpiredAttempts extends Command
 
     protected $description = 'Mengirim otomatis attempt yang waktu pengerjaannya telah habis';
 
-    public function handle(AttemptSubmissionService $submissionService): int
+    public function handle(AttemptGradingService $submissionService): int
     {
         $chunkSize = max(1, min(1000, (int) $this->option('chunk')));
         $submittedCount = 0;
@@ -32,9 +32,9 @@ class SubmitExpiredAttempts extends Command
                     }
 
                     try {
-                        $submitted = $submissionService->submit($attempt);
+                        $submitted = $submissionService->request($attempt);
 
-                        if ($submitted->status === AttemptStatus::Submitted) {
+                        if ($submitted->status !== AttemptStatus::InProgress) {
                             $submittedCount++;
                         }
                     } catch (Throwable $exception) {
