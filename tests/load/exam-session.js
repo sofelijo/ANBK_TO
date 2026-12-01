@@ -1,6 +1,6 @@
 import http from 'k6/http';
 import { check, sleep } from 'k6';
-import { Rate, Counter } from 'k6/metrics';
+import { Rate, Counter, Trend } from 'k6/metrics';
 
 // Run only against a disposable test app with synthetic accounts and its own database.
 const base = (__ENV.BASE_URL || 'http://127.0.0.1:18080').replace(/\/$/, '');
@@ -9,12 +9,15 @@ const correctness = new Rate('workflow_success');
 const integrity = new Rate('answer_integrity');
 const startedParticipants = new Counter('participants_started');
 const submittedParticipants = new Counter('participants_submitted');
+const gradingSuccess = new Rate('grading_success');
+const gradingWait = new Trend('grading_wait_ms', true);
 export const options = {
     scenarios: { exam: { executor: 'per-vu-iterations', vus: target, iterations: 1, maxDuration: __ENV.MAX_DURATION || '8m' } },
     thresholds: {
         http_req_failed: [{ threshold: 'rate<0.01', abortOnFail: true, delayAbortEval: '30s' }],
         workflow_success: ['rate>0.99'],
         answer_integrity: ['rate==1'],
+        grading_success: ['rate==1'],
         'http_req_duration{step:autosave}': ['p(95)<1000'],
         'http_req_duration{step:login}': ['p(95)<2000'],
         'http_req_duration{step:start}': ['p(95)<2000'],
@@ -74,7 +77,7 @@ export default function () {
         const maximumThink = Number(__ENV.THINK_MAX_SECONDS || minimumThink);
         sleep(minimumThink + Math.random() * Math.max(0, maximumThink - minimumThink));
         const q = questions[i % questions.length];
-        const answer = { option_ids: [q.options[0].id], duration_seconds: 15 };
+        const answer = { option_ids: [q.options[0].id], duration_seconds: Math.round(minimumThink) };
         const payload = batchAutosave ? { answers: [{ question_id: q.id, expected_version: versions[q.id], response: answer }] } : answer;
         const response = http.put(`${base}/attempts/${attempt.public_id}/answers${batchAutosave ? '' : `/${q.id}`}`, JSON.stringify(payload), { headers, tags: { step: 'autosave' } });
         const saved = response.status === 200 && !!response.json('saved_at');
@@ -101,4 +104,19 @@ export default function () {
     if (received) submittedParticipants.add(1);
     ok = !!received && ok;
     correctness.add(ok);
+    if (!received) { gradingSuccess.add(false); return; }
+    const acceptedAt = Date.now();
+    const deadline = acceptedAt + Number(__ENV.GRADING_WAIT_SECONDS || 180) * 1000;
+    let graded = result.component === 'Attempts/Result';
+    for (let poll = 0; !graded && Date.now() < deadline; poll++) {
+        sleep(Math.min(60, 10 + poll * 2) + Math.random() * 10);
+        const status = http.get(`${base}/attempts/${attempt.public_id}/grading-status`, { headers, tags: { step: 'grading-status' } });
+        graded = status.status === 200 && status.json('status') === 'submitted';
+    }
+    gradingSuccess.add(graded);
+    if (graded) {
+        gradingWait.add(Date.now() - acceptedAt);
+        if (result.component !== 'Attempts/Result') valid(http.get(`${base}/attempts/${attempt.public_id}/result`, { headers: navigation, tags: { step: 'result' } }), 'Attempts/Result');
+    }
 }
+
