@@ -260,37 +260,30 @@ export default function Index({
                                         </div>
                                     )}
                                     {canManageAssessment ? (
-                                        <div className="mt-4 flex flex-wrap gap-2">
+                                        <div className="mt-4 grid grid-cols-2 gap-2">
                                             <Link
                                                 href={route('assessments.show', assessment.id)}
-                                                className="flex-1 rounded-lg bg-emerald-50 px-3 py-2 text-center text-sm font-semibold text-emerald-700 hover:bg-emerald-100"
+                                                className="col-span-2 inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-lg bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-100"
                                             >
                                                 Lihat Detail & Soal
                                             </Link>
                                             <Link
                                                 href={route('assessments.edit', assessment.id)}
-                                                className="rounded-lg border border-slate-300 px-3 py-2 text-center text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                                                className="inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
                                             >
                                                 Edit
                                             </Link>
-                                            {assessment.status === 'published' && assessment.questions_count > 0 && (
+                                            {assessment.questions_count > 0 && (
                                                 <a href={route('assessments.preview', assessment.id)} target="_blank" rel="noopener noreferrer"
                                                     title="Coba mengerjakan dengan tampilan siswa"
-                                                    className="rounded-lg bg-indigo-600 px-4 py-2 text-center text-sm font-semibold text-white hover:bg-indigo-500">
+                                                    className="inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-500">
                                                     Coba
                                                 </a>
-                                            )}
-                                            {assessment.status === 'published' && (
-                                                <button type="button"
-                                                    onClick={() => window.confirm('Kembalikan paket ke draft? Siswa tidak bisa mulai mengerjakan sampai paket diterbitkan ulang.') && router.post(route('assessments.unpublish', assessment.id), {}, { preserveScroll: true })}
-                                                    className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800 hover:bg-amber-100">
-                                                    Kembalikan ke Draft
-                                                </button>
                                             )}
                                             {assessment.status !== 'published' && (
                                                 <button
                                                     onClick={() => router.post(route('assessments.publish', assessment.id))}
-                                                    className="rounded-lg bg-slate-900 px-3 py-2 text-sm font-semibold text-white hover:bg-slate-800"
+                                                    className="col-span-2 min-h-11 whitespace-nowrap rounded-lg bg-slate-900 px-3 py-2 text-sm font-semibold text-white hover:bg-slate-800"
                                                 >
                                                     Terbitkan
                                                 </button>
@@ -346,7 +339,7 @@ export default function Index({
                                             Mulai try out
                                         </button>
                                     )}
-                                    {canManage && !canManageAssessment && assessment.status === 'published' && assessment.questions_count > 0 && (
+                                    {canManage && !canManageAssessment && assessment.questions_count > 0 && (
                                         <a href={route('assessments.preview', assessment.id)} target="_blank" rel="noopener noreferrer"
                                             title="Coba mengerjakan dengan tampilan siswa"
                                             className="mt-2 rounded-lg bg-indigo-600 px-4 py-2 text-center text-sm font-semibold text-white hover:bg-indigo-500">

@@ -648,6 +648,7 @@ class AssessmentController extends Controller
             'assessment' => [
                 'id' => $assessment->id,
                 'subject_id' => $assessment->subject_id,
+                'status' => $assessment->status,
                 'deletion_blocked_reason' => $this->deletionBlockedReason($assessment),
                 'title' => $assessment->title,
                 'description' => $assessment->description ?? '',

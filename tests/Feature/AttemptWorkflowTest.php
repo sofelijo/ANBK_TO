@@ -1091,12 +1091,29 @@ class AttemptWorkflowTest extends TestCase
             ->assertForbidden();
     }
 
+    public function test_staff_can_try_a_draft_package_without_publishing_it_for_students(): void
+    {
+        [$student, $assessment, , , , $teacher] = $this->scenario();
+        $assessment->update(['status' => AssessmentStatus::Draft]);
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        foreach ([$teacher, $admin] as $staff) {
+            $this->actingAs($staff)->get(route('assessments.preview', $assessment))
+                ->assertInertia(fn (Assert $page) => $page->component('Attempts/Show')
+                    ->where('preview', true)->has('previewSubmitUrl')->has('previewSaveUrl')->has('attempt.questions', 2));
+        }
+        $this->assertSame(AssessmentStatus::Draft, $assessment->fresh()->status);
+        $this->assertDatabaseCount('attempts', 0);
+        $this->actingAs($student)->get(route('assessments.preview', $assessment))->assertForbidden();
+        $this->post(route('attempts.start', $assessment))->assertNotFound();
+    }
+
     public function test_staff_can_return_published_package_to_draft_and_republish_without_changing_questions(): void
     {
         [, $assessment, , , , $teacher] = $this->scenario();
         $admin = User::factory()->create(['role' => UserRole::Admin]);
         foreach ([$teacher, $admin] as $staff) {
             $this->actingAs($staff)->post(route('assessments.publish', $assessment))->assertRedirect();
+            $this->get(route('assessments.edit', $assessment))->assertInertia(fn (Assert $page) => $page->where('assessment.status', 'published'));
             $snapshots = DB::table('assessment_question')->where('assessment_id', $assessment->id)->pluck('snapshot', 'question_id')->all();
             $this->from(route('assessments.index'))->post(route('assessments.unpublish', $assessment))
                 ->assertRedirect(route('assessments.index'))->assertSessionHasNoErrors();

@@ -1,8 +1,8 @@
 import AssessmentDatePicker from '@/Components/AssessmentDatePicker';
 import InputError from '@/Components/InputError';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
-import { Head, Link, useForm } from '@inertiajs/react';
-import { FormEvent, useMemo } from 'react';
+import { Head, Link, router, useForm } from '@inertiajs/react';
+import { FormEvent, useMemo, useState } from 'react';
 
 type Question = {
     id: number;
@@ -52,6 +52,7 @@ type AssessmentForm = {
 
 type ExistingAssessment = AssessmentForm & {
     id: number;
+    status: string;
     deletion_blocked_reason: string | null;
     competency_coverage?: Record<number, number>;
 };
@@ -66,6 +67,7 @@ type Props = {
 };
 
 export default function Create({ questions, competencies, subjects, assessmentTypes, questionTypes, assessment }: Props) {
+    const [unpublishing, setUnpublishing] = useState(false);
     const emptyForm: AssessmentForm = {
         subject_id: '',
         competency_slots: [],
@@ -550,6 +552,24 @@ export default function Create({ questions, competencies, subjects, assessmentTy
                         <p className="text-xs font-semibold text-rose-600">
                             {errors.title || errors.question_ids}
                         </p>
+                    )}
+                    {assessment?.status === 'published' && (
+                        <section className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-left">
+                            <h2 className="text-sm font-semibold text-amber-900">Status publikasi</h2>
+                            <p className="mt-1 text-sm text-amber-800">Paket sedang terbit. Kembalikan ke draft agar siswa tidak bisa memulai pengerjaan baru.</p>
+                            <button type="button" disabled={processing || unpublishing}
+                                onClick={() => {
+                                    if (!window.confirm('Kembalikan paket ke draft? Siswa tidak bisa mulai mengerjakan sampai paket diterbitkan ulang.')) return;
+                                    router.post(route('assessments.unpublish', assessment.id), {}, {
+                                        preserveScroll: true,
+                                        onStart: () => setUnpublishing(true),
+                                        onFinish: () => setUnpublishing(false),
+                                    });
+                                }}
+                                className="mt-3 inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-lg border border-amber-300 bg-white px-4 py-2 text-sm font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-50">
+                                {unpublishing ? 'Menyimpan…' : 'Kembalikan ke Draft'}
+                            </button>
+                        </section>
                     )}
                     {assessment && (
                         <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-left">
