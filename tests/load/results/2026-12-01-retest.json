@@ -1,0 +1,120 @@
+{
+  "date": "2026-12-01",
+  "timezone": "Asia/Jakarta",
+  "tested_application_commit": "e7873c3",
+  "conclusion": "All tested participants (25 then 100) submitted successfully and acknowledged answers matched after reload. Latency targets still fail. 1000 concurrent participants are NOT validated.",
+  "production_deployed": false,
+  "test_environment": {
+    "host_vcpus": 2,
+    "host_ram_mb": 3916,
+    "isolated_application_database_and_redis": true,
+    "application_cpu_limit_vcpus": 1.5,
+    "application_memory_mb": 1536,
+    "postgresql_version": 17,
+    "postgresql_cpu_limit_vcpus": 2,
+    "postgresql_memory_mb": 512,
+    "load_generator": "k6 v2.4.0 on MacBook over SSH tunnel",
+    "synthetic_users_prepared": 1000,
+    "schools": 10,
+    "candidate_questions": 50,
+    "adaptive_questions_per_attempt": 40,
+    "answer_interval_seconds": 15,
+    "batch_autosave": true,
+    "submit_checks_confirmed_versions": true
+  },
+  "original_latency_targets_ms": {
+    "login_p95": 2000,
+    "start_p95": 2000,
+    "autosave_p95": 1000,
+    "submit_p95": 3000
+  },
+  "runs": [
+    {
+      "target_users": 25,
+      "observed_peak_active_attempts": 25,
+      "ramp_seconds": 15,
+      "hold_seconds": 45,
+      "participants_started": 25,
+      "participants_submitted": 25,
+      "workflow_success_rate": 1,
+      "confirmed_answer_integrity_after_reload": 1,
+      "http_error_rate": 0,
+      "requests": 347,
+      "p95_request_ms": {
+        "login": 307.89,
+        "start": 545.22,
+        "autosave": 1168.94,
+        "submit": 2335.85
+      },
+      "all_original_latency_targets_passed": false
+    },
+    {
+      "target_users": 100,
+      "observed_peak_active_attempts": 100,
+      "ramp_seconds": 30,
+      "hold_seconds": 60,
+      "participants_started": 100,
+      "participants_submitted": 100,
+      "workflow_success_rate": 1,
+      "confirmed_answer_integrity_after_reload": 1,
+      "http_error_rate": 0,
+      "requests": 1461,
+      "p95_request_ms": {
+        "login": 2634.34,
+        "start": 4460.08,
+        "autosave": 9920.17,
+        "submit": 15420.29
+      },
+      "all_original_latency_targets_passed": false
+    }
+  ],
+  "escalation_policy": "Progress only with 100% successful workflows and answer integrity, under 1% HTTP errors, and all phase p95 values below 10 seconds. The relaxed escalation guard is separate from the original latency targets.",
+  "escalation_stopped_at_users": 100,
+  "escalation_reason": "Submit request p95 exceeded 10 seconds; did not escalate to 250/500/1000.",
+  "server_processing_observed": {
+    "autosave": {
+      "request_count": 558,
+      "p95_ms": 4389.22
+    },
+    "submit_post": {
+      "request_count": 125,
+      "p95_ms": 15829.51
+    },
+    "result_get": {
+      "request_count": 125,
+      "p95_ms": 9064.7
+    }
+  },
+  "database_audit_last_run": {
+    "submitted_attempts": 100,
+    "distinct_participants": 100,
+    "attempt_question_rows": 4000,
+    "answer_rows_after_scoring": 4000
+  },
+  "production_monitoring": {
+    "samples_after_configuration_correction": 51,
+    "all_health_checks_http_200": true,
+    "minimum_available_memory_mb": 2351,
+    "maximum_health_latency_seconds": 0.224215,
+    "safety_guard_triggered": false
+  },
+  "excluded_rounds": [
+    {
+      "name": "initial 25-user round",
+      "reason": "An unintended 0.5-vCPU database cap was discovered; excluded from production-capacity conclusions."
+    },
+    {
+      "name": "first diagnostic repeat",
+      "reason": "Interrupted to correct the database CPU cap; not a completed capacity test."
+    }
+  ],
+  "limitations": [
+    "Protocol-level, short synthetic workload; not an actual browser or two-hour exam soak test.",
+    "HTTP request latency includes SSH transport; server request logs independently show substantial processing latency.",
+    "The application replica is limited to 1.5 vCPUs and shares the 2-vCPU host with production; this is not an exact maximum-capacity measurement.",
+    "Asynchronous AI processing, browser assets, TLS overhead and deliberate network-failure injection were not included.",
+    "A fresh synthetic database was used; previous test numbers are not a controlled before/after performance comparison.",
+    "Answer-integrity checks verify acknowledged answers after reload; successful submit and database row counts are checked separately."
+  ],
+  "raw_results_local_directory": "/Users/ainunfajar/.local/share/toa/loadtests/2026-12-01"
+}

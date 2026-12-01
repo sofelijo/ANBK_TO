@@ -1,16 +1,20 @@
 import http from 'k6/http';
 import { check, sleep } from 'k6';
-import { Rate } from 'k6/metrics';
+import { Rate, Counter } from 'k6/metrics';
 
 // Run only against a disposable test app with synthetic accounts and its own database.
 const base = (__ENV.BASE_URL || 'http://127.0.0.1:18080').replace(/\/$/, '');
 const target = Number(__ENV.TARGET_VUS || 25);
 const correctness = new Rate('workflow_success');
+const integrity = new Rate('answer_integrity');
+const startedParticipants = new Counter('participants_started');
+const submittedParticipants = new Counter('participants_submitted');
 export const options = {
     scenarios: { exam: { executor: 'per-vu-iterations', vus: target, iterations: 1, maxDuration: '6m' } },
     thresholds: {
         http_req_failed: [{ threshold: 'rate<0.01', abortOnFail: true, delayAbortEval: '30s' }],
         workflow_success: ['rate>0.99'],
+        answer_integrity: ['rate==1'],
         'http_req_duration{step:autosave}': ['p(95)<1000'],
         'http_req_duration{step:login}': ['p(95)<2000'],
         'http_req_duration{step:start}': ['p(95)<2000'],
@@ -56,6 +60,8 @@ export default function () {
     const started = http.post(`${base}/assessments/${__ENV.ASSESSMENT_ID}/start`, null, { headers, tags: { step: 'start' } });
     const data = valid(started, 'Attempts/Show');
     if (!data?.props?.attempt?.questions?.length) { correctness.add(false); return; }
+    startedParticipants.add(1);
+    const expected = {};
     const attempt = data.props.attempt;
     const questions = attempt.questions;
     const versions = Object.fromEntries(questions.map((question) => [question.id, attempt.answer_versions?.[question.id] ?? 0]));
@@ -68,15 +74,25 @@ export default function () {
         const payload = batchAutosave ? { answers: [{ question_id: q.id, expected_version: versions[q.id], response: answer }] } : answer;
         const response = http.put(`${base}/attempts/${attempt.public_id}/answers${batchAutosave ? '' : `/${q.id}`}`, JSON.stringify(payload), { headers, tags: { step: 'autosave' } });
         const saved = response.status === 200 && !!response.json('saved_at');
+        if (saved) expected[q.id] = answer.option_ids;
         if (saved) versions[q.id] = batchAutosave ? response.json('versions')[String(q.id)] : response.json('version');
         check(response, { 'answer persisted': () => saved });
         ok = saved && ok;
     }
     const event = http.post(`${base}/attempts/${attempt.public_id}/events`, JSON.stringify({ event_type: 'connection_restored', payload: { test: true } }), { headers, tags: { step: 'event' } });
     ok = (event.status === 201) && ok;
-    ok = !!valid(http.get(`${base}/attempts/${attempt.public_id}`, { tags: { step: 'resume' } }), 'Attempts/Show') && ok;
+    const resumed = valid(http.get(`${base}/attempts/${attempt.public_id}`, { tags: { step: 'resume' } }), 'Attempts/Show');
+    const answersMatch = !!resumed && Object.entries(expected).every(([id, optionIds]) => {
+        const answer = resumed.props.attempt.questions.find((question) => String(question.id) === id)?.response;
+        return JSON.stringify(answer?.option_ids) === JSON.stringify(optionIds);
+    });
+    integrity.add(answersMatch);
+    check(resumed, { 'saved answers match after reload': () => answersMatch });
+    ok = answersMatch && ok;
     sleep((__VU % 10) / 2);
     const submitted = http.post(`${base}/attempts/${attempt.public_id}/submit`, batchAutosave ? JSON.stringify({ answer_versions: versions }) : null, { headers, tags: { step: 'submit' } });
-    ok = !!valid(submitted, 'Attempts/Result') && ok;
+    const result = valid(submitted, 'Attempts/Result');
+    if (result) submittedParticipants.add(1);
+    ok = !!result && ok;
     correctness.add(ok);
 }
