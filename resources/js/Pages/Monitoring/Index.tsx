@@ -1,8 +1,11 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import FormattedText from '@/Components/FormattedText';
-import { Combobox, ComboboxInput, ComboboxOption, ComboboxOptions } from '@headlessui/react';
+import Modal from '@/Components/Modal';
+import QuestionReviewCard from '@/Components/QuestionReviewCard';
+import type { ExamQuestion } from '@/Pages/Attempts/Show';
+import { Combobox, ComboboxInput, ComboboxOption, ComboboxOptions, DialogTitle } from '@headlessui/react';
 import { Head, router } from '@inertiajs/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 type AssessmentOption = {
     id: number;
@@ -51,6 +54,10 @@ type Monitor = {
         answered_count: number;
         correct_count: number;
         incorrect_count: number;
+        score: number;
+        max_score: number;
+        achievement_percentage: number;
+        achievement_is_final: boolean;
         cells: {
             position: number;
             question_id: number;
@@ -79,6 +86,7 @@ type DifficultQuestion = {
     response_count: number;
     incorrect_count: number;
     incorrect_percentage: number;
+    preview?: ExamQuestion | null;
 };
 
 type AiAnalysisResult = {
@@ -165,9 +173,15 @@ export default function Index({
     monitor?: Monitor | null;
     aiAnalysis?: AiAnalysis | null;
 }) {
-    const [requestingAnalysis, setRequestingAnalysis] = useState(false);
-    const [analysisRequestError, setAnalysisRequestError] = useState<string | null>(null);
     const [schoolQuery, setSchoolQuery] = useState('');
+    const [sort, setSort] = useState<{column:'name' | 'progress' | 'achievement'; direction:'asc' | 'desc'}>({column:'name',direction:'asc'});
+    const sortBy = (column: typeof sort.column) => setSort(current => ({column, direction:current.column === column ? (current.direction === 'asc' ? 'desc' : 'asc') : column === 'name' ? 'asc' : 'desc'}));
+    const sortIcon = (column: typeof sort.column) => <svg aria-hidden="true" className="h-3 w-3 shrink-0" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d={sort.column !== column ? 'M5 6l3-3 3 3M5 10l3 3 3-3' : sort.direction === 'asc' ? 'M4 9l4-4 4 4' : 'M4 7l4 4 4-4'} /></svg>;
+    const sortedRows = useMemo(() => [...(monitor?.rows ?? [])].sort((left,right) => {
+        const names = left.student.name.localeCompare(right.student.name,'id-ID',{sensitivity:'base',numeric:true});
+        const value = sort.column === 'name' ? names : sort.column === 'progress' ? left.answered_count-right.answered_count : (left.achievement_percentage ?? 0)-(right.achievement_percentage ?? 0);
+        return (sort.direction === 'asc' ? value : -value) || names || left.attempt_id-right.attempt_id;
+    }), [monitor?.rows, sort]);
     const filteredSchools = schoolQuery.trim() === ''
         ? schools
         : schools.filter((school) => `${school.name} ${school.npsn}`.toLocaleLowerCase('id-ID').includes(schoolQuery.trim().toLocaleLowerCase('id-ID')));
@@ -201,28 +215,6 @@ export default function Index({
                 ...(assessmentId ? { assessment_id: assessmentId } : {}),
             },
             { preserveState: true, replace: true },
-        );
-    };
-
-    const generateAnalysis = () => {
-        if (!monitor) return;
-
-        router.post(
-            route('monitoring.ai-analysis.store', monitor.assessment.id),
-            canChooseSchool && selectedSchoolId ? { school_id: selectedSchoolId } : {},
-            {
-                preserveScroll: true,
-                onStart: () => {
-                    setRequestingAnalysis(true);
-                    setAnalysisRequestError(null);
-                },
-                onError: (errors) => {
-                    setAnalysisRequestError(
-                        String(errors.analysis || 'Permintaan analisis AI belum dapat diproses.'),
-                    );
-                },
-                onFinish: () => setRequestingAnalysis(false),
-            },
         );
     };
 
@@ -304,10 +296,8 @@ export default function Index({
 
                         {aiAnalysis && (
                             <AiAnalysisPanel
+                                key={`${selectedSchoolId}-${selectedAssessmentId}`}
                                 analysis={aiAnalysis}
-                                requesting={requestingAnalysis}
-                                requestError={analysisRequestError}
-                                onGenerate={generateAnalysis}
                             />
                         )}
 
@@ -333,56 +323,72 @@ export default function Index({
                                     Belum ada siswa yang mulai mengerjakan TO ini.
                                 </div>
                             ) : (
-                                <div className="overflow-x-auto">
-                                    <table className="min-w-max border-separate border-spacing-0 text-sm">
+                                <div className="overflow-x-auto" role="region" aria-label="Tabel monitoring jawaban siswa" tabIndex={0}>
+                                    <table style={{width:`calc(var(--monitor-name) + var(--monitor-progress) + var(--monitor-score) + ${monitor.question_count*44}px)`}} className="table-fixed border-separate border-spacing-0 text-xs [--monitor-name:112px] [--monitor-progress:96px] [--monitor-score:80px] sm:[--monitor-name:176px] sm:[--monitor-progress:128px] sm:[--monitor-score:112px]">
+                                        <colgroup><col style={{width:'var(--monitor-name)'}} /><col style={{width:'var(--monitor-progress)'}} /><col style={{width:'var(--monitor-score)'}} />{Array.from({length:monitor.question_count},(_,i)=><col key={i} style={{width:44}} />)}</colgroup>
                                         <thead>
                                             <tr className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                                                <th className="md:sticky md:left-0 z-20 min-w-48 md:min-w-64 border-b border-r border-slate-200 bg-slate-50 px-5 py-4 text-left">
-                                                    Nama Siswa
+                                                <th scope="col" aria-sort={sort.column==='name' ? sort.direction==='asc'?'ascending':'descending':'none'} className="sticky left-0 z-30 border-b border-r border-slate-200 bg-slate-50 px-2 py-1 text-left">
+                                                    <button type="button" onClick={()=>sortBy('name')} className="flex min-h-9 w-full items-center justify-between gap-1 whitespace-nowrap text-left text-[10px] font-semibold uppercase tracking-normal sm:text-xs">Nama Siswa {sortIcon('name')}</button>
                                                 </th>
-                                                <th className="md:sticky md:left-64 z-20 min-w-36 border-b border-r border-slate-200 bg-slate-50 px-4 py-4 text-left">
-                                                    Progres
+                                                <th scope="col" aria-sort={sort.column==='progress' ? sort.direction==='asc'?'ascending':'descending':'none'} className="sticky left-[var(--monitor-name)] z-30 border-b border-r border-slate-200 bg-slate-50 px-2 py-1 text-left">
+                                                    <button type="button" onClick={()=>sortBy('progress')} className="flex min-h-9 w-full items-center justify-between gap-1 whitespace-nowrap text-left text-[10px] font-semibold uppercase tracking-normal sm:text-xs">Progres {sortIcon('progress')}</button>
+                                                </th>
+                                                <th scope="col" aria-sort={sort.column==='achievement' ? sort.direction==='asc'?'ascending':'descending':'none'} className="sticky left-[calc(var(--monitor-name)+var(--monitor-progress))] z-30 border-b border-r border-slate-200 bg-slate-50 px-2 py-1 text-left shadow-[3px_0_6px_-3px_rgba(0,0,0,0.2)]">
+                                                    <button type="button" onClick={()=>sortBy('achievement')} className="flex min-h-9 w-full items-center justify-between gap-1 whitespace-nowrap text-left text-[10px] font-semibold uppercase tracking-normal sm:text-xs">Capaian {sortIcon('achievement')}</button>
                                                 </th>
                                                 {Array.from({ length: monitor.question_count }, (_, index) => (
-                                                    <th key={index} className="h-14 w-14 border-b border-r border-slate-200 text-center">
+                                                    <th key={index} scope="col" className="h-11 border-b border-r border-slate-200 text-center">
                                                         {index + 1}
                                                     </th>
                                                 ))}
                                             </tr>
                                         </thead>
                                         <tbody>
-                                            {monitor.rows.map((row) => (
+                                            {sortedRows.map((row) => (
                                                 <tr key={row.attempt_id} className="group hover:bg-slate-50/70">
-                                                    <td className="md:sticky md:left-0 z-10 border-b border-r border-slate-200 bg-white px-5 py-4 group-hover:bg-slate-50">
-                                                        <p className="font-semibold text-slate-900">
+                                                    <td className="sticky left-0 z-20 border-b border-r border-slate-200 bg-white px-2 py-2 group-hover:bg-slate-50">
+                                                        <p title={row.student.name} className="truncate text-xs font-semibold text-slate-900 sm:text-sm">
                                                             {row.student.name}
                                                         </p>
-                                                        <p className="mt-1 font-mono text-xs text-slate-500">
+                                                        <p className="mt-1 truncate font-mono text-[10px] text-slate-500 sm:text-[11px]">
                                                             NISN {row.student.nisn || '-'}
                                                         </p>
                                                     </td>
-                                                    <td className="md:sticky md:left-64 z-10 border-b border-r border-slate-200 bg-white px-4 py-4 group-hover:bg-slate-50">
-                                                        <div className="flex items-center gap-2">
-                                                            <span className={`rounded-full px-2 py-1 text-[10px] font-bold uppercase ${row.status === 'submitted' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
-                                                                {row.status === 'submitted' ? 'Selesai' : row.status === 'processing' ? 'Menunggu nilai' : 'Mengerjakan'}
+                                                    <td className="sticky left-[var(--monitor-name)] z-20 border-b border-r border-slate-200 bg-white px-2 py-2 group-hover:bg-slate-50">
+                                                        <div className="space-y-1">
+                                                            <span title={row.status === 'submitted' ? 'Selesai' : row.status === 'processing' ? 'Menunggu nilai' : 'Sedang mengerjakan'} className={`inline-block whitespace-nowrap rounded-full px-1 py-0.5 text-[10px] font-bold uppercase ${row.status === 'submitted' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+                                                                <span className="sm:hidden">{row.status === 'submitted' ? 'Selesai' : row.status === 'processing' ? 'Dinilai' : 'Aktif'}</span>
+                                                                <span className="hidden sm:inline">{row.status === 'submitted' ? 'Selesai' : row.status === 'processing' ? 'Menunggu nilai' : 'Mengerjakan'}</span>
                                                             </span>
-                                                            <span className="text-xs font-semibold text-slate-700">
-                                                                {row.answered_count}/{monitor.question_count}
+                                                            <span className="block text-[11px] font-semibold tabular-nums text-slate-700">
+                                                                {row.answered_count}/{monitor.question_count} soal
                                                             </span>
                                                         </div>
-                                                        <p className="mt-2 text-[11px] text-slate-500">
-                                                            {row.correct_count} benar · {row.incorrect_count} salah
+                                                        <p aria-label={`${row.correct_count} benar, ${row.incorrect_count} salah`} className="mt-1 text-[11px] tabular-nums text-slate-500">
+                                                            {row.correct_count} ✓ · {row.incorrect_count} ×
                                                         </p>
+                                                    </td>
+                                                    <td className="sticky left-[calc(var(--monitor-name)+var(--monitor-progress))] z-20 border-b border-r border-slate-200 bg-white px-2 py-2 group-hover:bg-slate-50 shadow-[3px_0_6px_-3px_rgba(0,0,0,0.2)]">
+                                                        {row.achievement_percentage != null ? <>
+                                                            <p className="text-base font-bold tabular-nums text-emerald-600 sm:text-lg">{row.achievement_percentage}%</p>
+                                                            <p className="truncate text-[10px] tabular-nums text-slate-500 sm:text-[11px]">{row.score}/{row.max_score} poin</p>
+                                                            <p title={row.achievement_is_final ? 'Nilai akhir setelah penilaian selesai' : 'Capaian sementara dari jawaban yang sudah tersimpan; dapat berubah selama ujian'} className="text-[10px] font-medium text-slate-500">{row.achievement_is_final ? 'Final' : 'Sementara'}</p>
+                                                            <div aria-hidden="true" className="mt-1 h-1 w-full overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-emerald-500" style={{width:`${Math.min(100, Math.max(0, row.achievement_percentage))}%`}} /></div>
+                                                        </> : <>
+                                                            <p className="text-xl font-semibold text-slate-400">—</p>
+                                                            <p className="mt-1 text-[10px] text-slate-500">Belum final</p>
+                                                        </>}
                                                     </td>
                                                     {Array.from({ length: monitor.question_count }, (_, index) => {
                                                         const cell = row.cells[index];
                                                         const status = cell?.status || 'unanswered';
 
                                                         return (
-                                                            <td key={index} className="border-b border-r border-slate-200 p-2 text-center">
+                                                            <td key={index} className="border-b border-r border-slate-200 p-1 text-center">
                                                                 <span
                                                                     title={cell ? `Nomor ${index + 1}: ${statusLabels[status]} · ${cell.label}` : 'Tidak ada soal pada posisi ini'}
-                                                                    className={`inline-flex h-9 w-9 items-center justify-center rounded-lg border text-base font-bold ${statusStyles[status]}`}
+                                                                    className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border text-sm font-bold ${statusStyles[status]}`}
                                                                 >
                                                                     {statusIcons[status]}
                                                                 </span>
@@ -405,32 +411,24 @@ export default function Index({
 
 function AiAnalysisPanel({
     analysis,
-    requesting,
-    requestError,
-    onGenerate,
 }: {
     analysis: AiAnalysis;
-    requesting: boolean;
-    requestError: string | null;
-    onGenerate: () => void;
 }) {
+    const [selectedQuestion, setSelectedQuestion] = useState<DifficultQuestion | null>(null);
     const generation = analysis.generation;
-    const waiting = generation?.status === 'pending' || generation?.status === 'processing';
     const result = generation?.status === 'completed' ? generation.result : null;
-    const buttonLabel = waiting
-        ? 'AI sedang menganalisis...'
-        : requesting
-          ? 'Mengirim permintaan...'
-          : generation?.status === 'failed'
-            ? 'Coba analisis lagi'
-            : generation?.is_stale
-              ? 'Perbarui analisis AI'
-              : result
-                ? 'Analisis ulang AI'
-                : 'Buat analisis & latihan AI';
 
     return (
         <section className="overflow-hidden rounded-2xl border border-indigo-200 bg-white shadow-sm">
+            <Modal show={Boolean(selectedQuestion?.preview)} maxWidth="4xl" onClose={() => setSelectedQuestion(null)}>
+                <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-3">
+                    <DialogTitle className="font-bold text-slate-900">Pratinjau soal</DialogTitle>
+                    <button type="button" aria-label="Tutup pratinjau soal" onClick={() => setSelectedQuestion(null)} className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-xl text-slate-600 hover:bg-slate-100">×</button>
+                </div>
+                <div className="max-h-[75dvh] overflow-y-auto overscroll-contain p-4">
+                    {selectedQuestion?.preview && <QuestionReviewCard showAnswers={false} heading="Isi soal" question={{...selectedQuestion.preview, is_correct:false, correct_option_ids:[], accepted_answers:[], correct_matches:{}, correct_matrix_answers:{}}} />}
+                </div>
+            </Modal>
             <div className="bg-gradient-to-r from-indigo-700 via-indigo-600 to-violet-600 px-5 py-5 text-white sm:px-6">
                 <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
                     <div className="flex items-start gap-3">
@@ -445,28 +443,21 @@ function AiAnalysisPanel({
                                 Rekomendasi guru & latihan penguatan
                             </h2>
                             <p className="mt-1 max-w-3xl text-sm leading-6 text-indigo-100">
-                                AI membaca statistik agregat soal yang paling banyak salah. Nama, NISN, dan jawaban per siswa tidak dikirim ke provider AI.
+                                Rekomendasi pembelajaran dan latihan penguatan berbantuan AI akan segera hadir.
                             </p>
                         </div>
                     </div>
                     <button
                         type="button"
-                        onClick={onGenerate}
-                        disabled={requesting || waiting || analysis.sample_size === 0}
-                        className="inline-flex min-w-52 items-center justify-center rounded-xl bg-white px-4 py-2.5 text-sm font-bold text-indigo-700 shadow-sm transition hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-60"
+                        disabled
+                        className="inline-flex min-w-52 cursor-not-allowed items-center justify-center rounded-xl bg-white/15 px-4 py-2.5 text-sm font-bold text-white ring-1 ring-white/25"
                     >
-                        {buttonLabel}
+                        Analisis AI — Coming soon
                     </button>
                 </div>
             </div>
 
             <div className="space-y-6 p-5 sm:p-6">
-                {requestError && (
-                    <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">
-                        {requestError}
-                    </div>
-                )}
-
                 {analysis.sample_size === 0 ? (
                     <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-5 py-8 text-center">
                         <p className="font-semibold text-slate-800">Belum ada hasil yang dapat dianalisis</p>
@@ -523,9 +514,11 @@ function AiAnalysisPanel({
                             <div className="mt-3 grid gap-2 md:grid-cols-2 xl:grid-cols-5">
                                 {analysis.difficult_questions.map((question, index) => (
                                     <div key={question.question_id} className="rounded-xl border border-slate-200 p-3">
-                                        <p className="text-[11px] font-bold uppercase tracking-wide text-indigo-600">
+                                        <div className="flex items-center justify-between gap-2"><p className="text-[11px] font-bold uppercase tracking-wide text-indigo-600">
                                             Peringkat {index + 1}
-                                        </p>
+                                        </p><button type="button" aria-label={`Lihat soal peringkat ${index + 1}`} title="Lihat stimulus, soal, dan pilihan jawaban" disabled={!question.preview} onClick={() => setSelectedQuestion(question)} className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-indigo-600 hover:bg-indigo-50 disabled:opacity-40">
+                                            <svg aria-hidden="true" className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></svg>
+                                        </button></div>
                                         <p className="mt-1 line-clamp-2 text-sm font-semibold text-slate-800" title={question.title}>
                                             {question.title}
                                         </p>
@@ -538,23 +531,6 @@ function AiAnalysisPanel({
                             </div>
                         </div>
                     </>
-                )}
-
-                {waiting && (
-                    <div className="flex items-center gap-3 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-4 text-sm text-indigo-800">
-                        <span className="h-5 w-5 animate-spin rounded-full border-2 border-indigo-200 border-t-indigo-600" />
-                        <div>
-                            <p className="font-semibold">AI sedang menyusun rekomendasi dan soal latihan.</p>
-                            <p className="mt-0.5 text-xs text-indigo-600">Halaman diperbarui otomatis setiap 5 detik.</p>
-                        </div>
-                    </div>
-                )}
-
-                {generation?.status === 'failed' && (
-                    <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-                        <p className="font-semibold">{generation.error}</p>
-                        <p className="mt-1 text-xs">Periksa konfigurasi provider atau queue, kemudian jalankan analisis kembali.</p>
-                    </div>
                 )}
 
                 {result && (

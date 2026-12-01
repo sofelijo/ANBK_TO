@@ -16,6 +16,7 @@ use App\Services\QuestionScorer;
 use App\Services\QuestionSnapshotService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -104,6 +105,25 @@ class AssessmentMonitoringController extends Controller
     ): array {
         $assessment = Assessment::query()->findOrFail($assessmentId);
         $context = $analysisData->build($assessment, $schoolId);
+        $ids = array_column($context['difficult_questions'], 'question_id');
+        // Use the same first submitted snapshot as the aggregate statistics.
+        $firstSnapshots = DB::table('attempt_question')
+            ->join('attempts', 'attempts.id', '=', 'attempt_question.attempt_id')
+            ->join('users', 'users.id', '=', 'attempts.user_id')
+            ->where('attempts.assessment_id', $assessmentId)->where('users.school_id', $schoolId)
+            ->where('attempts.status', AttemptStatus::Submitted->value)
+            ->whereIn('attempt_question.question_id', $ids)
+            ->groupBy('attempt_question.question_id')->selectRaw('MIN(attempts.id) as first_attempt_id')->pluck('first_attempt_id');
+        $snapshots = DB::table('attempt_question')->whereIn('attempt_id', $firstSnapshots)->whereIn('question_id', $ids)
+            ->orderBy('attempt_id')->get()->unique('question_id')->keyBy('question_id');
+        $previewQuestions = Question::with(['options', 'competency.subject'])->whereIn('id', $ids)->get()->keyBy('id');
+        $previews = [];
+        foreach ($ids as $index => $id) {
+            if (! isset($previewQuestions[$id], $snapshots[$id])) continue;
+            $question = $previewQuestions[$id];
+            $question->setRelation('pivot', new \Illuminate\Database\Eloquent\Relations\Pivot(['snapshot' => $snapshots[$id]->snapshot]));
+            $previews[$id] = app(\App\Services\StudentQuestionPresenter::class)->present($question, $index);
+        }
         $generation = AiGeneration::query()
             ->where('school_id', $schoolId)
             ->where('assessment_id', $assessmentId)
@@ -122,6 +142,7 @@ class AssessmentMonitoringController extends Controller
                 'response_count' => $question['response_count'],
                 'incorrect_count' => $question['incorrect_count'],
                 'incorrect_percentage' => $question['incorrect_percentage'],
+                'preview' => $previews[$question['question_id']] ?? null,
             ])->all(),
             'generation' => $generation ? [
                 'id' => $generation->id,
@@ -193,6 +214,13 @@ class AssessmentMonitoringController extends Controller
                 ];
             });
 
+            $final = $attempt->status === AttemptStatus::Submitted;
+            $correctIds = $cells->where('status', 'correct')->pluck('question_id');
+            $score = $final ? (float) $attempt->score
+                : (float) $questions->whereIn('id', $correctIds)->sum(fn (Question $question) => (float) $question->pivot->points);
+            $maxScore = $final ? (float) $attempt->max_score
+                : (float) $questions->sum(fn (Question $question) => (float) $question->pivot->points);
+
             return [
                 'attempt_id' => $attempt->id,
                 'student' => [
@@ -206,6 +234,10 @@ class AssessmentMonitoringController extends Controller
                 'answered_count' => $cells->where('answered', true)->count(),
                 'correct_count' => $cells->where('status', 'correct')->count(),
                 'incorrect_count' => $cells->where('status', 'incorrect')->count(),
+                'score' => $score,
+                'max_score' => $maxScore,
+                'achievement_percentage' => $maxScore > 0 ? (int) round($score / $maxScore * 100) : 0,
+                'achievement_is_final' => $final,
                 'cells' => $cells,
             ];
         });

@@ -1,4 +1,6 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
+import Modal from '@/Components/Modal';
+import { DialogDescription, DialogTitle } from '@headlessui/react';
 import { Head, Link, router } from '@inertiajs/react';
 import { useMemo, useState } from 'react';
 
@@ -50,6 +52,7 @@ export default function Index({
     filters: { subject?: string; type?: '' | 'regular' | 'together' };
 }) {
     const [difficultySort, setDifficultySort] = useState<'default' | 'easiest' | 'hardest'>('default');
+    const [quotaError, setQuotaError] = useState<string | null>(null);
     const displayedAssessments = useMemo(() => {
         if (difficultySort === 'default') return assessments;
 
@@ -93,6 +96,25 @@ export default function Index({
             }
         >
             <Head title={canManage ? 'Paket Ujian' : 'Try Out'} />
+            <Modal show={quotaError !== null} maxWidth="md" onClose={() => setQuotaError(null)}>
+                <div className="p-6 sm:p-8">
+                    <div className="mb-5 flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-100 text-amber-800">
+                        <svg aria-hidden="true" className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M22 21v-2a4 4 0 0 0-3-3.87" />
+                            <circle cx="9" cy="7" r="4" />
+                            <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+                        </svg>
+                    </div>
+                    <DialogTitle as="h2" className="text-xl font-bold text-slate-900">Kuota sesi sudah penuh</DialogTitle>
+                    <DialogDescription className="mt-3 text-sm leading-6 text-slate-600">{quotaError}</DialogDescription>
+                    <p className="mt-4 rounded-xl bg-slate-50 px-4 py-3 text-sm leading-6 text-slate-600">
+                        Kamu belum memulai ujian. Kamu tetap bisa melihat paket try out lainnya.
+                    </p>
+                    <button type="button" onClick={() => setQuotaError(null)} className="mt-6 min-h-11 w-full rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-700">
+                        Kembali ke daftar try out
+                    </button>
+                </div>
+            </Modal>
             <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
                 <div className="mb-5 flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-end sm:justify-between">
                     <div className="flex flex-col gap-3 sm:flex-row">
@@ -333,7 +355,12 @@ export default function Index({
                                         </Link>
                                     ) : (
                                         <button
-                                            onClick={() => router.post(route('attempts.start', assessment.id))}
+                                            onClick={() => router.post(route('attempts.start', assessment.id), {}, {
+                                                preserveScroll: true,
+                                                onError: (errors) => {
+                                                    if (errors.quota) setQuotaError(errors.quota);
+                                                },
+                                            })}
                                             className="mt-4 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white"
                                         >
                                             Mulai try out

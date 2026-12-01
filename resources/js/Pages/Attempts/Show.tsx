@@ -6,12 +6,12 @@ import FormattedText from '@/Components/FormattedText';
 import { StimulusTextStyle } from '@/Components/StimulusText';
 import StimulusDocument from '@/Components/StimulusDocument';
 import FreeformStimulusDocument from '@/Components/FreeformStimulusDocument';
-import { Head, router } from '@inertiajs/react';
+import { Head, router, usePage } from '@inertiajs/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 type ResponseValue = AnswerResponse;
 type MatchingItem = { id: string; content: string };
-type ExamQuestion = {
+export type ExamQuestion = {
     id: number;
     type: 'single_choice' | 'multiple_choice' | 'short_answer' | 'matching' | 'category_matrix';
     stimulus?: string;
@@ -88,6 +88,7 @@ const storedHighContrast = (): boolean => {
 };
 
 export default function Show({ attempt, preview = false, timedPreview = false, previewSubmitUrl, previewSaveUrl, onClosePreview }: { attempt: Attempt; preview?: boolean; timedPreview?: boolean; previewSubmitUrl?: string; previewSaveUrl?: string; onClosePreview?: () => void }) {
+    const { auth } = usePage().props;
     const closePreview = () => onClosePreview ? onClosePreview() : window.close();
     const storageKey = `toa-attempt-${attempt.public_id}`;
     const legacyStorageKey = `tka-attempt-${attempt.public_id}`;
@@ -467,8 +468,16 @@ export default function Show({ attempt, preview = false, timedPreview = false, p
             <header className="z-10 shrink-0 border-b border-slate-200 bg-white/95 shadow-sm backdrop-blur">
                 <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-3 px-3 py-2 sm:px-5">
                     <div className="min-w-0 flex-1">
-                        <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-600 sm:text-xs">
-                            {preview ? timedPreview ? 'Coba Paket' : 'Pratinjau Siswa' : attempt.assessment.type_label}
+                        <p className="flex min-w-0 items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-emerald-600 sm:text-xs">
+                            <span className={preview ? 'shrink-0' : 'hidden shrink-0 sm:inline'}>
+                                {preview ? timedPreview ? 'Coba Paket' : 'Pratinjau Siswa' : attempt.assessment.type_label}
+                            </span>
+                            {!preview && (
+                                <span title={auth.user.name} className="min-w-0 truncate font-medium normal-case tracking-normal text-slate-600">
+                                    <span aria-hidden="true" className="mr-2 hidden text-slate-400 sm:inline">/</span>
+                                    Peserta: {auth.user.name}
+                                </span>
+                            )}
                         </p>
                         <h1 className="truncate text-sm font-semibold text-slate-900 sm:text-base">
                             {attempt.assessment.title}

@@ -22,6 +22,26 @@ class AssessmentMonitoringWorkflowTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_monitoring_achievement_uses_final_points_and_calculates_provisional_scores(): void
+    {
+        [$operator, $student, $pending, , $assessment, $question] = $this->scenario();
+        $finished = $this->attempt($assessment, $student, $question);
+        $finished->update(['status' => AttemptStatus::Submitted, 'score' => 8, 'max_score' => 29, 'submitted_at' => now()]);
+        $processing = $this->attempt($assessment, $pending, $question);
+        $processing->update(['status' => AttemptStatus::Processing, 'score' => 9, 'max_score' => 10]);
+        $this->actingAs($operator)->get(route('monitoring.index', ['assessment_id' => $assessment->id]))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('monitor.rows.0.achievement_percentage', 28)
+                ->where('monitor.rows.0.score', 8)->where('monitor.rows.0.max_score', 29)
+                ->where('monitor.rows.0.achievement_is_final', true)
+                ->where('monitor.rows.1.achievement_percentage', 0)
+                ->where('monitor.rows.1.score', 0)->where('monitor.rows.1.max_score', 1)
+                ->where('monitor.rows.1.achievement_is_final', false));
+        $finished->update(['score' => 0, 'max_score' => 0]);
+        $this->get(route('monitoring.index', ['assessment_id' => $assessment->id]))
+            ->assertInertia(fn (Assert $page) => $page->where('monitor.rows.0.achievement_percentage', 0));
+    }
+
     public function test_operator_sees_live_answer_matrix_only_for_students_at_their_school(): void
     {
         [$operator, $studentCorrect, $studentIncorrect, $otherStudent, $assessment, $question] = $this->scenario();
@@ -62,9 +82,49 @@ class AssessmentMonitoringWorkflowTest extends TestCase
                 ->where('monitor.in_progress_count', 2)
                 ->has('monitor.rows', 2)
                 ->where('monitor.rows.0.student.name', 'Siswa Benar')
+                ->where('monitor.rows.0.achievement_percentage', 100)
                 ->where('monitor.rows.0.cells.0.status', 'correct')
                 ->where('monitor.rows.1.student.name', 'Siswa Salah')
                 ->where('monitor.rows.1.cells.0.status', 'incorrect'));
+    }
+
+    public function test_provisional_achievement_tracks_saved_answers_using_all_question_weights(): void
+    {
+        [$operator, $student, , , $assessment, $question] = $this->scenario();
+        $attempt = $this->attempt($assessment, $student, $question);
+        $extra = $question->replicate();
+        $extra->title = 'Soal berbobot sembilan';
+        $extra->save();
+        $attempt->questions()->attach($extra->id, ['position' => 2, 'points' => 9]);
+        $url = route('monitoring.index', ['assessment_id' => $assessment->id]);
+        $this->actingAs($operator)->get($url)->assertInertia(fn (Assert $page) => $page->where('monitor.rows.0.achievement_percentage', 0));
+        $correct = $question->options()->where('is_correct', true)->sole();
+        $wrong = $question->options()->where('is_correct', false)->sole();
+        $answerUrl = route('attempts.answers.update', [$attempt->public_id, $question]);
+        $this->actingAs($student)->putJson($answerUrl, ['option_ids' => [$correct->id]])->assertOk();
+        $this->actingAs($operator)->get($url)->assertInertia(fn (Assert $page) => $page
+            ->where('monitor.rows.0.achievement_percentage', 10)->where('monitor.rows.0.score', 1)
+            ->where('monitor.rows.0.max_score', 10)->where('monitor.rows.0.achievement_is_final', false));
+        $this->actingAs($student)->putJson($answerUrl, ['option_ids' => [$wrong->id]])->assertOk();
+        $this->actingAs($operator)->get($url)->assertInertia(fn (Assert $page) => $page->where('monitor.rows.0.achievement_percentage', 0));
+    }
+
+    public function test_difficult_question_preview_uses_the_exam_snapshot_without_answer_keys(): void
+    {
+        [$operator, $student, , , $assessment, $question] = $this->scenario();
+        $question->update(['stimulus' => 'Stimulus saat ujian.', 'prompt' => 'Pertanyaan saat ujian.']);
+        $snapshot = app(\App\Services\QuestionSnapshotService::class)->build($question);
+        $attempt = $this->attempt($assessment, $student, $question);
+        $attempt->questions()->updateExistingPivot($question->id, ['snapshot' => $snapshot]);
+        $attempt->update(['status' => AttemptStatus::Submitted]);
+        $question->update(['stimulus' => 'Stimulus di bank diubah.', 'prompt' => 'Pertanyaan di bank diubah.']);
+        $this->actingAs($operator)->get(route('monitoring.index', ['assessment_id' => $assessment->id]))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('aiAnalysis.difficult_questions.0.preview.prompt', 'Pertanyaan saat ujian.')
+                ->where('aiAnalysis.difficult_questions.0.preview.stimulus', 'Stimulus saat ujian.')
+                ->has('aiAnalysis.difficult_questions.0.preview.options', 2)
+                ->missing('aiAnalysis.difficult_questions.0.preview.options.0.is_correct')
+                ->missing('aiAnalysis.difficult_questions.0.preview.correct_option_ids'));
     }
 
     public function test_monitoring_is_not_available_to_teacher_or_student(): void

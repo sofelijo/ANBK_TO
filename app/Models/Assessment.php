@@ -73,8 +73,46 @@ class Assessment extends Model
         return $this->assessmentType() === self::TYPE_TOGETHER;
     }
 
+    public function reviewReleaseAt(): ?CarbonInterface
+    {
+        if (! $this->requiresSchoolSchedule()) {
+            return null;
+        }
+        $custom = data_get($this->settings, 'review_release_at');
+        $release = $custom ? \Carbon\CarbonImmutable::parse($custom) : $this->ends_at;
+
+        if (! $release) {
+            return null;
+        }
+        // Extending a package or retaining a later booking must not expose its keys.
+        foreach ([$this->ends_at, $this->schedules()->max('ends_at')] as $end) {
+            if (! $end) {
+                continue;
+            }
+            $end = \Carbon\CarbonImmutable::parse($end);
+            if ($release->lt($end)) {
+                $release = $end;
+            }
+        }
+
+        return $release;
+    }
+
+    public function reviewIsReleased(): bool
+    {
+        if (! $this->requiresSchoolSchedule()) {
+            return true;
+        }
+
+        return ($release = $this->reviewReleaseAt()) !== null && $release->lte(now());
+    }
+
     public function scheduleUnavailableReason(CarbonInterface $startsAt, CarbonInterface $endsAt): ?string
     {
+        if ($this->requiresSchoolSchedule() && ($release = data_get($this->settings, 'review_release_at'))
+            && $endsAt->gt(\Carbon\CarbonImmutable::parse($release))) {
+            return 'Sesi harus selesai sebelum jadwal rilis pembahasan. Perbarui jadwal rilis pembahasan jika periode paket diperpanjang.';
+        }
         if (($this->starts_at && $startsAt->lt($this->starts_at))
             || ($this->ends_at && $endsAt->gt($this->ends_at))) {
             return 'Sesi harus berada dalam periode tanggal dan jam pengerjaan paket.';

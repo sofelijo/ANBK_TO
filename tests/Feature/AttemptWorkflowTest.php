@@ -33,6 +33,134 @@ class AttemptWorkflowTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_together_review_is_withheld_server_side_until_package_end_or_later_release(): void
+    {
+        [$student, $assessment, $question] = $this->scenario();
+        $question->update(['explanation' => 'Pembahasan rahasia sampai paket selesai.']);
+        $this->actingAs($student)->post(route('attempts.start', $assessment));
+        $attempt = Attempt::sole();
+        $this->post(route('attempts.submit', $attempt->public_id));
+        $end = now()->addHours(2);
+        $assessment->update(['settings' => ['type' => 'together'], 'ends_at' => $end]);
+        $url = route('attempts.result', $attempt->public_id);
+        $this->get($url)->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->where('reviewRelease.locked', true)
+                ->where('questionReviews', [])->where('attempt.recommendations', [])->missing('attempt.answers'))
+            ->assertDontSee('correct_option_ids')->assertDontSee('Pembahasan rahasia');
+        $this->post(route('attempts.practice-chat', $attempt->public_id))->assertForbidden();
+        $this->travelTo($end->copy()->subSecond());
+        $this->get($url)->assertInertia(fn (Assert $page) => $page->where('reviewRelease.locked', true));
+        $this->travelTo($end);
+        $this->get($url)->assertInertia(fn (Assert $page) => $page
+            ->where('reviewRelease.locked', false)->has('questionReviews', 2));
+        $custom = $end->copy()->addHour();
+        $assessment->update(['settings' => ['type' => 'together', 'review_release_at' => $custom->toIso8601String()]]);
+        $this->get($url)->assertInertia(fn (Assert $page) => $page->where('reviewRelease.locked', true));
+        $this->travelTo($custom);
+        $this->get($url)->assertInertia(fn (Assert $page) => $page->where('reviewRelease.locked', false)
+            ->where('questionReviews.0.explanation', 'Pembahasan rahasia sampai paket selesai.'));
+        $later = $custom->copy()->addHour();
+        \App\Models\AssessmentSchedule::create([
+            'assessment_id' => $assessment->id, 'school_npsn' => $student->school->npsn,
+            'scheduled_date' => $custom->format('Y-m-d'), 'session_number' => 1, 'student_count' => 1,
+            'starts_at' => $custom, 'ends_at' => $later, 'created_by' => $assessment->created_by,
+        ]);
+        $this->get($url)->assertInertia(fn (Assert $page) => $page->where('reviewRelease.locked', true)
+            ->where('reviewRelease.release_at', $later->toIso8601String()));
+    }
+
+    public function test_together_review_without_a_closing_date_remains_locked_and_regular_review_is_immediate(): void
+    {
+        [$student, $assessment] = $this->scenario();
+        $this->actingAs($student)->post(route('attempts.start', $assessment));
+        $attempt = Attempt::sole();
+        $this->post(route('attempts.submit', $attempt->public_id));
+        $assessment->update(['settings' => ['type' => 'together']]);
+        $this->get(route('attempts.result', $attempt->public_id))->assertInertia(fn (Assert $page) => $page
+            ->where('reviewRelease.locked', true)->where('reviewRelease.release_at', null)->has('questionReviews', 0));
+        $assessment->update(['settings' => ['type' => 'regular'], 'ends_at' => now()->addDay()]);
+        $this->get(route('attempts.result', $attempt->public_id))->assertInertia(fn (Assert $page) => $page
+            ->where('reviewRelease.locked', false)->has('questionReviews', 2));
+    }
+
+    public function test_review_release_can_be_saved_in_wib_but_not_before_package_end(): void
+    {
+        [, , , , , $teacher] = $this->scenario();
+        $data = [
+            'title' => 'Paket dengan jadwal pembahasan', 'grade_level' => 6, 'duration_minutes' => 45,
+            'assessment_type' => 'together', 'selection_mode' => 'automatic', 'question_count' => 2,
+            'starts_at' => '2026-08-09', 'ends_at' => '2026-08-10',
+            'shuffle_questions' => true, 'shuffle_options' => true, 'show_navigation' => true, 'require_all_answers' => false,
+            'review_release_at' => '2026-08-10T18:00',
+        ];
+        $this->actingAs($teacher)->post(route('assessments.store'), $data)->assertSessionHasErrors('review_release_at');
+        $this->post(route('assessments.store'), [...$data, 'review_release_at' => '2026-08-11T08:30'])
+            ->assertSessionHasNoErrors()->assertRedirect();
+        $created = Assessment::where('title', $data['title'])->sole();
+        $this->assertSame('2026-08-11T08:30:00+07:00', $created->settings['review_release_at']);
+        $this->get(route('assessments.edit', $created))->assertInertia(fn (Assert $page) => $page
+            ->where('assessment.review_release_at', '2026-08-11T08:30'));
+        $this->assertNotNull($created->scheduleUnavailableReason(
+            CarbonImmutable::parse('2026-08-11 08:00'), CarbonImmutable::parse('2026-08-11 10:00'),
+        ));
+    }
+
+    public function test_review_preserves_stimulus_shuffled_order_response_and_original_key(): void
+    {
+        [$student, $assessment, $question] = $this->scenario();
+        $question->update(['stimulus' => 'Stimulus saat ujian.']);
+        $assessment->update(['settings' => ['shuffle_questions' => true, 'shuffle_options' => true]]);
+        $correct = $question->options()->where('is_correct', true)->sole();
+        $wrong = $question->options()->where('is_correct', false)->sole();
+        $this->actingAs($student)->post(route('attempts.start', $assessment));
+        $attempt = Attempt::sole();
+        $shown = json_decode(json_encode($this->get(route('attempts.show', $attempt->public_id))
+            ->viewData('page')['props']['attempt']['questions']), true);
+        $this->putJson(route('attempts.answers.update', [$attempt->public_id, $question]), ['option_ids' => [$wrong->id]])->assertOk();
+        $question->update(['stimulus' => 'Stimulus diubah setelah ujian.']);
+        $wrong->update(['is_correct' => true, 'content' => 'Isi bank berubah']);
+        $correct->update(['is_correct' => false]);
+        $this->post(route('attempts.submit', $attempt->public_id))->assertRedirect();
+        $review = json_decode(json_encode($this->get(route('attempts.result', $attempt->public_id))
+            ->viewData('page')['props']['questionReviews']), true);
+        $this->assertSame(array_column($shown, 'id'), array_column($review, 'id'));
+        foreach ($shown as $index => $entry) {
+            $this->assertSame($entry['options'], $review[$index]['options']);
+        }
+        $row = collect($review)->firstWhere('id', $question->id);
+        $this->assertSame('Stimulus saat ujian.', $row['stimulus']);
+        $this->assertSame([$wrong->id], $row['response']['option_ids']);
+        $this->assertSame([$correct->id], $row['correct_option_ids']);
+        $this->assertFalse($row['is_correct']);
+    }
+
+    public function test_grading_wait_estimate_requires_recent_completed_history(): void
+    {
+        [$student, $assessment, $question] = $this->scenario();
+        $estimator = app(\App\Services\GradingWaitEstimate::class);
+        $this->assertNull($estimator->seconds());
+        foreach ([9, 15, 21] as $seconds) {
+            $receipt = now()->subSeconds(30);
+            $participant = User::factory()->create(['role' => UserRole::Student]);
+            $attempt = Attempt::create([
+                'public_id' => (string) \Illuminate\Support\Str::uuid(), 'user_id' => $participant->id,
+                'assessment_id' => $assessment->id, 'status' => AttemptStatus::Submitted,
+                'started_at' => $receipt->copy()->subMinutes(5), 'submitted_at' => $receipt,
+                'grading_queued_at' => $receipt,
+            ]);
+            DB::table('competency_results')->insert([
+                'attempt_id' => $attempt->id, 'competency_id' => $question->competency_id,
+                'correct_count' => 1, 'question_count' => 1, 'percentage' => 100,
+                'created_at' => $receipt->copy()->addSeconds($seconds), 'updated_at' => now(),
+            ]);
+        }
+        \Illuminate\Support\Facades\Cache::forget('grading.wait-estimate.v2');
+        $this->assertSame(21, $estimator->seconds());
+        $this->travel(2)->hours();
+        \Illuminate\Support\Facades\Cache::forget('grading.wait-estimate.v2');
+        $this->assertNull($estimator->seconds());
+    }
+
     protected function setUp(): void
     {
         parent::setUp();

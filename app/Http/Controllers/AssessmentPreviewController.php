@@ -62,13 +62,18 @@ class AssessmentPreviewController extends Controller
                 $competencies[$id] ??= ['id' => $id, 'competency' => $entry['competency'], 'correct_count' => 0, 'question_count' => 0];
                 $competencies[$id]['correct_count'] += $correct ? 1 : 0;
                 $competencies[$id]['question_count']++;
-                $reviews[] = [
-                    'id' => $entry['id'], 'position' => $entry['position'],
-                    'prompt' => $snapshot['prompt'], 'explanation' => $snapshot['explanation'] ?? null,
-                    'explanation_image_url' => $snapshots->explanationImageUrl($snapshot),
-                    'explanation_image_alt' => data_get($snapshot, 'metadata.explanation_illustration.alt', 'Gambar pembahasan soal'),
-                    'is_correct' => $correct,
-                ];
+                $question = (new Question)->forceFill(['id' => $entry['id'], 'competency_id' => $snapshot['competency_id'], 'type' => $snapshot['type']]);
+                $question->setRelation('pivot', new \Illuminate\Database\Eloquent\Relations\Pivot(['snapshot' => json_encode($snapshot)]));
+                $original = collect($preview['attempt']['questions'])->firstWhere('id', $entry['id']);
+                $review = app(\App\Services\QuestionReviewPresenter::class)->present(
+                    $question, $entry['position'] - 1, "assessment-preview:{$assessment->id}", false,
+                    $answers->get($entry['id'])['response'] ?? null, $correct,
+                );
+                // Preserve exactly the shuffled labels and statement order shown in this preview.
+                foreach (['options', 'matching', 'matrix', 'numbered_options'] as $field) {
+                    if (array_key_exists($field, $original ?? [])) $review[$field] = $original[$field];
+                }
+                $reviews[] = $review;
             }
             $percentage = $maxScore > 0 ? round($score / $maxScore * 100) : 0;
             $preview['result'] = [

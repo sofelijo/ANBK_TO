@@ -39,6 +39,7 @@ AI hanya digunakan untuk pembuatan konten, review, chatbot belajar, dan ringkasa
 - Operator dapat membuat akun siswa manual atau mengimpor template Excel berisi nama, NISN, dan password. Jenjang kelas mengikuti sekolah secara otomatis.
 - Pengambilan jadwal melalui popup; halaman Sesi Sekolah menampilkan paket, tanggal, kuota, dan peserta. Sesi yang masih berjalan dapat dipesan sampai sebelum jam berakhir.
 - Admin dan guru dapat mencoba paket dengan autosave, timer yang berlanjut saat refresh, nilai, dan pembahasan. Hasil coba terpisah dari riwayat siswa.
+- Pembahasan siswa pada Try Out Bersama dikunci sampai akhir periode paket atau jadwal rilis khusus yang lebih lambat (WIB), serta menunggu sesi terakhir selesai. Jadwal dapat diatur saat membuat atau mengedit paket. Jika akhir paket dan jadwal rilis belum ditentukan, pembahasan tetap terkunci. Sebelum rilis, server tidak mengirim stimulus, pilihan/kunci jawaban, pembahasan, atau rekomendasi terkait pada halaman hasil. Nilai total tetap tersedia; Try Out Reguler dan pratinjau staf tetap dapat ditinjau langsung.
 - Paket terbit dapat dikembalikan ke draft dan diterbitkan ulang. Jadwal dan riwayat dipertahankan; pengerjaan yang sudah dimulai tetap dapat dilanjutkan.
 - AI untuk variasi soal, soal cerita, review, chatbot privat siswa, dan ringkasan hasil.
 - Paket manual, acak, komposisi per kompetensi, dan blueprint berdasarkan kompetensi, bentuk soal, serta kesulitan.

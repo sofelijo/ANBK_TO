@@ -60,6 +60,14 @@ serta secret yang sama. Gunakan host `127.0.0.1` secara konsisten saat membuka
 kedua aplikasi. TOA menerima HTTP hanya di environment `local` dengan opt-in
 dan kedua URL pada host loopback; production tetap mewajibkan HTTPS.
 
+Untuk pengujian dari perangkat lain dalam satu Wi-Fi, gunakan IP LAN komputer
+pada semua URL kedua aplikasi. Isi `ADMIN_SSO_LOCAL_HTTP_HOSTS=<IP-LAN>` di TOA
+dan `TOA_SSO_LOCAL_HTTP_HOSTS=<IP-LAN>` di Admin Sudin. Daftar ini dipisahkan koma
+dan hanya berlaku bersama opt-in HTTP lokal. TOA tetap mensyaratkan environment
+`local`; Admin Sudin mensyaratkan mode debug untuk host tambahan. Jalankan server
+Admin Sudin dengan debugger interaktif dan reloader dimatikan, serta bind kedua
+server ke `0.0.0.0`. Gunakan nama cookie sesi yang berbeda untuk kedua aplikasi.
+
 Siapkan database lokal dengan `php artisan migrate`, lalu jalankan
 `php artisan serve --host=127.0.0.1 --port=8000`. Setelah konfigurasi environment
 berubah, jalankan `php artisan config:clear` dan restart proses ASKA/TOA.

@@ -39,6 +39,25 @@ class AdminSsoTest extends TestCase
         $this->assertFalse($sso->enabled());
     }
 
+    public function test_lan_http_requires_explicit_host_opt_in_and_local_environment(): void
+    {
+        config([
+            'admin_sso.allow_local_http' => true,
+            'admin_sso.issuer' => 'http://192.168.1.10:5002',
+            'admin_sso.redirect_uri' => 'http://192.168.1.10:8000/auth/sso/admin/callback',
+        ]);
+        $this->app->detectEnvironment(fn () => 'local');
+        $sso = app(AdminSsoService::class);
+        $this->assertFalse($sso->enabled());
+        config(['admin_sso.local_http_hosts' => ['192.168.1.10']]);
+        $this->assertTrue($sso->enabled());
+        config(['admin_sso.issuer' => 'http://192.168.1.11:5002']);
+        $this->assertFalse($sso->enabled());
+        config(['admin_sso.issuer' => 'http://192.168.1.10:5002']);
+        $this->app->detectEnvironment(fn () => 'production');
+        $this->assertFalse($sso->enabled());
+    }
+
     protected function setUp(): void
     {
         parent::setUp();

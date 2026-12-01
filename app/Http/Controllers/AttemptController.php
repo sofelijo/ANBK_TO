@@ -88,11 +88,11 @@ class AttemptController extends Controller
                     ->where('assessment_schedule_id', $schedule->id)
                     ->count();
 
-                abort_if(
-                    $participantCount >= $schedule->student_count,
-                    403,
-                    'Kuota peserta sekolah untuk sesi ini sudah penuh. Hubungi operator sekolah.',
-                );
+                if ($participantCount >= $schedule->student_count) {
+                    throw ValidationException::withMessages([
+                        'quota' => 'Seluruh tempat untuk sesi sekolahmu sudah terisi. Hubungi operator sekolah untuk memeriksa kuota atau jadwal sesi berikutnya.',
+                    ]);
+                }
             }
 
             if ($attempt === null) {
@@ -381,37 +381,53 @@ class AttemptController extends Controller
                 'public_id' => $attempt->public_id, 'title' => $attempt->assessment->title,
                 'received_at' => $attempt->submitted_at?->toIso8601String(),
                 'delayed' => $attempt->grading_failed_at !== null,
+                'estimated_total_seconds' => app(\App\Services\GradingWaitEstimate::class)->seconds(),
             ]]);
         }
         if ($attempt->status !== AttemptStatus::Submitted) {
             return to_route('attempts.show', $attempt->public_id);
         }
 
+        $attempt->loadMissing('assessment');
+        $releaseAt = $attempt->assessment->reviewReleaseAt();
+        if ($request->user()->hasRole(UserRole::Student) && ! $attempt->assessment->reviewIsReleased()) {
+            // An explicit allowlist keeps snapshots, options, per-answer scores and
+            // recommendation answer keys out of the Inertia/JSON response entirely.
+            return Inertia::render('Attempts/Result', [
+                'attempt' => [
+                    'public_id' => $attempt->public_id, 'score' => $attempt->score, 'max_score' => $attempt->max_score,
+                    'summary' => 'Penilaian selesai. Pembahasan dan kunci jawaban akan tersedia sesuai jadwal rilis paket.',
+                    'assessment' => ['title' => $attempt->assessment->title],
+                    'competency_results' => [], 'recommendations' => [],
+                ],
+                'questionReviews' => [],
+                'reviewRelease' => ['locked' => true, 'release_at' => $releaseAt?->toIso8601String()],
+            ]);
+        }
+
         $attempt->load([
-            'assessment:id,title',
+            'assessment:id,title,settings',
             'competencyResults.competency:id,code,domain,name',
             'recommendations.competency:id,code,name',
             'recommendations.question.options',
         ]);
 
         $answers = $attempt->answers()->get()->keyBy('question_id');
-        $questionReviews = $attempt->questions()->with('options')->get()->map(function (Question $question) use ($answers, $snapshotService): array {
-            $snapshot = $snapshotService->forQuestion($question);
-
-            return [
-                'id' => $question->id,
-                'position' => (int) $question->pivot->position,
-                'prompt' => $snapshot['prompt'],
-                'explanation' => $snapshot['explanation'] ?? null,
-                'explanation_image_url' => $snapshotService->explanationImageUrl($snapshot),
-                'explanation_image_alt' => data_get($snapshot, 'metadata.explanation_illustration.alt', 'Gambar pembahasan soal'),
-                'is_correct' => (bool) $answers->get($question->id)?->is_correct,
-            ];
-        })->values();
+        $questions = $attempt->questions()->with(['options', 'competency.subject'])->get();
+        $settings = $attempt->assessment->settings ?? [];
+        if (data_get($settings, 'shuffle_questions', false)) {
+            $questions = app(QuestionOrderService::class)->shuffle($questions, $attempt->public_id);
+        }
+        $questionReviews = $questions->values()->map(fn (Question $question, int $index): array =>
+            app(\App\Services\QuestionReviewPresenter::class)->present(
+                $question, $index, $attempt->public_id, (bool) data_get($settings, 'shuffle_options', false),
+                $answers->get($question->id)?->response, (bool) $answers->get($question->id)?->is_correct,
+            ));
 
         return Inertia::render('Attempts/Result', [
             'attempt' => $attempt,
             'questionReviews' => $questionReviews,
+            'reviewRelease' => ['locked' => false, 'release_at' => $releaseAt?->toIso8601String()],
         ]);
     }
 
@@ -419,7 +435,12 @@ class AttemptController extends Controller
     {
         $this->authorizeStudent($request, $attempt);
 
-        return response()->json(['status' => $attempt->status->value, 'delayed' => $attempt->grading_failed_at !== null]);
+        return response()->json([
+            'status' => $attempt->status->value,
+            'delayed' => $attempt->grading_failed_at !== null,
+            'estimated_total_seconds' => $attempt->status === AttemptStatus::Processing
+                ? app(\App\Services\GradingWaitEstimate::class)->seconds() : null,
+        ]);
     }
 
     public function practiceChat(
@@ -430,6 +451,7 @@ class AttemptController extends Controller
     ): RedirectResponse {
         $this->authorizeStudent($request, $attempt);
         abort_unless($attempt->status === AttemptStatus::Submitted, 409);
+        abort_unless($attempt->assessment->reviewIsReleased(), 403, 'Pembahasan belum dirilis. Latihan dari hasil ujian tersedia setelah jadwal rilis pembahasan.');
 
         $chatService->requestPracticeFor($attempt, $manager);
 

@@ -44,6 +44,7 @@ type AssessmentForm = {
     blueprint_rows: BlueprintRow[];
     starts_at: string;
     ends_at: string;
+    review_release_at: string;
     shuffle_questions: boolean;
     shuffle_options: boolean;
     show_navigation: boolean;
@@ -84,6 +85,7 @@ export default function Create({ questions, competencies, subjects, assessmentTy
         blueprint_rows: [],
         starts_at: '',
         ends_at: '',
+        review_release_at: '',
         shuffle_questions: true,
         shuffle_options: true,
         show_navigation: true,
@@ -108,6 +110,7 @@ export default function Create({ questions, competencies, subjects, assessmentTy
                   blueprint_rows: assessment.blueprint_rows,
                   starts_at: assessment.starts_at?.slice(0, 10) ?? '',
                   ends_at: assessment.ends_at?.slice(0, 10) ?? '',
+                  review_release_at: assessment.review_release_at ?? '',
                   shuffle_questions: assessment.shuffle_questions,
                   shuffle_options: assessment.shuffle_options,
                   show_navigation: assessment.show_navigation,
@@ -226,6 +229,7 @@ export default function Create({ questions, competencies, subjects, assessmentTy
             subject_id: currentData.subject_id ? Number(currentData.subject_id) : null,
             starts_at: scheduleEnabled && currentData.starts_at ? currentData.starts_at : null,
             ends_at: scheduleEnabled && currentData.ends_at ? currentData.ends_at : null,
+            review_release_at: currentData.assessment_type === 'together' ? currentData.review_release_at || null : null,
             allowed_schedule_dates: [],
             custom_type_name: null,
             description: currentData.description || null,
@@ -419,6 +423,16 @@ export default function Create({ questions, competencies, subjects, assessmentTy
                                     <p className="mt-2 text-xs text-slate-500">Satu tanggal belum membatasi pengerjaan. Pilih tanggal kedua untuk membatasi periode paket sekaligus tanggal pengambilan sesi sekolah.</p>
                                     <InputError message={errors.starts_at || errors.ends_at} />
                                 </div>
+                                {data.assessment_type === 'together' && <div className="mt-5 border-t border-slate-200 pt-4">
+                                    <label htmlFor="review-release" className="text-sm font-semibold text-slate-700">Jadwal rilis pembahasan (WIB)</label>
+                                    <input id="review-release" type="datetime-local" value={data.review_release_at}
+                                        min={scheduleEnabled ? `${data.ends_at}T23:59:59` : undefined}
+                                        onChange={(event) => setData('review_release_at', event.target.value)}
+                                        className="mt-2 block w-full rounded-lg border-slate-300 text-sm focus:border-emerald-500 focus:ring-emerald-500" />
+                                    <p className="mt-2 text-xs leading-5 text-slate-500">Kosongkan untuk membuka pembahasan otomatis setelah akhir periode paket{scheduleEnabled ? `, ${new Date(`${data.ends_at}T23:59:59+07:00`).toLocaleString('id-ID', {timeZone:'Asia/Jakarta', dateStyle:'long', timeStyle:'short'})} WIB` : ''}. Pilih waktu yang lebih lambat jika diperlukan.</p>
+                                    {!scheduleEnabled && !data.review_release_at && <p className="mt-2 text-xs text-amber-800">Waktu akhir paket belum ditentukan. Pembahasan tetap terkunci sampai jadwal rilis atau akhir periode paket ditetapkan.</p>}
+                                    <InputError message={errors.review_release_at} />
+                                </div>}
                             </section>
                         </div>
 

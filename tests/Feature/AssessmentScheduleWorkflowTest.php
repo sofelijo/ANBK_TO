@@ -705,8 +705,10 @@ class AssessmentScheduleWorkflowTest extends TestCase
             ->post(route('attempts.start', $assessment))
             ->assertRedirect();
         $this->actingAs($thirdStudent)
+            ->from(route('assessments.index'))
             ->post(route('attempts.start', $assessment))
-            ->assertForbidden();
+            ->assertRedirect(route('assessments.index'))
+            ->assertSessionHasErrors('quota');
 
         $this->assertSame(2, Attempt::query()->where('assessment_schedule_id', $schedule->id)->count());
         $this->assertDatabaseMissing('attempts', ['user_id' => $thirdStudent->id]);

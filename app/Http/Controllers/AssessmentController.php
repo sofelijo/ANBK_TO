@@ -665,6 +665,8 @@ class AssessmentController extends Controller
                 'starts_at' => $assessment->starts_at?->format('Y-m-d') ?? '',
                 'ends_at' => $assessment->ends_at?->format('Y-m-d') ?? '',
                 'allowed_schedule_dates' => data_get($settings, 'allowed_schedule_dates', []),
+                'review_release_at' => data_get($settings, 'review_release_at')
+                    ? CarbonImmutable::parse($settings['review_release_at'])->setTimezone(config('app.timezone'))->format('Y-m-d\TH:i') : '',
                 'shuffle_questions' => (bool) data_get($settings, 'shuffle_questions', false),
                 'shuffle_options' => (bool) data_get($settings, 'shuffle_options', false),
                 'show_navigation' => (bool) data_get($settings, 'show_navigation', true),
@@ -854,6 +856,7 @@ class AssessmentController extends Controller
             'blueprint_rows.*.count' => ['required_if:selection_mode,blueprint', 'integer', 'between:1,100'],
             'starts_at' => ['nullable', 'date'],
             'ends_at' => ['nullable', 'date', 'after:starts_at'],
+            'review_release_at' => ['nullable', 'date'],
             'allowed_schedule_dates' => ['sometimes', 'array', 'max:366'],
             'allowed_schedule_dates.*' => ['required', 'date_format:Y-m-d', 'distinct'],
             'shuffle_questions' => ['required', 'boolean'],
@@ -871,6 +874,18 @@ class AssessmentController extends Controller
             'question_count.between' => 'Jumlah soal harus antara 1 sampai 100.',
             'ends_at.after' => 'Tanggal selesai harus sama dengan atau setelah tanggal mulai.',
         ]);
+
+        if ($data['assessment_type'] === Assessment::TYPE_TOGETHER && ! empty($data['review_release_at'])) {
+            $release = CarbonImmutable::parse($data['review_release_at']);
+            $end = $data['ends_at'] ?? $data['starts_at'] ?? null;
+            if ($end && $release->lt(CarbonImmutable::parse($end))) {
+                throw ValidationException::withMessages(['review_release_at' => 'Pembahasan tidak boleh dirilis sebelum akhir periode paket.']);
+            }
+            $existing = $request->route('assessment');
+            if ($existing instanceof Assessment && $existing->schedules()->where('ends_at', '>', $release)->exists()) {
+                throw ValidationException::withMessages(['review_release_at' => 'Masih ada sesi yang berakhir setelah jadwal rilis pembahasan. Pilih waktu setelah sesi terakhir.']);
+            }
+        }
 
         if ($data['selection_mode'] === 'competency') {
             $rows = collect($data['competency_rows']);
@@ -1080,6 +1095,10 @@ class AssessmentController extends Controller
                 ...$existingSettings,
                 'type' => $data['assessment_type'],
                 'type_label' => $typeLabel,
+                'review_release_at' => $data['assessment_type'] === Assessment::TYPE_TOGETHER
+                    ? (array_key_exists('review_release_at', $data)
+                        ? (! empty($data['review_release_at']) ? CarbonImmutable::parse($data['review_release_at'])->toIso8601String() : null)
+                        : data_get($existingSettings, 'review_release_at')) : null,
                 'selection_mode' => $data['selection_mode'],
                 'question_count' => (int) $data['question_count'],
                 'allowed_schedule_dates' => $data['assessment_type'] === Assessment::TYPE_TOGETHER

@@ -26,7 +26,9 @@ class AdminSsoService
         }
         $localHttp = app()->environment('local') && config('admin_sso.allow_local_http')
             && collect($urls)->every(fn ($url) => is_array($url)
-                && in_array($url['host'] ?? '', ['127.0.0.1', 'localhost', '[::1]'], true));
+                && in_array($url['host'] ?? '', array_merge(
+                    ['127.0.0.1', 'localhost', '[::1]'], config('admin_sso.local_http_hosts', [])
+                ), true));
 
         foreach ($urls as $key => $url) {
             if (! $url || ! in_array($url['scheme'] ?? '', $localHttp ? ['http', 'https'] : ['https'], true) || empty($url['host'])
