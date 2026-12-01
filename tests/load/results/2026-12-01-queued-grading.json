@@ -1,0 +1,205 @@
+{
+  "date": "2026-12-01",
+  "timezone": "Asia/Jakarta",
+  "production_deployed": false,
+  "conclusion": "The final bounded, backend-keepalive-off run completed all 250 participants with matching saved answers, all grades finished, and no HTTP errors. Latency targets still failed (autosave p95 9.97s, submit p95 12.75s). This is not safe-capacity validation for 1000 participants.",
+  "test_environment": {
+    "host_vcpus": 2,
+    "host_ram_mb": 3916,
+    "isolated_application_database_and_redis": true,
+    "application_cpu_limit_vcpus": 1.5,
+    "application_memory_mb": 1536,
+    "grading_workers": 1,
+    "grading_cpu_limit_vcpus": 0.5,
+    "grading_memory_mb": 256,
+    "postgresql_version": 17,
+    "postgresql_cpu_limit_vcpus": 2,
+    "postgresql_memory_mb": 512,
+    "postgresql_max_connections": 100,
+    "load_generator": "k6 v2.4.0 on MacBook over SSH tunnel",
+    "navigation": "Inertia JSON, including result/status polling",
+    "schools": 10,
+    "synthetic_users_prepared": 1000,
+    "candidate_questions": 50,
+    "questions_per_attempt": 40,
+    "answer_think_seconds": [
+      20,
+      60
+    ],
+    "batch_autosave": true,
+    "answers_verified_after_reload": true,
+    "grading_checked_until_submitted": true
+  },
+  "original_latency_targets_ms": {
+    "login_p95": 2000,
+    "start_p95": 2000,
+    "autosave_p95": 1000,
+    "submit_p95": 3000
+  },
+  "runs": [
+    {
+      "users": 100,
+      "exit": 99,
+      "started": 100,
+      "receipts": 100,
+      "workflow": 1,
+      "integrity": 1,
+      "grading": 1,
+      "http_error_rate": 0,
+      "requests": 1497,
+      "p95_ms": {
+        "login": 506.83,
+        "start": 843.46,
+        "autosave": 1636.55,
+        "submit": 2356.81
+      },
+      "grading_observed_p95_ms": 20018.55,
+      "database": {
+        "total": 100,
+        "submitted": 100,
+        "processing": 0,
+        "failed": 0,
+        "wrong_answer_counts": 0,
+        "saved_answer_versions": 329,
+        "score_mismatches": 0
+      },
+      "run": "100-before-bounds",
+      "application_commit": "ea046a0",
+      "ramp_seconds": 45,
+      "hold_seconds": 90,
+      "aborted_early": false,
+      "apache_http_workers": 150,
+      "all_original_latency_targets_passed": false,
+      "backend_keep_alive": "default"
+    },
+    {
+      "users": 250,
+      "exit": 99,
+      "started": 131,
+      "receipts": 0,
+      "workflow": 0,
+      "integrity": null,
+      "grading": null,
+      "http_error_rate": 0.019623233908948195,
+      "requests": 1274,
+      "p95_ms": {
+        "login": 6511.85,
+        "start": 12813.69,
+        "autosave": 14499.62,
+        "submit": 0
+      },
+      "grading_observed_p95_ms": 0,
+      "database": {
+        "total": 175,
+        "submitted": 0,
+        "processing": 0,
+        "failed": 0,
+        "wrong_answer_counts": 175,
+        "saved_answer_versions": 59,
+        "score_mismatches": 0,
+        "note": "Snapshot while aborted in-flight start requests could still finish. Non-40-answer counts are expected for unfinished, ungraded attempts and are not a completed-answer integrity audit."
+      },
+      "run": "250-before-bounds",
+      "application_commit": "ea046a0",
+      "ramp_seconds": 60,
+      "hold_seconds": 90,
+      "aborted_early": true,
+      "apache_http_workers": 150,
+      "all_original_latency_targets_passed": false,
+      "backend_keep_alive": "default"
+    },
+    {
+      "users": 250,
+      "exit": 99,
+      "started": 250,
+      "receipts": 235,
+      "workflow": 0.94,
+      "integrity": 1,
+      "grading": 0.94,
+      "http_error_rate": 0.004204035874439462,
+      "requests": 3568,
+      "p95_ms": {
+        "login": 1639.68,
+        "start": 2929.82,
+        "autosave": 20905.26,
+        "submit": 20048.07
+      },
+      "grading_observed_p95_ms": 36071.3,
+      "database": {
+        "total": 250,
+        "submitted": 235,
+        "processing": 0,
+        "failed": 0,
+        "wrong_answer_counts": 15,
+        "saved_answer_versions": 725,
+        "score_mismatches": 0,
+        "note": "Answer-row count differences include unfinished, ungraded attempts; they do not represent completed-grade integrity failures."
+      },
+      "run": "250-bounded-keepalive",
+      "application_commit": "93b9a97",
+      "ramp_seconds": 60,
+      "hold_seconds": 90,
+      "aborted_early": false,
+      "apache_http_workers": 32,
+      "all_original_latency_targets_passed": false,
+      "backend_keep_alive": "timeout=1 second"
+    },
+    {
+      "users": 250,
+      "exit": 99,
+      "started": 250,
+      "receipts": 250,
+      "workflow": 1,
+      "integrity": 1,
+      "grading": 1,
+      "http_error_rate": 0,
+      "requests": 3252,
+      "p95_ms": {
+        "login": 6974.35,
+        "start": 8735.14,
+        "autosave": 9967.72,
+        "submit": 12752.5
+      },
+      "grading_observed_p95_ms": 17713.95,
+      "database": {
+        "total": 250,
+        "submitted": 250,
+        "processing": 0,
+        "failed": 0,
+        "wrong_answer_counts": 0,
+        "saved_answer_versions": 696,
+        "score_mismatches": 0
+      },
+      "run": "250-bounded-close",
+      "application_commit": "65d52d8",
+      "ramp_seconds": 60,
+      "hold_seconds": 90,
+      "aborted_early": false,
+      "apache_http_workers": 32,
+      "all_original_latency_targets_passed": false,
+      "backend_keep_alive": "Off",
+      "grading_completion_after_receipt_seconds": {
+        "p95": 4,
+        "max": 4,
+        "measurement": "PostgreSQL updated_at minus submitted_at after grade completion; timestamps have one-second resolution. Default AI queue not processed."
+      }
+    }
+  ],
+  "production_monitoring": {
+    "samples": 262,
+    "all_health_statuses_200": true,
+    "max_health_seconds": 0.353088,
+    "min_available_memory_mb": 2079,
+    "safety_guard_triggered": false
+  },
+  "limitations": [
+    "Short simulated sessions; not a full two-hour exam or a worst-case synchronized exam deadline.",
+    "AI follow-up queue was not processed during the load test; no external AI provider load was included.",
+    "Browser rendering and cold static-asset fetching were not modeled.",
+    "Simulated students wait for each autosave response before the next think interval; browser UI concurrency and retry behavior are not reproduced exactly.",
+    "Random 20\u201360-second thinking is an assumption, not measured student behavior.",
+    "Grading observed p95 includes deliberate 10\u201370-second polling intervals and is not the job execution latency.",
+    "Before/after historical tests also differ in request protocol, pacing and code; improvements cannot be attributed to queueing alone.",
+    "Aborted test integrity/grading rates with no observations are null, not measured zero."
+  ]
+}
