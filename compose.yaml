@@ -54,6 +54,7 @@ services:
 
   grading:
     <<: *app
+    cpus: 0.5
     command: ["php", "artisan", "queue:work", "--queue=grading", "--sleep=1", "--tries=3", "--timeout=60", "--max-time=3600"]
     stop_grace_period: 65s
     depends_on:

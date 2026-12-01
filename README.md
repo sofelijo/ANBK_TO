@@ -271,7 +271,7 @@ curl -fsS https://toa.sekolah.id/up
 docker compose exec app php artisan migrate:status
 docker compose exec scheduler php artisan schedule:list
 docker compose exec queue php artisan queue:failed
-docker compose logs --tail=100 app queue scheduler caddy
+docker compose logs --tail=100 app grading queue scheduler caddy
 ```
 
 Lanjutkan pemeriksaan browser:
@@ -622,6 +622,8 @@ k6 run -e BASE_URL=http://127.0.0.1:18081 -e ASSESSMENT_ID=5 \
 ```
 
 Siapkan akun sintetis aktif dan jadwal ujian yang sesuai di database pengujian terlebih dahulu. Login siswa menggunakan NPSN `SCHOOL_BASE_NPSN + ((VU - 1) % SCHOOL_COUNT)` dan NISN `NISN_BASE + VU`; default masing-masing `69999990`, `10`, dan `9000000000`. Gunakan `LOGIN_MODE=email` untuk akun `loadtest+0001@toa.invalid` dan seterusnya dari perintah `toa:load-users`. Skenario menggunakan endpoint batch dan versi jawaban; set `BATCH_AUTOSAVE=0` hanya untuk membandingkan endpoint lama. Untuk pola mengerjakan yang menyebar, gunakan `THINK_MIN_SECONDS=20 THINK_MAX_SECONDS=60`; navigasi memakai protokol Inertia seperti aplikasi. Uji lonjakan login/submit secara terpisah. Bukti penerimaan submit belum membuktikan penilaian selesai: periksa antrean sampai kosong dan status database setelah uji. Setiap putaran memerlukan attempt baru; hapus hanya attempt sintetis pada database pengujian, tanpa `TRUNCATE ... CASCADE`. Catat hasil per endpoint dan jangan menganggap keberhasilan HTTP saja sebagai bukti kapasitas aman.
+
+Apache membatasi proses HTTP menjadi 32 worker (`TOA_HTTP_WORKERS`), agar lonjakan permintaan tidak membuka lebih banyak koneksi daripada kapasitas PostgreSQL. Worker penilaian dibatasi 0,5 CPU pada Compose untuk menyisakan CPU bagi penyimpanan jawaban. Permintaan yang menunggu tetap dapat mengalami timeout jika beban berlebihan; batas ini bukan jaminan kapasitas peserta.
 
 ### Keandalan autosave
 

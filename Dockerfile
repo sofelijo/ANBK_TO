@@ -27,6 +27,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 ENV APACHE_DOCUMENT_ROOT=/var/www/html/public
+ENV TOA_HTTP_WORKERS=32
 
 RUN sed -ri 's!/var/www/html!${APACHE_DOCUMENT_ROOT}!g' /etc/apache2/sites-available/*.conf \
     && sed -ri 's!/var/www/!${APACHE_DOCUMENT_ROOT}!g' /etc/apache2/apache2.conf /etc/apache2/conf-available/*.conf
@@ -35,6 +36,8 @@ WORKDIR /var/www/html
 COPY --from=vendor /app ./
 COPY --from=frontend /app/public/build ./public/build
 COPY docker/php.ini /usr/local/etc/php/conf.d/toa.ini
+COPY docker/apache-concurrency.conf /etc/apache2/conf-available/toa-concurrency.conf
+RUN a2enconf toa-concurrency
 
 RUN chmod -R a+rX app bootstrap config database public resources routes vendor \
     && chown -R www-data:www-data storage bootstrap/cache

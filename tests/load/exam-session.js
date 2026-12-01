@@ -119,4 +119,3 @@ export default function () {
         if (result.component !== 'Attempts/Result') valid(http.get(`${base}/attempts/${attempt.public_id}/result`, { headers: navigation, tags: { step: 'result' } }), 'Attempts/Result');
     }
 }
-
