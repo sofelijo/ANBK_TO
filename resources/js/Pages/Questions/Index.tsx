@@ -33,6 +33,7 @@ type Question = {
     bundle_archived_count: number;
     bundle_verifications_count: number;
     bundle_questions: { id: number }[];
+    package_usage: { id: number; title: string }[];
     competency: { code: string; name: string; subject?: { code: string; name: string } };
     author: { name: string };
 };
@@ -313,6 +314,20 @@ export default function Index({ questions, subjects, teachers, filters }: Props)
                                                 </div>
                                             </div>
                                         )}
+                                        <div className="mt-3 flex flex-wrap items-center gap-1.5" aria-label="Paket yang menggunakan soal">
+                                            {question.package_usage.length > 0 ? (
+                                                <>
+                                                    <span className="text-xs text-slate-500">Paket:</span>
+                                                    {question.package_usage.map((assessment) => (
+                                                        <span key={assessment.id} className="max-w-full break-words rounded-lg bg-violet-50 px-2.5 py-1 text-xs font-semibold text-violet-700">
+                                                            {assessment.title}
+                                                        </span>
+                                                    ))}
+                                                </>
+                                            ) : (
+                                                <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-500">Belum ada paket</span>
+                                            )}
+                                        </div>
                                     </Link>
                                     {question.can_archive_draft && (
                                         <div className="px-4 pb-4 sm:px-5">

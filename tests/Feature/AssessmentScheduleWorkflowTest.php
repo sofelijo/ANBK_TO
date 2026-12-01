@@ -5,9 +5,11 @@ namespace Tests\Feature;
 use App\Enums\AssessmentStatus;
 use App\Enums\QuestionStatus;
 use App\Enums\UserRole;
+use App\Models\ApplicationSetting;
 use App\Models\Assessment;
 use App\Models\AssessmentSchedule;
 use App\Models\Attempt;
+use App\Models\AuditLog;
 use App\Models\Competency;
 use App\Models\Question;
 use App\Models\School;
@@ -184,6 +186,166 @@ class AssessmentScheduleWorkflowTest extends TestCase
                 ->where('schedules.0.session_student_remaining', 0)
                 ->where('schedules.1.student_count', 2)
                 ->where('schedules.1.session_student_count', 5));
+    }
+
+    public function test_capacity_reduction_cancels_latest_booking_then_partially_reduces_previous_booking(): void
+    {
+        [$operator, $assessment] = $this->scenario();
+        $admin = User::where('email', 'owner@example.com')->firstOrFail();
+        $this->travelTo(CarbonImmutable::parse('2026-08-10 05:00'));
+        $first = $this->capacityBooking($assessment, $operator, '22222222', 300);
+        $second = $this->capacityBooking($assessment, $operator, '33333333', 300);
+        $last = $this->capacityBooking($assessment, $operator, '44444444', 200);
+
+        $this->actingAs($admin)->patch(route('schedules.capacity.update'), [
+            'student_capacity' => 500,
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $this->assertSame(300, $first->fresh()->student_count);
+        $this->assertSame(200, $second->fresh()->student_count);
+        $this->assertModelMissing($last);
+        $this->assertSame(500, (new AssessmentScheduleCapacityService)->capacity());
+        $audit = AuditLog::where('action', 'assessment_schedule_capacity.updated')->sole();
+        $this->assertSame([$last->id, $second->id], array_column($audit->metadata['adjusted_schedules'], 'schedule_id'));
+
+        $this->actingAs($admin)->post(route('schedules.store'), [
+            'assessment_id' => $assessment->id,
+            'school_npsn' => '55555555',
+            'scheduled_date' => '2026-08-11',
+            'session_number' => 1,
+            'student_count' => 1,
+        ])->assertSessionHasErrors('student_count');
+    }
+
+    public function test_capacity_reduction_uses_registration_time_before_id(): void
+    {
+        [$operator, $assessment] = $this->scenario();
+        $admin = User::where('email', 'owner@example.com')->firstOrFail();
+        $this->travelTo(CarbonImmutable::parse('2026-08-10 05:00'));
+        $latest = $this->capacityBooking($assessment, $operator, '22222222', 4);
+        $older = $this->capacityBooking($assessment, $operator, '33333333', 4, [
+            'created_at' => now()->subHour(),
+        ]);
+
+        $this->actingAs($admin)->patch(route('schedules.capacity.update'), [
+            'student_capacity' => 5,
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame(1, $latest->fresh()->student_count);
+        $this->assertSame(4, $older->fresh()->student_count);
+    }
+
+    public function test_capacity_reduction_applies_per_date_and_session_across_assessments_and_preserves_history(): void
+    {
+        [$operator, $assessment] = $this->scenario();
+        $admin = User::where('email', 'owner@example.com')->firstOrFail();
+        $this->travelTo(CarbonImmutable::parse('2026-08-10 05:00'));
+        $otherAssessment = $assessment->replicate();
+        $otherAssessment->save();
+        $first = $this->capacityBooking($assessment, $operator, '22222222', 4);
+        $latest = $this->capacityBooking($otherAssessment, $operator, '33333333', 4);
+        $secondSession = $this->capacityBooking($assessment, $operator, '22222222', 7, [
+            'session_number' => 2, 'starts_at' => '2026-08-11 09:00', 'ends_at' => '2026-08-11 11:30',
+        ]);
+        $otherDate = $this->capacityBooking($assessment, $operator, '22222222', 7, [
+            'scheduled_date' => '2026-08-12', 'starts_at' => '2026-08-12 06:30', 'ends_at' => '2026-08-12 09:00',
+        ]);
+        $past = $this->capacityBooking($assessment, $operator, '22222222', 20, [
+            'scheduled_date' => '2026-08-07', 'starts_at' => '2026-08-07 06:30', 'ends_at' => '2026-08-07 09:00',
+        ]);
+        $belowLimit = $this->capacityBooking($assessment, $operator, '33333333', 2, [
+            'scheduled_date' => '2026-08-12', 'session_number' => 2,
+            'starts_at' => '2026-08-12 09:00', 'ends_at' => '2026-08-12 11:30',
+        ]);
+
+        $this->actingAs($admin)->patch(route('schedules.capacity.update'), [
+            'student_capacity' => 5,
+        ])->assertSessionHasNoErrors();
+
+        foreach ([[$first, 4], [$latest, 1], [$secondSession, 5], [$otherDate, 5], [$past, 20], [$belowLimit, 2]] as [$schedule, $count]) {
+            $this->assertSame($count, $schedule->fresh()->student_count);
+        }
+    }
+
+    public function test_capacity_reduction_preserves_started_attempts_and_removes_only_unoccupied_quota(): void
+    {
+        [$operator, $assessment, $student] = $this->scenario();
+        $admin = User::where('email', 'owner@example.com')->firstOrFail();
+        $this->travelTo(CarbonImmutable::parse('2026-08-11 06:45'));
+        $first = $this->capacityBooking($assessment, $operator, '33333333', 3);
+        $latest = $this->capacityBooking($assessment, $operator, '22222222', 3);
+        $this->actingAs($student)->post(route('attempts.start', $assessment))->assertRedirect();
+        $attempt = Attempt::sole();
+
+        $this->actingAs($admin)->patch(route('schedules.capacity.update'), [
+            'student_capacity' => 2,
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame(1, $latest->fresh()->student_count);
+        $this->assertSame(1, $first->fresh()->student_count);
+        $this->assertSame($latest->id, $attempt->fresh()->assessment_schedule_id);
+        $this->assertSame('in_progress', $attempt->fresh()->status->value);
+        $this->assertSame(1, $attempt->questions()->count());
+    }
+
+    public function test_capacity_below_started_participants_rolls_back_all_booking_changes(): void
+    {
+        [$operator, $assessment, $student, $otherStudent] = $this->scenario();
+        $admin = User::where('email', 'owner@example.com')->firstOrFail();
+        $this->travelTo(CarbonImmutable::parse('2026-08-11 06:45'));
+        $first = $this->capacityBooking($assessment, $operator, '22222222', 3);
+        $second = $this->capacityBooking($assessment, $operator, '33333333', 3);
+        $this->actingAs($student)->post(route('attempts.start', $assessment))->assertRedirect();
+        $this->actingAs($otherStudent)->post(route('attempts.start', $assessment))->assertRedirect();
+        // This newer group is adjusted first, then rolled back when the active session cannot fit.
+        $future = $this->capacityBooking($assessment, $operator, '22222222', 5, [
+            'scheduled_date' => '2026-08-12', 'starts_at' => '2026-08-12 06:30', 'ends_at' => '2026-08-12 09:00',
+            'created_at' => now()->addSecond(),
+        ]);
+
+        $this->actingAs($admin)->patch(route('schedules.capacity.update'), [
+            'student_capacity' => 1,
+        ])->assertSessionHasErrors('student_capacity');
+
+        $this->assertSame(3, $first->fresh()->student_count);
+        $this->assertSame(3, $second->fresh()->student_count);
+        $this->assertSame(5, $future->fresh()->student_count);
+        $this->assertSame(1000, (new AssessmentScheduleCapacityService)->capacity());
+        $this->assertDatabaseCount('attempts', 2);
+        $this->assertDatabaseMissing('audit_logs', ['action' => 'assessment_schedule_capacity.updated']);
+    }
+
+    public function test_increasing_or_keeping_capacity_does_not_change_bookings(): void
+    {
+        [$operator, $assessment] = $this->scenario();
+        $admin = User::where('email', 'owner@example.com')->firstOrFail();
+        $this->travelTo(CarbonImmutable::parse('2026-08-10 05:00'));
+        ApplicationSetting::create(['key' => AssessmentScheduleCapacityService::SETTINGS_KEY, 'value' => '5']);
+        $schedule = $this->capacityBooking($assessment, $operator, '22222222', 4);
+
+        foreach ([5, 10] as $capacity) {
+            $this->actingAs($admin)->patch(route('schedules.capacity.update'), [
+                'student_capacity' => $capacity,
+            ])->assertSessionHasNoErrors();
+            $this->assertSame(4, $schedule->fresh()->student_count);
+        }
+    }
+
+    private function capacityBooking(Assessment $assessment, User $creator, string $npsn, int $count, array $attributes = []): AssessmentSchedule
+    {
+        $schedule = new AssessmentSchedule;
+        $schedule->forceFill(array_merge([
+            'assessment_id' => $assessment->id,
+            'school_npsn' => $npsn,
+            'student_count' => $count,
+            'scheduled_date' => '2026-08-11',
+            'session_number' => 1,
+            'starts_at' => '2026-08-11 06:30',
+            'ends_at' => '2026-08-11 09:00',
+            'created_by' => $creator->id,
+        ], $attributes))->save();
+
+        return $schedule;
     }
 
     public function test_operator_cannot_change_student_capacity(): void
