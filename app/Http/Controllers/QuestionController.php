@@ -181,9 +181,27 @@ class QuestionController extends Controller
             ->paginate(15)
             ->withQueryString();
 
-        $questions->through(function (Question $question) use ($request) {
+        $questionIds = $questions->getCollection()
+            ->flatMap(fn (Question $question) => [$question->id, ...$question->bundleQuestions->modelKeys()])
+            ->unique();
+        $packageUsage = DB::table('assessment_question')
+            ->join('assessments', 'assessments.id', '=', 'assessment_question.assessment_id')
+            ->whereIn('assessment_question.question_id', $questionIds)
+            ->orderBy('assessments.title')
+            ->orderBy('assessments.id')
+            ->get(['assessment_question.question_id', 'assessments.id', 'assessments.title'])
+            ->groupBy('question_id');
+
+        $questions->through(function (Question $question) use ($request, $packageUsage) {
             $bundled = $question->story_generation_id !== null
                 && data_get($question->storyGeneration?->request_payload, 'format') !== 'direct';
+            $ids = $bundled ? $question->bundleQuestions->modelKeys() : [$question->id];
+            $question->setAttribute('package_usage', collect($ids)
+                ->flatMap(fn (int $id) => $packageUsage->get($id, collect()))
+                ->unique('id')
+                ->sortBy('title', SORT_NATURAL | SORT_FLAG_CASE)
+                ->values()
+                ->map(fn (object $package): array => ['id' => (int) $package->id, 'title' => $package->title]));
             $question->setAttribute('can_archive_draft', $question->author_id === $request->user()->id
                 && ($bundled
                     ? $question->storyGeneration?->requested_by === $request->user()->id

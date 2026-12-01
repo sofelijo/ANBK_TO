@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Enums\AiGenerationStatus;
 use App\Enums\AiGenerationType;
+use App\Enums\AssessmentStatus;
 use App\Enums\QuestionStatus;
 use App\Enums\QuestionType;
 use App\Enums\UserRole;
@@ -31,6 +32,68 @@ use Tests\TestCase;
 class QuestionWorkflowTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_question_index_package_labels_include_all_packages_and_an_empty_list_for_unused_questions(): void
+    {
+        [$teacher, $competency] = $this->teacherAndCompetency();
+        $used = $this->question($teacher, $competency);
+        $unused = $this->question($teacher, $competency);
+        $packages = collect();
+        foreach (['Paket A' => AssessmentStatus::Draft, 'Paket B' => AssessmentStatus::Published] as $title => $status) {
+            $package = Assessment::create([
+                'created_by' => $teacher->id, 'title' => $title,
+                'grade_level' => 6, 'duration_minutes' => 60, 'status' => $status,
+            ]);
+            $package->questions()->attach($used->id, ['position' => 1, 'points' => 1]);
+            $packages->push(['id' => $package->id, 'title' => $title]);
+        }
+
+        foreach ([[$used, $packages->all()], [$unused, []]] as [$question, $expected]) {
+            $this->actingAs($teacher)->get(route('questions.index', ['search' => "#{$question->id}"]))
+                ->assertOk()->assertInertia(fn (Assert $page) => $page
+                ->has('questions.data', 1)
+                ->where('questions.data.0.package_usage', $expected));
+        }
+    }
+
+    public function test_question_index_package_labels_combine_story_bundle_members_without_duplicates_but_keep_direct_questions_separate(): void
+    {
+        [$teacher, $competency] = $this->teacherAndCompetency();
+        $first = $this->question($teacher, $competency);
+        $second = $this->question($teacher, $competency);
+        $generation = AiGeneration::create([
+            'school_id' => $teacher->school_id,
+            'requested_by' => $teacher->id,
+            'type' => AiGenerationType::StoryQuestions, 'status' => AiGenerationStatus::Completed,
+            'provider' => 'manual', 'model' => 'manual', 'input_hash' => hash('sha256', 'toa-package-labels'),
+            'request_payload' => ['format' => 'story'],
+            'result_payload' => ['question_ids' => [$first->id, $second->id]],
+        ]);
+        foreach ([$first, $second] as $question) {
+            $question->update(['story_generation_id' => $generation->id]);
+        }
+        $package = Assessment::create([
+            'created_by' => $teacher->id, 'title' => 'Paket Bundel',
+            'grade_level' => 6, 'duration_minutes' => 60, 'status' => AssessmentStatus::Draft,
+        ]);
+        $package->questions()->attach([
+            $first->id => ['position' => 1, 'points' => 1],
+            $second->id => ['position' => 2, 'points' => 1],
+        ]);
+        $expected = [['id' => $package->id, 'title' => $package->title]];
+        $assertLabels = function (array $labels) use ($teacher, $first): void {
+            $this->actingAs($teacher)->get(route('questions.index', ['search' => "#{$first->id}"]))
+                ->assertOk()->assertInertia(fn (Assert $page) => $page
+                ->has('questions.data', 1)
+                ->where('questions.data.0.package_usage', $labels));
+        };
+        $assertLabels($expected);
+        $package->questions()->detach($first->id);
+        // Usage by a hidden child still appears on the story bundle's representative row.
+        $assertLabels($expected);
+        $generation->update(['request_payload' => ['format' => 'direct']]);
+        $assertLabels([]);
+    }
 
     public function test_owner_can_archive_private_draft_without_losing_its_content(): void
     {

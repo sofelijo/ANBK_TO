@@ -38,6 +38,17 @@ class AssessmentScheduleCapacityService
             : self::DEFAULT_CAPACITY;
     }
 
+    /** Call inside a transaction, before locking schedules, to serialize bookings and capacity changes. */
+    public function lockCapacitySetting(): ApplicationSetting
+    {
+        ApplicationSetting::query()->firstOrCreate(
+            ['key' => self::SETTINGS_KEY],
+            ['value' => (string) self::DEFAULT_CAPACITY],
+        );
+
+        return ApplicationSetting::query()->where('key', self::SETTINGS_KEY)->lockForUpdate()->firstOrFail();
+    }
+
     public function durationMinutes(): int
     {
         $value = ApplicationSetting::query()

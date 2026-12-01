@@ -184,6 +184,7 @@ class AssessmentScheduleController extends Controller
         }
 
         $schedule = DB::transaction(function () use ($capacityService, $data, $date, $startsAt, $endsAt, $request): AssessmentSchedule {
+            $capacityService->lockCapacitySetting();
             $used = (int) AssessmentSchedule::query()
                 ->whereDate('scheduled_date', $date)
                 ->where('session_number', $data['session_number'])
@@ -229,6 +230,7 @@ class AssessmentScheduleController extends Controller
     public function updateCapacity(
         Request $request,
         AuditLogger $auditLogger,
+        AssessmentScheduleCapacityService $capacityService,
     ): RedirectResponse {
         $data = $request->validate([
             'student_capacity' => ['required', 'integer', 'min:1', 'max:100000'],
@@ -237,16 +239,79 @@ class AssessmentScheduleController extends Controller
             'student_capacity.max' => 'Kapasitas maksimal adalah 100.000 siswa per sesi.',
         ]);
 
-        $setting = ApplicationSetting::query()->updateOrCreate(
-            ['key' => AssessmentScheduleCapacityService::SETTINGS_KEY],
-            ['value' => (string) $data['student_capacity']],
-        );
+        $capacity = (int) $data['student_capacity'];
+        $changes = DB::transaction(function () use ($request, $auditLogger, $capacityService, $capacity): array {
+            $setting = $capacityService->lockCapacitySetting();
+            $previousCapacity = $capacityService->capacity();
+            $changes = [];
 
-        $auditLogger->log($request, 'assessment_schedule_capacity.updated', $setting, [
-            'student_capacity' => (int) $data['student_capacity'],
-        ]);
+            if ($capacity < $previousCapacity) {
+                $sessions = AssessmentSchedule::query()
+                    ->where('ends_at', '>', now())
+                    ->orderByDesc('created_at')
+                    ->orderByDesc('id')
+                    ->lockForUpdate()
+                    ->get()
+                    ->loadCount('attempts')
+                    ->groupBy(fn (AssessmentSchedule $schedule): string => $schedule->scheduled_date->format('Y-m-d').'-'.$schedule->session_number);
 
-        return back()->with('success', "Kapasitas diperbarui menjadi {$data['student_capacity']} siswa per sesi.");
+                foreach ($sessions as $schedules) {
+                    $excess = max(0, (int) $schedules->sum('student_count') - $capacity);
+                    if ($excess === 0) {
+                        continue;
+                    }
+                    if ($schedules->sum('attempts_count') > $capacity) {
+                        $schedule = $schedules->first();
+                        throw ValidationException::withMessages([
+                            'student_capacity' => "Kapasitas tidak dapat diturunkan: sesi {$schedule->session_number} tanggal {$schedule->scheduled_date->format('d/m/Y')} sudah memiliki {$schedules->sum('attempts_count')} peserta yang mulai ujian.",
+                        ]);
+                    }
+
+                    foreach ($schedules as $schedule) {
+                        $reduction = min($excess, max(0, $schedule->student_count - $schedule->attempts_count));
+                        if ($reduction === 0) {
+                            continue;
+                        }
+                        $before = $schedule->student_count;
+                        $remaining = $before - $reduction;
+                        $changes[] = [
+                            'schedule_id' => $schedule->id,
+                            'school_npsn' => $schedule->school_npsn,
+                            'scheduled_date' => $schedule->scheduled_date->format('Y-m-d'),
+                            'session_number' => $schedule->session_number,
+                            'previous_student_count' => $before,
+                            'student_count' => $remaining,
+                        ];
+
+                        if ($remaining === 0) {
+                            $schedule->delete();
+                        } else {
+                            $schedule->update(['student_count' => $remaining]);
+                        }
+                        $excess -= $reduction;
+                        if ($excess === 0) {
+                            break;
+                        }
+                    }
+                }
+            }
+
+            $setting->update(['value' => (string) $capacity]);
+            $auditLogger->log($request, 'assessment_schedule_capacity.updated', $setting, [
+                'previous_student_capacity' => $previousCapacity,
+                'student_capacity' => $capacity,
+                'adjusted_schedules' => $changes,
+            ]);
+
+            return $changes;
+        });
+
+        $message = "Kapasitas diperbarui menjadi {$capacity} siswa per sesi.";
+        if ($changes !== []) {
+            $message .= ' Kuota '.count($changes).' booking dikurangi mulai dari pendaftar terakhir; booking dengan sisa kuota 0 dibatalkan.';
+        }
+
+        return back()->with('success', $message);
     }
 
     public function updateSessionDuration(
