@@ -218,6 +218,7 @@ class AssessmentScheduleController extends Controller
                 ->whereDate('scheduled_date', $date)
                 ->where('session_number', $data['session_number'])
                 ->lockForUpdate()
+                ->get(['student_count'])
                 ->sum('student_count');
             $requested = (int) $data['student_count'];
             $capacity = $capacityService->capacity();
