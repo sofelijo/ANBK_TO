@@ -27,11 +27,18 @@ class StudentLoginCardController extends Controller
         abort_unless($students->count() === count($data['students']), 404);
 
         $errors = [];
+        $passwordChecks = [];
         foreach ($data['students'] as $index => $input) {
             $student = $students[$input['id']];
+            $passwordValid = false;
+            if ($student->is_active) {
+                // Imports may reuse a hash for a shared password. Cache checks within this request only.
+                $key = hash('sha256', $student->password."\0".$input['password']);
+                $passwordValid = $passwordChecks[$key] ??= Hash::check($input['password'], $student->password);
+            }
             if (! $student->is_active) {
                 $errors["students.{$index}.password"] = 'Akun siswa belum aktif. Aktifkan akun sebelum mencetak kartu login.';
-            } elseif (! Hash::check($input['password'], $student->password)) {
+            } elseif (! $passwordValid) {
                 $errors["students.{$index}.password"] = 'Password tidak cocok dengan akun siswa. Isi password yang digunakan saat login.';
             } elseif (! preg_match('/^[0-9]{10}$/D', (string) $student->student_identifier)) {
                 $errors["students.{$index}.password"] = 'Lengkapi NISN 10 digit pada akun siswa terlebih dahulu.';

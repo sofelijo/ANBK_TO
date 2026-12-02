@@ -35,7 +35,7 @@ class SchoolStudentController extends Controller
             ->when($school, fn ($query) => $query->where('school_id', $school->id))
             ->where('role', UserRole::Student);
 
-        $students = (clone $baseQuery)
+        $filteredQuery = (clone $baseQuery)
             ->when($filters['search'] ?? null, function ($query, string $search): void {
                 $query->where(fn ($student) => $student
                     ->where('name', 'like', "%{$search}%")
@@ -49,7 +49,9 @@ class SchoolStudentController extends Controller
                     'inactive' => $query->where('is_active', false)->whereNotNull('approved_at'),
                     default => null,
                 };
-            })
+            });
+
+        $students = (clone $filteredQuery)
             ->withCount([
                 'attempts',
                 'attempts as completed_attempts_count' => fn ($query) => $query->where('status', 'submitted'),
@@ -80,6 +82,14 @@ class SchoolStudentController extends Controller
                 ->map(fn (School $item): array => [...$item->only(['id', 'name', 'npsn']), 'grade_level' => $item->studentGradeLevel()]) : [],
             'canChooseSchool' => $isAdmin,
             'students' => $students,
+            'selectionStudents' => Inertia::optional(fn () => (clone $filteredQuery)
+                ->select(['id', 'name', 'student_identifier', 'parent_email'])
+                ->withCount('attempts')->orderBy('grade_level')->orderBy('name')->get()
+                ->map(fn (User $student): array => [
+                    'id' => $student->id, 'name' => $student->name,
+                    'nisn' => $student->student_identifier, 'parent_email' => $student->parent_email,
+                    'attempts_count' => $student->attempts_count,
+                ])),
             'filters' => $filters,
             'summary' => [
                 'total' => (clone $baseQuery)->count(),

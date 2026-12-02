@@ -16,7 +16,7 @@ export default function StudentAccountActions({ students, bulk = false }: { stud
         delete: 'Akun dihapus permanen. Hanya akun tanpa riwayat pengerjaan yang dapat dihapus. Untuk siswa yang sudah pernah mengerjakan, gunakan Nonaktifkan akun.',
     };
     return <>
-        <button type="button" disabled={!students.length} onClick={() => {
+        <button type="button" disabled={!students.length || students.length > 100} title={students.length > 100 ? 'Kelola akun maksimal 100 siswa per tindakan. Kurangi pilihan untuk mengelola akun.' : undefined} onClick={() => {
             form.reset(); form.clearErrors();
             form.setData({ student_ids: students.map(s => s.id), action: 'logout', confirmation: '', name: students[0]?.name ?? '', nisn: students[0]?.nisn ?? '', parent_email: students[0]?.parent_email ?? '', password: '', password_confirmation: '' });
             setOpen(true);

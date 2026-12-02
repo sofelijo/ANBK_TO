@@ -4,7 +4,7 @@ import InputError from '@/Components/InputError';
 import Modal from '@/Components/Modal';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, router, useForm } from '@inertiajs/react';
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 
 type Student = {
     id: number;
@@ -26,6 +26,7 @@ type Props = {
     schools: { id: number; name: string; npsn: string; grade_level?: number | null }[];
     canChooseSchool: boolean;
     studentTemplateUrl: string;
+    selectionStudents?: SelectedStudent[];
     students: {
         data: Student[];
         links: { url?: string; label: string; active: boolean }[];
@@ -38,8 +39,31 @@ type Props = {
     summary: { total: number; active: number; pending: number; inactive: number };
 };
 
+type SelectedStudent = Pick<Student, 'id' | 'name' | 'nisn' | 'parent_email' | 'attempts_count'>;
+
 export default function Index({ school, schools, canChooseSchool, studentTemplateUrl, students, filters, summary, importResult }: Props) {
-    const [selected, setSelected] = useState<number[]>([]);
+    const [selectedStudents, setSelectedStudents] = useState<SelectedStudent[]>([]);
+    const [selectingAll, setSelectingAll] = useState(false);
+    const [selectionError, setSelectionError] = useState('');
+    const selected = selectedStudents.map(student => student.id);
+    const filterKey = JSON.stringify([filters.search || '', filters.grade || '', filters.status || '', filters.school_id || '']);
+    useEffect(() => { setSelectedStudents([]); setSelectionError(''); }, [filterKey]);
+    const allSelected = students.total > 0 && selectedStudents.length === students.total;
+    const selectAll = (checked: boolean) => {
+        if (!checked) { setSelectedStudents([]); return; }
+        setSelectingAll(true);
+        setSelectionError('');
+        router.reload({
+            only: ['selectionStudents'],
+            onSuccess: page => {
+                const items = page.props.selectionStudents as SelectedStudent[] | undefined;
+                if (Array.isArray(items)) setSelectedStudents(items);
+                else setSelectionError('Belum dapat memilih semua siswa. Silakan coba lagi.');
+            },
+            onError: () => setSelectionError('Belum dapat memilih semua siswa. Silakan coba lagi.'),
+            onFinish: () => setSelectingAll(false),
+        });
+    };
     const [search, setSearch] = useState(filters.search || '');
     const [grade, setGrade] = useState(filters.grade?.toString() || '');
     const [status, setStatus] = useState(filters.status || '');
@@ -111,10 +135,19 @@ export default function Index({ school, schools, canChooseSchool, studentTemplat
                 </section>}
 
                 <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-                    <div className="flex flex-wrap items-center gap-4 border-b p-4"><label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" checked={students.data.length > 0 && students.data.every(s => selected.includes(s.id))} onChange={e => setSelected(e.target.checked ? students.data.map(s => s.id) : [])} />Pilih halaman ini</label><StudentAccountActions bulk students={students.data.filter(s => selected.includes(s.id))} /><StudentLoginCardsButton students={students.data.filter(s => selected.includes(s.id))} label={`Cetak kartu terpilih (${students.data.filter(s => selected.includes(s.id)).length})`} /></div>
+                    <div className="space-y-3 border-b p-4">
+                        <div className="flex flex-wrap items-center gap-4">
+                            <label className="flex items-center gap-2 text-sm font-semibold text-slate-800"><input type="checkbox" disabled={selectingAll || !students.total} checked={allSelected} onChange={event => selectAll(event.target.checked)} />{selectingAll ? "Memilih semua siswa…" : `Pilih semua siswa (${students.total})`}</label>
+                            <label className="flex items-center gap-2 text-sm text-slate-700"><input type="checkbox" disabled={selectingAll || !students.data.length} checked={students.data.length > 0 && students.data.every(student => selected.includes(student.id))} onChange={event => setSelectedStudents(items => event.target.checked ? [...new Map([...items, ...students.data].map(student => [student.id, student])).values()] : items.filter(student => !students.data.some(item => item.id === student.id)))} />Pilih halaman ini ({students.data.length})</label>
+                            <StudentAccountActions bulk students={selectedStudents} />
+                            <StudentLoginCardsButton students={selectedStudents} disabled={selectingAll} label={`Cetak kartu terpilih (${selectedStudents.length})`} />
+                        </div>
+                        <p role="status" className="text-xs text-slate-600">{selectedStudents.length} siswa dipilih. Pilih semua mencakup seluruh halaman sesuai filter yang diterapkan.</p>
+                        <InputError message={selectionError} />
+                    </div>
                     {students.data.length === 0 ? <p className="p-10 text-center text-sm text-slate-500">Belum ada siswa yang sesuai filter.</p> : <div className="overflow-x-auto"><table className="min-w-full divide-y divide-slate-200 text-sm"><thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-5 py-3">Siswa</th><th className="px-5 py-3">Kelas</th><th className="px-5 py-3">Status</th><th className="px-5 py-3">Try Out</th><th className="px-5 py-3">Login terakhir</th><th className="px-5 py-3">Terdaftar</th><th className="px-5 py-3">Aksi</th></tr></thead><tbody className="divide-y divide-slate-100">{students.data.map((student) => {
                         const pending = !student.is_active && !student.approved_at;
-                        return <tr key={student.id} className={pending ? 'bg-amber-50/50' : ''}><td className="px-5 py-4"><label className="flex items-center gap-2 font-semibold text-slate-900"><input type="checkbox" aria-label={`Pilih ${student.name}`} checked={selected.includes(student.id)} onChange={e => setSelected(ids => e.target.checked ? [...ids,student.id] : ids.filter(id => id !== student.id))} />{student.name}</label><p className="mt-1 font-mono text-xs text-slate-500">NISN {student.nisn || '-'}</p><p className="mt-1 text-xs text-slate-500">Email orang tua: {student.parent_email || '-'}</p>{canChooseSchool && student.school && <p className="mt-1 text-xs font-medium text-indigo-600">{student.school.name} · {student.school.npsn}</p>}</td><td className="px-5 py-4 text-slate-700">{student.grade_level ? `Kelas ${student.grade_level}` : '-'}</td><td className="px-5 py-4"><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${pending ? 'bg-amber-100 text-amber-800' : student.is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>{pending ? 'Menunggu persetujuan' : student.is_active ? 'Aktif' : 'Nonaktif'}</span></td><td className="px-5 py-4 text-slate-700">{student.completed_attempts_count} selesai<br /><span className="text-xs text-slate-500">{student.attempts_count} total</span></td><td className="px-5 py-4 text-slate-600">{formatDate(student.last_login_at)}</td><td className="px-5 py-4 text-slate-600">{formatDate(student.registered_at)}</td><td className="space-y-2 px-5 py-4"><StudentAccountActions students={[student]} />{pending ? <button type="button" onClick={() => router.patch(route('school.students.approve', student.id), {}, { preserveScroll: true })} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-500">Setujui Murid</button> : <span className="text-xs text-slate-400">—</span>}</td></tr>;
+                        return <tr key={student.id} className={pending ? 'bg-amber-50/50' : ''}><td className="px-5 py-4"><label className="flex items-center gap-2 font-semibold text-slate-900"><input type="checkbox" aria-label={`Pilih ${student.name}`} checked={selected.includes(student.id)} disabled={selectingAll} onChange={event => setSelectedStudents(items => event.target.checked ? [...items.filter(item => item.id !== student.id), student] : items.filter(item => item.id !== student.id))} />{student.name}</label><p className="mt-1 font-mono text-xs text-slate-500">NISN {student.nisn || '-'}</p><p className="mt-1 text-xs text-slate-500">Email orang tua: {student.parent_email || '-'}</p>{canChooseSchool && student.school && <p className="mt-1 text-xs font-medium text-indigo-600">{student.school.name} · {student.school.npsn}</p>}</td><td className="px-5 py-4 text-slate-700">{student.grade_level ? `Kelas ${student.grade_level}` : '-'}</td><td className="px-5 py-4"><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${pending ? 'bg-amber-100 text-amber-800' : student.is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>{pending ? 'Menunggu persetujuan' : student.is_active ? 'Aktif' : 'Nonaktif'}</span></td><td className="px-5 py-4 text-slate-700">{student.completed_attempts_count} selesai<br /><span className="text-xs text-slate-500">{student.attempts_count} total</span></td><td className="px-5 py-4 text-slate-600">{formatDate(student.last_login_at)}</td><td className="px-5 py-4 text-slate-600">{formatDate(student.registered_at)}</td><td className="space-y-2 px-5 py-4"><StudentAccountActions students={[student]} />{pending ? <button type="button" onClick={() => router.patch(route('school.students.approve', student.id), {}, { preserveScroll: true })} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-500">Setujui Murid</button> : <span className="text-xs text-slate-400">—</span>}</td></tr>;
                     })}</tbody></table></div>}
                 </section>
 

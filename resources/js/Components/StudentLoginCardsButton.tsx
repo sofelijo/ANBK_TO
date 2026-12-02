@@ -7,7 +7,7 @@ import { FormEvent, useEffect, useRef, useState } from 'react';
 
 type Student = { id: number; name: string; nisn?: string };
 
-export default function StudentLoginCardsButton({ students, label = 'Cetak kartu login' }: { students: Student[]; label?: string }) {
+export default function StudentLoginCardsButton({ students, label = 'Cetak kartu login', disabled = false }: { students: Student[]; label?: string; disabled?: boolean }) {
     const [open, setOpen] = useState(false);
     const [entries, setEntries] = useState<(Student & { password: string })[]>([]);
     const [commonPassword, setCommonPassword] = useState('');
@@ -24,18 +24,27 @@ export default function StudentLoginCardsButton({ students, label = 'Cetak kartu
         setProcessing(true);
         setErrors({});
         pending.current = new AbortController();
+        let offset = 0;
         try {
-            const response = await axios.post(route('school.students.login-cards'), {
-                students: entries.map(({ id, password }) => ({ id, password })),
-            }, { signal: pending.current.signal, headers: { Accept: 'application/json' } });
-            setPreview(response.data);
+            const cards: StudentLoginCard[] = [];
+            let loginUrl = '';
+            for (; offset < entries.length; offset += 100) {
+                const response = await axios.post<{ cards: StudentLoginCard[]; loginUrl: string }>(route('school.students.login-cards'), {
+                    students: entries.slice(offset, offset + 100).map(({ id, password }) => ({ id, password })),
+                }, { signal: pending.current.signal, headers: { Accept: 'application/json' } });
+                cards.push(...response.data.cards);
+                loginUrl = response.data.loginUrl;
+            }
+            setPreview({ cards, loginUrl });
             setOpen(false);
             clear();
         } catch (error) {
             if (axios.isCancel(error)) return;
             if (axios.isAxiosError(error) && error.response?.status === 422) {
                 const validation = error.response.data.errors as Record<string, string[]>;
-                setErrors(Object.fromEntries(Object.entries(validation).map(([key, messages]) => [key, messages[0]])));
+                setErrors(Object.fromEntries(Object.entries(validation).map(([key, messages]) => [
+                    key.replace(/^students\.(\d+)\./, (_, index) => `students.${Number(index) + offset}.`), messages[0],
+                ])));
             } else {
                 setErrors({ form: 'Belum dapat menyiapkan kartu. Periksa koneksi dan pastikan sesi login operator masih aktif, lalu coba lagi.' });
             }
@@ -46,7 +55,7 @@ export default function StudentLoginCardsButton({ students, label = 'Cetak kartu
     };
 
     return <>
-        <button type="button" disabled={!students.length} onClick={() => {
+        <button type="button" disabled={disabled || !students.length} onClick={() => {
             setEntries(students.map(student => ({ ...student, password: '' })));
             setCommonPassword(''); setErrors({}); setOpen(true);
         }} className="rounded-lg border border-emerald-300 px-3 py-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-50 disabled:opacity-40">{label}</button>

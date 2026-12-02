@@ -60,6 +60,7 @@ class StudentLoginCardsTest extends TestCase
         $other = User::factory()->create([
             'role' => UserRole::Student, 'school_id' => $student->school_id,
             'student_identifier' => '0012345679', 'is_active' => true,
+            'password' => $student->password,
         ]);
         $before = $student->password;
         $this->actingAs($operator)->postJson(route('school.students.login-cards'), [
@@ -132,5 +133,27 @@ class StudentLoginCardsTest extends TestCase
             ->assertUnprocessable()->assertJsonValidationErrors('students.0.id');
         $this->postJson(route('school.students.login-cards'), ['students' => array_fill(0, 101, $entry)])
             ->assertUnprocessable()->assertJsonValidationErrors('students');
+    }
+
+    public function test_120_selected_students_can_be_prepared_in_batches_without_changing_passwords(): void
+    {
+        [$operator, $student] = $this->accounts();
+        $others = User::factory()->count(119)->sequence(fn ($sequence) => [
+            'student_identifier' => sprintf('%010d', 1000 + $sequence->index),
+        ])->create([
+            'role' => UserRole::Student, 'school_id' => $student->school_id,
+            'is_active' => true, 'password' => $student->password,
+        ]);
+        $students = collect([$student])->concat($others);
+        $cards = [];
+        foreach ($students->chunk(100) as $batch) {
+            $response = $this->actingAs($operator)->postJson(route('school.students.login-cards'), [
+                'students' => $batch->map(fn (User $user): array => ['id' => $user->id, 'password' => '000123'])->values()->all(),
+            ])->assertOk()->assertJsonCount($batch->count(), 'cards');
+            $cards = [...$cards, ...$response->json('cards')];
+        }
+        $this->assertCount(120, $cards);
+        $this->assertSame($students->pluck('id')->all(), array_column($cards, 'id'));
+        $this->assertSame($student->password, $others->last()->fresh()->password);
     }
 }
