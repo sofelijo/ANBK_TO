@@ -49,7 +49,11 @@ class AttemptWorkflowTest extends TestCase
         $url = route('attempts.result', $attempt->public_id);
         $this->get($url)->assertOk()
             ->assertInertia(fn (Assert $page) => $page->where('reviewRelease.locked', true)
-                ->where('questionReviews', [])->where('attempt.recommendations', [])->missing('attempt.answers'))
+                ->where('questionReviews', [])->where('attempt.recommendations', [])->missing('attempt.answers')
+                ->where('attempt.started_at', $attempt->fresh()->started_at->toIso8601String())
+                ->where('attempt.submitted_at', $attempt->fresh()->submitted_at->toIso8601String())
+                ->where('attempt.duration_seconds', $attempt->fresh()->duration_seconds)
+                ->where('attempt.assessment.duration_minutes', $assessment->duration_minutes))
             ->assertDontSee('correct_option_ids')->assertDontSee('Pembahasan rahasia');
         $this->post(route('attempts.practice-chat', $attempt->public_id))->assertForbidden();
         $this->travelTo($end->copy()->subSecond());

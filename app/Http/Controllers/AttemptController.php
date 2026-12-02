@@ -446,8 +446,11 @@ class AttemptController extends Controller
             return Inertia::render('Attempts/Result', [
                 'attempt' => [
                     'public_id' => $attempt->public_id, 'score' => $attempt->score, 'max_score' => $attempt->max_score,
+                    'started_at' => $attempt->started_at?->toIso8601String(),
+                    'submitted_at' => $attempt->submitted_at?->toIso8601String(),
+                    'duration_seconds' => $attempt->duration_seconds,
                     'summary' => 'Penilaian selesai. Pembahasan dan kunci jawaban akan tersedia sesuai jadwal rilis paket.',
-                    'assessment' => ['title' => $attempt->assessment->title],
+                    'assessment' => ['title' => $attempt->assessment->title, 'duration_minutes' => $attempt->assessment->duration_minutes],
                     'competency_results' => [], 'recommendations' => [],
                 ],
                 'questionReviews' => [],
@@ -456,7 +459,7 @@ class AttemptController extends Controller
         }
 
         $attempt->load([
-            'assessment:id,title,settings',
+            'assessment:id,title,settings,duration_minutes',
             'competencyResults.competency:id,code,domain,name',
             'recommendations.competency:id,code,name',
             'recommendations.question.options',

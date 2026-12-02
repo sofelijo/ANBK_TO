@@ -7,7 +7,7 @@ import { hasUnconfirmedBackup } from '@/Lib/AnswerQueue';
 
 type Result = { id: number; percentage: number; correct_count: number; question_count: number; competency: { code: string; domain: string; name: string } };
 type Recommendation = { id: number; reason: string; competency: { code: string; name: string }; question: { id: number; prompt: string; stimulus?: string } };
-type Attempt = { public_id: string; score: number; max_score: number; summary: string; assessment: { title: string }; competency_results: Result[]; recommendations: Recommendation[] };
+type Attempt = { started_at?: string | null; submitted_at?: string | null; duration_seconds?: number | null; public_id: string; score: number; max_score: number; summary: string; assessment: { title: string; duration_minutes?: number }; competency_results: Result[]; recommendations: Recommendation[] };
 
 type ReviewRelease = { locked: boolean; release_at: string | null };
 export default function ResultPage({ attempt, questionReviews, reviewRelease, preview = false, retryUrl }: { attempt: Attempt; questionReviews: QuestionReview[]; reviewRelease?: ReviewRelease; preview?: boolean; retryUrl?: string }) {
@@ -40,11 +40,28 @@ export default function ResultPage({ attempt, questionReviews, reviewRelease, pr
     };
     const percentage = attempt.max_score > 0 ? Math.round((attempt.score / attempt.max_score) * 100) : 0;
 
+    const formatTime = (value: string) => `${new Date(value).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'long', timeStyle: 'medium' })} WIB`;
+    const formatDuration = (seconds: number) => `${Math.floor(seconds / 60)} menit${seconds % 60 ? ` ${seconds % 60} detik` : ''}`;
+    const duration = attempt.duration_seconds == null ? null : Math.max(0, Math.floor(attempt.duration_seconds));
+
+    const limitSeconds = attempt.assessment.duration_minutes == null ? null : attempt.assessment.duration_minutes * 60;
+    const fasterSeconds = duration === null || limitSeconds === null ? null : Math.max(0, limitSeconds - duration);
+
     return (
         <AuthenticatedLayout header={<div><p className="text-sm font-medium text-emerald-600">{preview ? 'Hasil Coba Paket' : 'Hasil Try Out'}</p><h1 className="mt-1 text-2xl font-bold text-slate-900">{attempt.assessment.title}</h1></div>}>
             <Head title={preview ? 'Hasil Coba Paket' : 'Hasil Try Out'} />
             <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6">
                 {unsentBackup && <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900"><p>Ada cadangan jawaban di browser yang belum terkonfirmasi tersimpan saat ujian ditutup. Nilai ini memakai jawaban di server. Simpan cadangan dan hubungi operator untuk pemeriksaan; cadangan tidak otomatis mengubah nilai.</p><button type="button" onClick={downloadUnsentBackup} className="mt-2 font-semibold underline">Unduh cadangan jawaban</button></div>}
+                {(attempt.started_at || attempt.submitted_at) && <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm" aria-labelledby="attempt-time-title">
+                    <h2 id="attempt-time-title" className="text-lg font-semibold text-slate-900">Waktu pengerjaan</h2>
+                    <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-3">
+                        <div><dt className="text-slate-500">Mulai</dt><dd className="mt-1 font-medium text-slate-900">{attempt.started_at ? <time dateTime={attempt.started_at}>{formatTime(attempt.started_at)}</time> : 'Tidak tercatat'}</dd></div>
+                        <div><dt className="text-slate-500">Dikumpulkan</dt><dd className="mt-1 font-medium text-slate-900">{attempt.submitted_at ? <time dateTime={attempt.submitted_at}>{formatTime(attempt.submitted_at)}</time> : 'Tidak tercatat'}</dd></div>
+                        <div><dt className="text-slate-500">Durasi pengerjaan</dt><dd className="mt-1 font-medium text-slate-900">{duration === null ? 'Tidak tercatat' : formatDuration(duration)}</dd></div>
+                    </dl>
+                    {limitSeconds !== null && <p className="mt-4 text-sm text-slate-500">Batas waktu paket: {attempt.assessment.duration_minutes} menit.</p>}
+                    {fasterSeconds !== null && <p className="mt-2 text-sm font-semibold text-emerald-700">{fasterSeconds > 0 ? `Selesai ${formatDuration(fasterSeconds)} lebih cepat dari batas waktu.` : 'Selesai pada batas waktu paket.'}</p>}
+                </section>}
                 <section className="grid gap-5 rounded-2xl bg-slate-900 p-8 text-white md:grid-cols-[180px_minmax(0,1fr)] md:items-center">
                     <div>
                         <p className="text-sm text-slate-300">Capaian</p>
