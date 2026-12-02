@@ -166,15 +166,15 @@ class QuestionController extends Controller
                                 ->where(fn ($format) => $format->where('request_payload->format', '!=', 'direct')
                                     ->orWhereNull('request_payload->format')))
                             ->whereHas('bundleQuestions', fn ($bundleQuestion) => $bundleQuestion
-                            ->where('status', $showArchived ? '=' : '!=', QuestionStatus::Archived)
-                            ->when(! $request->user()->hasRole(UserRole::Admin), fn ($visible) => $visible
-                                ->where(fn ($visibility) => $visibility
-                                    ->where('author_id', $request->user()->id)
-                                    ->orWhereNotIn('status', [QuestionStatus::Draft, QuestionStatus::Archived])))
-                            ->where(fn ($content) => $content
-                                ->whereLike('title', $pattern)
-                                ->orWhereLike('prompt', $pattern)
-                                ->orWhereLike('stimulus', $pattern)))));
+                                ->where('status', $showArchived ? '=' : '!=', QuestionStatus::Archived)
+                                ->when(! $request->user()->hasRole(UserRole::Admin), fn ($visible) => $visible
+                                    ->where(fn ($visibility) => $visibility
+                                        ->where('author_id', $request->user()->id)
+                                        ->orWhereNotIn('status', [QuestionStatus::Draft, QuestionStatus::Archived])))
+                                ->where(fn ($content) => $content
+                                    ->whereLike('title', $pattern)
+                                    ->orWhereLike('prompt', $pattern)
+                                    ->orWhereLike('stimulus', $pattern)))));
                 }
             })
             ->when($request->string('status')->toString(), function ($query, string $status) {
