@@ -33,6 +33,7 @@ use App\Http\Controllers\RankingController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\SchoolProfileController;
 use App\Http\Controllers\SchoolStudentController;
+use App\Http\Controllers\StudentAccountActionController;
 use App\Http\Controllers\StudentChatController;
 use App\Http\Controllers\SubjectController;
 use App\Http\Controllers\TeacherChatController;
@@ -150,6 +151,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::delete('/schedules/{schedule}', [AssessmentScheduleController::class, 'destroy'])->name('schedules.destroy');
         Route::get('/school/settings', [SchoolProfileController::class, 'edit'])->name('school.edit');
         Route::patch('/school/settings', [SchoolProfileController::class, 'update'])->name('school.update');
+        Route::post('/school/students/actions', StudentAccountActionController::class)->middleware('throttle:30,1')->name('school.students.actions');
         Route::get('/school/students', SchoolStudentController::class)->name('school.students.index');
         Route::post('/school/students', [SchoolStudentController::class, 'store'])->name('school.students.store');
         Route::get('/school/students/template', [SchoolStudentController::class, 'template'])->name('school.students.template');

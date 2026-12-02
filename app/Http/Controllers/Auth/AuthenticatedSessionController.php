@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Auth;
 
+use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Models\School;
@@ -46,6 +47,9 @@ class AuthenticatedSessionController extends Controller
         $request->authenticate();
 
         $request->session()->regenerate();
+        if ($request->user()->role === UserRole::Student) {
+            $request->session()->put('student_session_version', (int) $request->user()->student_session_version);
+        }
 
         return redirect()->intended(route('dashboard', absolute: false));
     }

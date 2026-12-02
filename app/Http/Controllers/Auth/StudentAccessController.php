@@ -63,6 +63,7 @@ class StudentAccessController extends Controller
 
         Auth::login($student);
         $request->session()->regenerate();
+        $request->session()->put('student_session_version', (int) $student->student_session_version);
         $student->update(['last_login_at' => now()]);
         $request->clearRateLimit();
 
