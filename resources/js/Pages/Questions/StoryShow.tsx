@@ -226,6 +226,7 @@ export default function StoryShow({
 
     // Hapus Bundle, Tambah Soal, Generate Ulang Soal
     const [deletionError, setDeletionError] = useState('');
+    const [verificationError, setVerificationError] = useState('');
     const [deletingBundle, setDeletingBundle] = useState(false);
     const [showAddQuestionModal, setShowAddQuestionModal] = useState<'ai' | 'manual' | null>(null);
     const [generatingAiQuestion, setGeneratingAiQuestion] = useState(false);
@@ -318,8 +319,10 @@ export default function StoryShow({
         if (allVerifiedByCurrentUser || publishing) return;
         if (!window.confirm(`Catat verifikasi Anda untuk seluruh soal dalam bundel ini? Pastikan ${storyMode ? 'cerita, ' : ''}kunci jawaban, dan pembahasannya sudah diperiksa.`)) return;
 
+        setVerificationError('');
         router.post(route(`${routePrefix}.publish`, generation.id), {}, {
             preserveScroll: true,
+            onError: errors => setVerificationError(Object.values(errors).join(' ')),
             onStart: () => setPublishing(true),
             onFinish: () => setPublishing(false),
         });
@@ -484,8 +487,10 @@ export default function StoryShow({
         if (duplicateResult?.questionId !== questionId || duplicateResult.blocking) return;
         if (!window.confirm('Pemeriksaan duplikasi selesai. Catat verifikasi Anda untuk soal ini? Soal terbit setelah mencapai batas minimal verifikasi dari akun berbeda.')) return;
 
+        setVerificationError('');
         router.post(route('questions.approve', questionId), {}, {
             preserveScroll: true,
+            onError: errors => setVerificationError(Object.values(errors).join(' ')),
             onStart: () => setVerifyingQuestionId(questionId),
             onFinish: () => setVerifyingQuestionId(null),
         });
@@ -496,8 +501,10 @@ export default function StoryShow({
         if (verifyingQuestionId !== null) return;
         if (!window.confirm('Catat verifikasi Anda untuk soal ini saja? Soal terbit setelah dicapai jumlah minimal verifikasi.')) return;
 
+        setVerificationError('');
         router.post(route('questions.approve', questionId), {}, {
             preserveScroll: true,
+            onError: errors => setVerificationError(Object.values(errors).join(' ')),
             onStart: () => setVerifyingQuestionId(questionId),
             onFinish: () => setVerifyingQuestionId(null),
         });
@@ -507,8 +514,10 @@ export default function StoryShow({
         if (verifyingQuestionId !== null) return;
         if (!window.confirm('Tambahkan verifikasi Anda pada soal yang sudah terbit ini?')) return;
 
+        setVerificationError('');
         router.post(route('questions.approve', questionId), {}, {
             preserveScroll: true,
+            onError: errors => setVerificationError(Object.values(errors).join(' ')),
             onStart: () => setVerifyingQuestionId(questionId),
             onFinish: () => setVerifyingQuestionId(null),
         });
@@ -574,6 +583,7 @@ export default function StoryShow({
         >
             <Head title={manualBundle ? 'Bundle Soal Manual' : storyMode ? 'Hasil Soal Cerita AI' : 'Hasil Soal AI'} />
             <div className="mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-6">
+                {verificationError && <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">{verificationError}</p>}
                 {deletionError && <p role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-700">{deletionError}</p>}
                 {storyMode && questions.length > 0 && (
                     <section className="rounded-2xl border border-indigo-200 bg-white p-5 shadow-sm">
