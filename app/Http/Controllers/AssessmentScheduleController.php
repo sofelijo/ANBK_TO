@@ -199,18 +199,18 @@ class AssessmentScheduleController extends Controller
             ]);
         }
 
-        if (AssessmentSchedule::query()
-            ->whereDate('scheduled_date', $date)
-            ->where('session_number', $data['session_number'])
-            ->where('school_npsn', $data['school_npsn'])
-            ->exists()) {
-            throw ValidationException::withMessages([
-                'session_number' => 'Sekolah ini sudah mengambil sesi tersebut.',
-            ]);
-        }
-
         $schedule = DB::transaction(function () use ($capacityService, $data, $date, $startsAt, $endsAt, $request): AssessmentSchedule {
             $capacityService->lockCapacitySetting();
+            if (AssessmentSchedule::query()
+                ->where('assessment_id', $data['assessment_id'])
+                ->whereDate('scheduled_date', $date)
+                ->where('session_number', $data['session_number'])
+                ->where('school_npsn', $data['school_npsn'])
+                ->exists()) {
+                throw ValidationException::withMessages([
+                    'session_number' => 'Sekolah ini sudah mengambil sesi tersebut untuk paket yang dipilih.',
+                ]);
+            }
             if ($endsAt->lessThanOrEqualTo(now())) {
                 throw ValidationException::withMessages(['session_number' => 'Sesi yang dipilih sudah berakhir.']);
             }

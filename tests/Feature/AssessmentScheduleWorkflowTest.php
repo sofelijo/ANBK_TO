@@ -168,7 +168,7 @@ class AssessmentScheduleWorkflowTest extends TestCase
             ->where('attempt.remaining_seconds', 9000));
     }
 
-    public function test_manager_can_schedule_one_npsn_per_weekday_session(): void
+    public function test_operator_can_book_different_assessments_in_the_same_session_but_not_duplicate_a_booking(): void
     {
         [$manager, $assessment] = $this->scenario();
         $this->travelTo(CarbonImmutable::parse('2026-08-10 05:00'));
@@ -195,7 +195,24 @@ class AssessmentScheduleWorkflowTest extends TestCase
             'scheduled_date' => '2026-08-11',
             'session_number' => 4,
             'student_count' => 20,
-        ])->assertSessionHasErrors('session_number');
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertDatabaseCount('assessment_schedules', 2);
+        $this->actingAs($manager)->get(route('schedules.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('scheduleSummaries', 2)
+                ->where('sessionUsage.2026-08-11.4', 40)
+                ->where('schedules.0.session_student_count', 40)
+                ->where('schedules.1.session_student_count', 40));
+
+        foreach ([$assessment, $otherAssessment] as $bookedAssessment) {
+            $this->actingAs($manager)->post(route('schedules.store'), [
+                'assessment_id' => $bookedAssessment->id,
+                'scheduled_date' => '2026-08-11',
+                'session_number' => 4,
+                'student_count' => 20,
+            ])->assertSessionHasErrors('session_number');
+        }
+        $this->assertDatabaseCount('assessment_schedules', 2);
 
         $this->actingAs($manager)->post(route('schedules.store'), [
             'assessment_id' => $otherAssessment->id,
@@ -203,6 +220,35 @@ class AssessmentScheduleWorkflowTest extends TestCase
             'session_number' => 2,
             'student_count' => 20,
         ])->assertSessionHasErrors('scheduled_date');
+    }
+
+    public function test_different_assessments_booked_by_the_same_school_share_session_capacity(): void
+    {
+        [$operator, $assessment] = $this->scenario();
+        $this->travelTo(CarbonImmutable::parse('2026-08-10 05:00'));
+        ApplicationSetting::query()->updateOrCreate(
+            ['key' => AssessmentScheduleCapacityService::SETTINGS_KEY],
+            ['value' => '40'],
+        );
+        $booking = ['scheduled_date' => '2026-08-11', 'session_number' => 2, 'student_count' => 20];
+        $this->actingAs($operator)->post(route('schedules.store'), $booking + [
+            'assessment_id' => $assessment->id,
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $otherAssessment = $assessment->replicate();
+        $otherAssessment->title = 'Paket B. Indonesia A';
+        $otherAssessment->save();
+        $this->post(route('schedules.store'), array_merge($booking, [
+            'assessment_id' => $otherAssessment->id, 'student_count' => 21,
+        ]))->assertSessionHasErrors('student_count');
+        $this->assertDatabaseCount('assessment_schedules', 1);
+        $this->post(route('schedules.store'), $booking + [
+            'assessment_id' => $otherAssessment->id,
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertDatabaseCount('assessment_schedules', 2);
+        $this->get(route('schedules.index'))->assertInertia(fn (Assert $page) => $page
+            ->where('sessionUsage.2026-08-11.2', 40)
+            ->where('schedules.0.session_student_remaining', 0)
+            ->where('schedules.1.session_student_remaining', 0));
     }
 
     public function test_admin_without_a_school_can_manage_schedules_for_any_npsn(): void

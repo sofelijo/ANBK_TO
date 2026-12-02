@@ -81,7 +81,24 @@ export default function Index({ assessments, schedules, scheduleSummaries, sessi
     const [configurationOpen, setConfigurationOpen] = useState(false);
     const [infoAssessmentId, setInfoAssessmentId] = useState(0);
     const [infoSchoolNpsn, setInfoSchoolNpsn] = useState('');
-    const schoolSchedules = schedules.filter((schedule) => (!infoAssessmentId || schedule.assessment.id === infoAssessmentId) && (!infoSchoolNpsn || schedule.school_npsn === infoSchoolNpsn));
+    const [infoDate, setInfoDate] = useState('');
+    const [infoStatus, setInfoStatus] = useState('');
+    const schoolSchedules = schedules.filter((schedule) => {
+        const started = new Date(schedule.starts_at).getTime() <= currentTime;
+        const ended = new Date(schedule.ends_at).getTime() <= currentTime;
+        const status = ended ? 'ended' : started ? 'ongoing' : 'upcoming';
+        return (!infoAssessmentId || schedule.assessment.id === infoAssessmentId)
+            && (!infoSchoolNpsn || schedule.school_npsn === infoSchoolNpsn)
+            && (!infoDate || schedule.scheduled_date.slice(0, 10) === infoDate)
+            && (!infoStatus || status === infoStatus);
+    });
+    const bookedSessions = Array.from(schoolSchedules.reduce((groups, schedule) => {
+        const key = `${schedule.scheduled_date.slice(0, 10)}-${schedule.session_number}`;
+        const group = groups.get(key) ?? [];
+        group.push(schedule);
+        groups.set(key, group);
+        return groups;
+    }, new Map<string, Schedule[]>()).entries());
     const infoAssessments = Array.from(new Map(schedules.map((schedule) => [schedule.assessment.id, schedule.assessment])).values()).sort((a, b) => a.title.localeCompare(b.title, 'id'));
     const infoSummaries = scheduleSummaries.filter((summary) => (!infoAssessmentId || summary.assessment_id === infoAssessmentId) && (!infoSchoolNpsn || summary.school_npsn === infoSchoolNpsn));
     const capacityForm = useForm({ student_capacity: capacity.studentsPerSession });
@@ -226,9 +243,12 @@ export default function Index({ assessments, schedules, scheduleSummaries, sessi
             <Head title="Sesi Sekolah" />
             <div className="mx-auto max-w-7xl space-y-6 px-4 pb-28 pt-8 sm:px-6 lg:px-8">
                     <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-                        <h2 className="font-semibold text-slate-900">Sesi yang diambil sekolah</h2>
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                            <h2 className="font-semibold text-slate-900">{canChooseNpsn ? 'Pantauan sesi yang sudah diambil' : 'Sesi yang diambil sekolah'}</h2>
+                            {canChooseNpsn && <button type="button" onClick={() => router.reload({ only: ['schedules', 'scheduleSummaries', 'sessionUsage'] })} className="rounded-lg border border-indigo-200 px-3 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-50">Perbarui data</button>}
+                        </div>
                         <p className="mt-1 text-sm text-slate-500">Cek paket, tanggal, jam sesi, kuota sekolah, dan peserta yang sudah masuk.</p>
-                        <div className={`mt-4 grid gap-4 ${canChooseNpsn ? 'sm:grid-cols-2' : ''}`}>
+                        <div className={`mt-4 grid gap-4 ${canChooseNpsn ? 'sm:grid-cols-2 lg:grid-cols-4' : ''}`}>
                             <label className="text-sm font-medium text-slate-700">Paket ujian
                                 <select value={infoAssessmentId} onChange={(event) => { setInfoAssessmentId(Number(event.target.value)); setExpandedScheduleId(null); }} className="mt-1 block w-full rounded-lg border-slate-300">
                                     <option value={0}>Semua paket yang diambil</option>
@@ -241,15 +261,47 @@ export default function Index({ assessments, schedules, scheduleSummaries, sessi
                                     {schools.map((school) => <option key={school.npsn} value={school.npsn}>{school.name} · {school.npsn}</option>)}
                                 </select>
                             </label>}
+                            {canChooseNpsn && <>
+                                <label className="text-sm font-medium text-slate-700">Tanggal sesi
+                                    <input type="date" value={infoDate} onChange={(event) => { setInfoDate(event.target.value); setExpandedScheduleId(null); }} className="mt-1 block w-full rounded-lg border-slate-300" />
+                                </label>
+                                <label className="text-sm font-medium text-slate-700">Status pelaksanaan
+                                    <select value={infoStatus} onChange={(event) => { setInfoStatus(event.target.value); setExpandedScheduleId(null); }} className="mt-1 block w-full rounded-lg border-slate-300">
+                                        <option value="">Semua status</option><option value="upcoming">Mendatang</option><option value="ongoing">Berlangsung</option><option value="ended">Selesai</option>
+                                    </select>
+                                </label>
+                            </>}
                         </div>
+                        {canChooseNpsn && <button type="button" onClick={() => { setInfoAssessmentId(0); setInfoSchoolNpsn(''); setInfoDate(''); setInfoStatus(''); setExpandedScheduleId(null); }} className="mt-3 text-sm font-semibold text-indigo-700 hover:text-indigo-500">Reset filter</button>}
                         <div className="mt-5 grid gap-3 sm:grid-cols-3">
-                            <div className="rounded-xl bg-indigo-50 p-4"><p className="text-xs text-indigo-700">Sesi diambil</p><p className="mt-1 text-2xl font-bold text-indigo-900">{schoolSchedules.length}</p></div>
+                            <div className="rounded-xl bg-indigo-50 p-4"><p className="text-xs text-indigo-700">{canChooseNpsn ? 'Sesi terambil · tanggal & nomor sesi' : 'Sesi diambil'}</p><p className="mt-1 text-2xl font-bold text-indigo-900">{canChooseNpsn ? bookedSessions.length : schoolSchedules.length}</p>{canChooseNpsn && <p className="mt-1 text-xs text-indigo-700">{schoolSchedules.length} booking sekolah sesuai filter</p>}</div>
                             <div className="rounded-xl bg-emerald-50 p-4"><p className="text-xs text-emerald-700">Total kuota sekolah</p><p className="mt-1 text-2xl font-bold text-emerald-900">{schoolSchedules.reduce((total, schedule) => total + schedule.student_count, 0).toLocaleString('id-ID')}</p></div>
                             <div className="rounded-xl bg-slate-50 p-4"><p className="text-xs text-slate-600">Peserta sudah masuk</p><p className="mt-1 text-2xl font-bold text-slate-900">{schoolSchedules.reduce((total, schedule) => total + schedule.participants.length, 0).toLocaleString('id-ID')}</p></div>
                         </div>
                     </section>
-                    {infoSummaries.length > 0 && <section className="grid gap-3 lg:grid-cols-2 xl:grid-cols-3" aria-label="Ringkasan paket yang diambil">{infoSummaries.map((summary) => <div key={`${summary.assessment_id}-${summary.school_npsn}`} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><p className="font-semibold text-slate-900">{summary.assessment_title}</p>{canChooseNpsn && <p className="mt-1 text-xs text-slate-500">{schools.find((school) => school.npsn === summary.school_npsn)?.name || `NPSN ${summary.school_npsn}`}</p>}<p className="mt-2 text-sm text-slate-600">{summary.session_count} sesi · {summary.student_count.toLocaleString('id-ID')} kuota siswa</p></div>)}</section>}
-                    {schoolSchedules.length === 0 ? <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center"><p className="text-sm text-slate-600">{schedules.length === 0 ? 'Sekolah belum mengambil sesi try out.' : 'Belum ada sesi yang sesuai dengan filter ini.'}</p><button type="button" onClick={() => setBookingModalOpen(true)} className="mt-4 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">Ambil Jadwal</button></div> : (
+                    {!canChooseNpsn && infoSummaries.length > 0 && <section className="grid gap-3 lg:grid-cols-2 xl:grid-cols-3" aria-label="Ringkasan paket yang diambil">{infoSummaries.map((summary) => <div key={`${summary.assessment_id}-${summary.school_npsn}`} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><p className="font-semibold text-slate-900">{summary.assessment_title}</p>{canChooseNpsn && <p className="mt-1 text-xs text-slate-500">{schools.find((school) => school.npsn === summary.school_npsn)?.name || `NPSN ${summary.school_npsn}`}</p>}<p className="mt-2 text-sm text-slate-600">{summary.session_count} sesi · {summary.student_count.toLocaleString('id-ID')} kuota siswa</p></div>)}</section>}
+                    {canChooseNpsn && bookedSessions.length > 0 && <section className="space-y-3" aria-label="Rekap sesi terambil">
+                        <div><h2 className="font-semibold text-slate-900">Rekap per tanggal dan sesi</h2><p className="mt-1 text-sm text-slate-500">Kapasitas terpakai mencakup seluruh sekolah dan paket pada sesi yang sama. Daftar sekolah mengikuti filter di atas.</p></div>
+                        {bookedSessions.map(([key, bookings]) => {
+                            const first = bookings[0];
+                            const used = first.session_student_count;
+                            const remaining = first.session_student_remaining;
+                            const ended = bookings.every((schedule) => new Date(schedule.ends_at).getTime() <= currentTime);
+                            const started = bookings.some((schedule) => new Date(schedule.starts_at).getTime() <= currentTime);
+                            return <article key={key} className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+                                <div className="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between">
+                                    <div><h3 className="font-bold text-slate-900">{new Date(first.starts_at).toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' })} · Sesi {first.session_number}</h3><p className="mt-1 text-sm text-slate-600">{Array.from(new Set(bookings.map((schedule) => `${new Date(schedule.starts_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' })}–${new Date(schedule.ends_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' })}`))).join(', ')} WIB · {ended ? 'Selesai' : started ? 'Berlangsung' : 'Mendatang'}</p></div>
+                                    <div className="sm:text-right"><p className="text-sm font-semibold text-slate-900">{used.toLocaleString('id-ID')} / {capacity.studentsPerSession.toLocaleString('id-ID')} kuota terpakai</p><p className={`mt-1 text-sm font-semibold ${remaining === 0 ? 'text-rose-700' : 'text-emerald-700'}`}>{remaining === 0 ? 'Kuota penuh' : `Sisa ${remaining.toLocaleString('id-ID')} kuota`}</p></div>
+                                </div>
+                                <div className="h-1.5 bg-slate-100"><div className={remaining === 0 ? 'h-full bg-rose-500' : 'h-full bg-indigo-500'} style={{ width: `${Math.min(100, used / capacity.studentsPerSession * 100)}%` }} /></div>
+                                <div className="p-4"><p className="mb-3 text-xs font-semibold text-slate-500">{new Set(bookings.map((schedule) => schedule.school_npsn)).size} sekolah · {bookings.length} booking sesuai filter · {bookings.reduce((total, schedule) => total + schedule.student_count, 0).toLocaleString('id-ID')} kuota dipesan</p><div className="divide-y divide-slate-100">{bookings.map((schedule) => <div key={schedule.id} className="flex flex-col gap-1 py-2 text-sm sm:flex-row sm:items-center sm:justify-between">
+                                    <div><p className="font-semibold text-slate-900">{schools.find((school) => school.npsn === schedule.school_npsn)?.name || `NPSN ${schedule.school_npsn}`}</p><p className="text-xs text-slate-500">{schedule.school_npsn} · {schedule.assessment.title}</p></div><p className="text-slate-600">{schedule.student_count.toLocaleString('id-ID')} kuota · {schedule.participants.length} sudah masuk</p>
+                                </div>)}</div></div>
+                            </article>;
+                        })}
+                    </section>}
+                    {canChooseNpsn && schoolSchedules.length > 0 && <h2 className="font-semibold text-slate-900">Detail booking dan peserta</h2>}
+                    {schoolSchedules.length === 0 ? <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center"><p className="text-sm text-slate-600">{schedules.length === 0 ? 'Sekolah belum mengambil sesi try out.' : 'Belum ada sesi yang sesuai dengan filter ini.'}</p>{!canChooseNpsn && <button type="button" onClick={() => setBookingModalOpen(true)} className="mt-4 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">Ambil Jadwal</button>}</div> : (
                         <section className="space-y-3" aria-label="Daftar sesi yang diambil">
                             {schoolSchedules.map((schedule) => {
                                 const started = new Date(schedule.starts_at).getTime() <= currentTime;
