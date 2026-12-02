@@ -2635,8 +2635,31 @@ class QuestionWorkflowTest extends TestCase
         $this->assertSame($author->id, $question->fresh()->author_id);
         $this->assertSame(QuestionStatus::Review, $question->fresh()->status);
         $this->assertSame($payload['stimulus'], $question->fresh()->stimulus);
-        $this->assertSame(0, $question->verifications()->count());
+        $this->assertSame(1, $question->verifications()->count());
         $this->actingAs($reviewer)->delete(route('questions.destroy', $question))->assertForbidden();
+    }
+
+    public function test_admin_edit_of_published_question_keeps_publication_and_verifications(): void
+    {
+        [$author, $competency] = $this->teacherAndCompetency();
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $question = $this->question($author, $competency);
+        $question->update(['approved_by' => $admin->id, 'approved_at' => now()]);
+        $question->verifications()->create(['verifier_id' => $admin->id, 'verified_at' => now()]);
+
+        $this->actingAs($admin)->put(route('questions.update', $question),
+            $this->payload($competency, 'Pertanyaan diperbaiki admin?'))->assertSessionHasNoErrors();
+
+        $revision = Question::where('revision_of_id', $question->id)->sole();
+        $this->assertSame(QuestionStatus::Published, $revision->status);
+        $this->assertSame($author->id, $revision->author_id);
+        $this->assertSame($admin->id, $revision->approved_by);
+        $this->assertTrue($revision->approved_at->equalTo($question->approved_at));
+        $this->assertSame(1, $revision->verifications()->count());
+        $this->assertSame($admin->id, $revision->verifications()->sole()->verifier_id);
+        $this->assertSame('Manakah jawaban yang benar?', $question->fresh()->prompt);
+        $this->assertSame(QuestionStatus::Archived, $question->fresh()->status);
+        $this->assertSame($revision->id, $question->fresh()->superseded_by_id);
     }
 
     public function test_verifier_can_edit_review_question_without_taking_ownership_or_keeping_old_verifications(): void

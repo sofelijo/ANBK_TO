@@ -1,4 +1,5 @@
 import { PointerEvent, useEffect, useRef, useState } from 'react';
+import { insertStimulusTab } from '@/Lib/stimulusEditorTab';
 import { RICH_STIMULUS_PREFIX, sanitizedRichText, stimulusEditorHtml, stimulusTextClasses, StimulusTextStyle } from '@/Components/StimulusText';
 
 export type StimulusEditorImage = {
@@ -121,6 +122,7 @@ export default function StimulusEditor({ value, onChange, textStyle, onStyleChan
         <div className="overflow-auto p-4 sm:p-6">
             <div ref={canvas} onDragOver={(event) => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }} onDrop={(event) => { if (event.dataTransfer.files.length) { event.preventDefault(); addFiles(Array.from(event.dataTransfer.files)); } }} className="relative mx-auto min-h-[620px] max-w-3xl rounded border border-slate-200 bg-white p-6 shadow-sm">
                 <div ref={editor} contentEditable suppressContentEditableWarning role="textbox" aria-label="Isi bacaan stimulus bersama" aria-multiline="true" onInput={sync} data-placeholder="Mulai tulis bacaan bersama untuk ketiga soal…" onMouseUp={capture} onKeyUp={capture} onBlur={capture}
+                    onKeyDown={(event) => { if (insertStimulusTab(event)) { sync(); capture(); } }}
                     onPaste={(event) => {
                         const files = Array.from(event.clipboardData.files);
                         if (files.length) { event.preventDefault(); addFiles(files); return; }

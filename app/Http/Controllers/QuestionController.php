@@ -446,7 +446,11 @@ class QuestionController extends Controller
         abort_if($question->superseded_by_id !== null, 409, 'Versi soal ini sudah digantikan oleh revisi yang lebih baru.');
         $returnGeneration = $this->returnGeneration($request, $question);
         $data = $this->validatedData($request, $question);
+        $preserveVerification = $request->user()->hasRole(UserRole::Admin);
         $intent = $question->author_id !== $request->user()->id || $request->input('intent') === 'review' ? QuestionStatus::Review : QuestionStatus::Draft;
+        if ($preserveVerification) {
+            $intent = $question->status;
+        }
         $illustration = null;
         $secondaryIllustration = null;
         $additionalIllustrations = [];
@@ -480,7 +484,7 @@ class QuestionController extends Controller
             if ($intent === QuestionStatus::Review) {
                 $metadata['verification_locked'] = false;
             }
-            $savedQuestion = DB::transaction(function () use ($question, $data, $createRevision, $metadata, $intent): Question {
+            $savedQuestion = DB::transaction(function () use ($question, $data, $createRevision, $metadata, $intent, $preserveVerification): Question {
                 if ($createRevision) {
                     $revision = Question::create([
                         ...$this->attributes($data, $metadata),
@@ -492,7 +496,10 @@ class QuestionController extends Controller
                         'status' => $intent,
                     ]);
                     $this->syncOptions($revision, $data['options'] ?? []);
-                    if ($intent === QuestionStatus::Review && $question->story_generation_id) {
+                    if ($preserveVerification) {
+                        app(QuestionVerificationService::class)->preserveForAdminRevision($question, $revision);
+                    }
+                    if (($intent === QuestionStatus::Review || $preserveVerification) && $question->story_generation_id) {
                         $generation = AiGeneration::query()->lockForUpdate()->find($question->story_generation_id);
                         if ($generation) {
                             $payload = $generation->result_payload ?? [];
@@ -508,10 +515,12 @@ class QuestionController extends Controller
                 $question->update([
                     ...$this->attributes($data, $metadata),
                     'status' => $intent,
-                    'approved_by' => null,
-                    'approved_at' => null,
+                    'approved_by' => $preserveVerification ? $question->approved_by : null,
+                    'approved_at' => $preserveVerification ? $question->approved_at : null,
                 ]);
-                $question->verifications()->delete();
+                if (! $preserveVerification) {
+                    $question->verifications()->delete();
+                }
                 $this->syncOptions($question, $data['options'] ?? []);
 
                 return $question;
@@ -556,7 +565,9 @@ class QuestionController extends Controller
             ? "Revisi versi {$savedQuestion->version} diajukan untuk verifikasi."
             : 'Perubahan disimpan dan diajukan untuk verifikasi.';
 
-        return $redirect->with('success', $intent === QuestionStatus::Review ? $reviewMsg : $draftMsg);
+        return $redirect->with('success', $preserveVerification
+            ? 'Perubahan admin disimpan. Status dan verifikasi sebelumnya tetap dipertahankan.'
+            : ($intent === QuestionStatus::Review ? $reviewMsg : $draftMsg));
     }
 
     public function inlineUpdate(
@@ -626,18 +637,21 @@ class QuestionController extends Controller
             }
         }
 
+        $preserveVerification = $request->user()->hasRole(UserRole::Admin);
         $targetStatus = $question->author_id === $request->user()->id ? QuestionStatus::Draft : QuestionStatus::Review;
-        DB::transaction(function () use ($question, $data, $attributes, $targetStatus, $request): void {
+        DB::transaction(function () use ($question, $data, $attributes, $targetStatus, $request, $preserveVerification): void {
             $question = Question::query()->lockForUpdate()->findOrFail($question->id);
             abort_unless(app(QuestionEditingAccess::class)->question($request->user(), $question), 403);
             abort_unless(in_array($question->status, [QuestionStatus::Draft, QuestionStatus::Review], true), 409, 'Gunakan editor soal untuk membuat revisi soal yang sudah terbit.');
             $question->update([
                 ...$attributes,
-                'status' => $targetStatus,
-                'approved_by' => null,
-                'approved_at' => null,
+                'status' => $preserveVerification ? $question->status : $targetStatus,
+                'approved_by' => $preserveVerification ? $question->approved_by : null,
+                'approved_at' => $preserveVerification ? $question->approved_at : null,
             ]);
-            $question->verifications()->delete();
+            if (! $preserveVerification) {
+                $question->verifications()->delete();
+            }
             $this->syncOptions($question, $data['options'] ?? []);
         });
 

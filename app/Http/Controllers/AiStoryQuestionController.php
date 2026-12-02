@@ -967,13 +967,16 @@ class AiStoryQuestionController extends Controller
                     $target->save();
                 }
                 $ids = [];
+                $preserveVerification = $request->user()->hasRole(UserRole::Admin);
                 foreach (data_get($generation->result_payload, 'question_ids', []) as $id) {
                     $question = $questions->firstWhere('id', $id);
                     if (! $question) {
                         continue;
                     }
                     $metadata = $assetService->metadata($question->metadata ?? [], $assets);
-                    $metadata['verification_locked'] = $mode === 'draft';
+                    if (! $preserveVerification) {
+                        $metadata['verification_locked'] = $mode === 'draft';
+                    }
                     if ($protected) {
                         $updated = $question->replicate(['approved_by', 'approved_at', 'superseded_by_id']);
                         $updated->revision_of_id = $question->id;
@@ -984,17 +987,21 @@ class AiStoryQuestionController extends Controller
                     }
                     $updated->fill([
                         'stimulus' => $validated['story'], 'metadata' => $metadata,
-                        'status' => $mode === 'draft' ? QuestionStatus::Draft : QuestionStatus::Review,
-                        'approved_by' => null, 'approved_at' => null,
+                        'status' => $preserveVerification ? $question->status : ($mode === 'draft' ? QuestionStatus::Draft : QuestionStatus::Review),
+                        'approved_by' => $preserveVerification ? $question->approved_by : null,
+                        'approved_at' => $preserveVerification ? $question->approved_at : null,
                     ]);
                     $updated->save();
                     if ($protected) {
+                        if ($preserveVerification) {
+                            app(QuestionVerificationService::class)->preserveForAdminRevision($question, $updated);
+                        }
                         foreach ($question->options as $option) {
                             $copy = $option->replicate();
                             $copy->question_id = $updated->id;
                             $copy->save();
                         }
-                    } else {
+                    } elseif (! $preserveVerification) {
                         $updated->verifications()->delete();
                     }
                     $ids[] = $updated->id;
@@ -1021,7 +1028,9 @@ class AiStoryQuestionController extends Controller
             throw $exception;
         }
         if (! $savedGeneration->is($generation)) {
-            return to_route('story-questions.show', $savedGeneration)->with('success', 'Revisi stimulus disimpan untuk verifikasi ulang. Versi yang sudah dipakai tetap tersimpan.');
+            return to_route('story-questions.show', $savedGeneration)->with('success', $request->user()->hasRole(UserRole::Admin)
+                ? 'Revisi stimulus admin disimpan tanpa verifikasi ulang. Versi yang sudah dipakai tetap tersimpan.'
+                : 'Revisi stimulus disimpan untuk verifikasi ulang. Versi yang sudah dipakai tetap tersimpan.');
         }
 
         return back()->with('success', 'Stimulus berhasil diperbarui untuk seluruh soal dalam bundel.');

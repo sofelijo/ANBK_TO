@@ -15,6 +15,22 @@ class QuestionVerificationService
 {
     public const SETTINGS_KEY = 'required_verifications';
 
+    /** Carry the existing review state to an admin's immutable revision. Call inside a transaction. */
+    public function preserveForAdminRevision(Question $source, Question $revision): void
+    {
+        $revision->update([
+            'status' => $source->status,
+            'approved_by' => $source->approved_by,
+            'approved_at' => $source->approved_at,
+        ]);
+        foreach ($source->verifications()->get() as $verification) {
+            $revision->verifications()->create($verification->only(['verifier_id', 'verified_at']));
+        }
+        if ($source->status === QuestionStatus::Published) {
+            $source->update(['status' => QuestionStatus::Archived, 'superseded_by_id' => $revision->id]);
+        }
+    }
+
     /** Baca jumlah verifikasi minimum global untuk seluruh bank soal. */
     public static function requiredFor(Question $question): int
     {

@@ -1,4 +1,5 @@
 import { STIMULUS_FONT_FAMILIES } from '@/Components/StimulusText';
+import { insertStimulusTab } from '@/Lib/stimulusEditorTab';
 import McmaOptionControls from '@/Components/McmaOptionControls';
 import InputError from '@/Components/InputError';
 import GeometryTemplatePreview, { GeometryTemplate } from '@/Components/GeometryTemplatePreview';
@@ -10,7 +11,8 @@ import FormattedText from '@/Components/FormattedText';
 import StimulusText, { RICH_STIMULUS_PREFIX, StimulusTextStyle, stimulusEditorHtml, stimulusTextClasses } from '@/Components/StimulusText';
 import FreeformStimulusDocument from '@/Components/FreeformStimulusDocument';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
-import { Head, Link, useForm } from '@inertiajs/react';
+import { Head, Link, useForm, usePage } from '@inertiajs/react';
+import type { PageProps } from '@/types';
 import { FormEvent, ReactNode, PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from 'react';
 
 type Competency = {
@@ -587,6 +589,7 @@ export default function Create({ subjects, competencies, questionBlueprints, ass
     const svgDragStart = useRef({ clientX: 0, clientY: 0, offsetX: 0, offsetY: 0 });
     const stimulusEditorRef = useRef<HTMLDivElement>(null);
     const stimulusSelectionRef = useRef<Range | null>(null);
+    const adminEditing = usePage<PageProps>().props.auth.user.role === 'admin' && Boolean(question);
     const stimulusImageInputRef = useRef<HTMLInputElement>(null);
     const pendingImageSlot = useRef<DocumentImageSlot>('primary');
     const stimulusDocumentRef = useRef<HTMLDivElement>(null);
@@ -1200,6 +1203,12 @@ export default function Create({ subjects, competencies, questionBlueprints, ass
                                                         aria-label="Teks stimulus"
                                                         data-placeholder="Mulai tulis bacaan, cerita, atau informasi pendamping soal…"
                                                         onInput={syncStimulusEditor}
+                                                        onKeyDown={(event) => {
+                                                            if (insertStimulusTab(event)) {
+                                                                syncStimulusEditor();
+                                                                captureStimulusSelection();
+                                                            }
+                                                        }}
                                                         onMouseUp={captureStimulusSelection}
                                                         onKeyUp={captureStimulusSelection}
                                                         onBlur={captureStimulusSelection}
@@ -2271,9 +2280,9 @@ export default function Create({ subjects, competencies, questionBlueprints, ass
                         disabled={processing}
                         className="rounded-lg border border-slate-300 bg-white px-5 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
                     >
-                        {processing && submitIntent === 'draft' ? 'Menyimpan...' : reviewerEditing ? 'Simpan & verifikasi ulang' : question ? 'Simpan sebagai draft' : 'Simpan draft'}
+                        {processing && submitIntent === 'draft' ? 'Menyimpan...' : adminEditing ? 'Simpan perubahan' : reviewerEditing ? 'Simpan & verifikasi ulang' : question ? 'Simpan sebagai draft' : 'Simpan draft'}
                     </button>
-                    <button
+                    {!adminEditing && <button
                         type="submit"
                         name="intent"
                         value="review"
@@ -2282,7 +2291,7 @@ export default function Create({ subjects, competencies, questionBlueprints, ass
                         title={`Simpan dan ajukan untuk diverifikasi oleh ${requiredVerifications} guru`}
                     >
                         {processing && submitIntent === 'review' ? 'Mengajukan...' : `Ajukan Verifikasi (min. ${requiredVerifications} guru)`}
-                    </button>
+                    </button>}
                 </div>
             </form>
 

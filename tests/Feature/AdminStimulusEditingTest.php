@@ -41,6 +41,7 @@ class AdminStimulusEditingTest extends TestCase
         $this->assertSame("Paragraf pertama diperbaiki.\n\nParagraf kedua diperbaiki.", $question->fresh()->stimulus);
         $this->assertSame($teacher->id, $generation->fresh()->requested_by);
         $this->assertSame($teacher->id, $question->fresh()->author_id);
+        $this->assertSame(QuestionStatus::from($status), $question->fresh()->status);
         $this->assertDatabaseHas('audit_logs', ['actor_id' => $admin->id, 'action' => 'story_generation.stimulus_updated']);
     }
 
@@ -52,6 +53,39 @@ class AdminStimulusEditingTest extends TestCase
             'title' => 'Tidak diizinkan', 'story' => 'Tidak diizinkan',
         ])->assertNotFound();
         $this->assertSame('Stimulus asli.', $question->fresh()->stimulus);
+    }
+
+    public function test_admin_stimulus_revision_stays_published_and_preserves_verifications(): void
+    {
+        [$admin, $teacher, $generation, $question] = $this->bundle('published');
+        $question->update(['approved_by' => $teacher->id, 'approved_at' => now()]);
+        $question->verifications()->create(['verifier_id' => $teacher->id, 'verified_at' => now()]);
+        $this->actingAs($admin)->put(route('story-questions.update-stimulus', $generation), [
+            'title' => 'Judul diperbaiki', 'story' => 'Stimulus diperbaiki admin.',
+        ])->assertSessionHasNoErrors()->assertRedirect();
+
+        $revision = Question::where('revision_of_id', $question->id)->sole();
+        $this->assertSame(QuestionStatus::Published, $revision->status);
+        $this->assertSame($teacher->id, $revision->approved_by);
+        $this->assertTrue($revision->approved_at->equalTo($question->approved_at));
+        $this->assertSame(1, $revision->verifications()->count());
+        $this->assertSame($teacher->id, $revision->verifications()->sole()->verifier_id);
+        $this->assertSame('Stimulus asli.', $question->fresh()->stimulus);
+        $this->assertSame(QuestionStatus::Archived, $question->fresh()->status);
+        $this->assertSame($revision->id, $question->fresh()->superseded_by_id);
+        $this->assertSame([$question->id], $generation->fresh()->result_payload['question_ids']);
+        $this->assertSame([$revision->id], $revision->storyGeneration->result_payload['question_ids']);
+    }
+
+    public function test_admin_keeps_partial_verifications_when_editing_review_stimulus(): void
+    {
+        [$admin, $teacher, $generation, $question] = $this->bundle('review');
+        $question->verifications()->create(['verifier_id' => $teacher->id, 'verified_at' => now()]);
+        $this->actingAs($admin)->put(route('story-questions.update-stimulus', $generation), [
+            'title' => 'Judul diperbaiki', 'story' => 'Stimulus diperbaiki admin.',
+        ])->assertSessionHasNoErrors();
+        $this->assertSame(QuestionStatus::Review, $question->fresh()->status);
+        $this->assertSame(1, $question->verifications()->count());
     }
 
     private function bundle(string $status): array
