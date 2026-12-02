@@ -2,12 +2,62 @@
 
 namespace App\Services;
 
+use App\Enums\QuestionStatus;
 use App\Models\Assessment;
 use App\Models\Question;
 use App\Support\StorageUrl;
 
 class QuestionSnapshotService
 {
+    /** Refresh a draft package without touching the separate snapshots owned by attempts. */
+    public function useLatestPublishedRevisions(Assessment $assessment): int
+    {
+        $questions = $assessment->questions()->lockForUpdate()->get();
+        $replacements = [];
+        foreach ($questions as $question) {
+            $latest = $question;
+            $visited = [$question->id];
+            while ($latest->superseded_by_id !== null) {
+                $next = Question::query()->lockForUpdate()->find($latest->superseded_by_id);
+                if (! $next || in_array($next->id, $visited, true)) {
+                    break;
+                }
+                $visited[] = $next->id;
+                $latest = $next;
+            }
+            if ($latest->id !== $question->id && $latest->status === QuestionStatus::Published) {
+                $replacements[$question->id] = $latest;
+            }
+        }
+
+        $targetIds = $questions->map(fn (Question $question) => ($replacements[$question->id] ?? $question)->id);
+        abort_if($targetIds->unique()->count() !== $questions->count(), 422, 'Dua soal dalam paket mengarah ke revisi yang sama. Hapus salah satunya sebelum menerbitkan.');
+
+        foreach ($questions as $question) {
+            $latest = $replacements[$question->id] ?? null;
+            if (! $latest) {
+                continue;
+            }
+            $assessment->questions()->detach($question->id);
+            $assessment->questions()->attach($latest->id, [
+                'position' => $question->pivot->position,
+                'points' => $question->pivot->points,
+                'snapshot' => json_encode($this->build($latest), JSON_THROW_ON_ERROR),
+            ]);
+        }
+
+        $settings = $assessment->settings ?? [];
+        if ($replacements !== [] && isset($settings['candidate_question_ids'])) {
+            $settings['candidate_question_ids'] = collect($settings['candidate_question_ids'])
+                ->map(fn ($id) => isset($replacements[$id]) ? $replacements[$id]->id : (int) $id)
+                ->unique()->values()->all();
+            $assessment->update(['settings' => $settings]);
+        }
+        $assessment->unsetRelation('questions');
+
+        return count($replacements);
+    }
+
     public function build(Question $question): array
     {
         $question->loadMissing('options');

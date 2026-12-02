@@ -772,19 +772,27 @@ class AssessmentController extends Controller
     ): RedirectResponse {
         $this->ensureDraftsAccessible($request, $assessment);
         $this->ensureManageable($request);
-        abort_if($assessment->questions()->count() === 0, 422, 'Paket belum memiliki soal.');
-        $assessment->load('questions.options');
-        abort_if(
-            $assessment->questions->contains(
-                fn (Question $question): bool => $question->status !== QuestionStatus::Published
-                    && ! $snapshotService->hasSnapshot($question),
-            ),
-            422,
-            'Soal baru dalam paket harus berstatus terbit.',
-        );
+        $updatedCount = DB::transaction(function () use ($assessment, $snapshotService): int {
+            $locked = Assessment::query()->lockForUpdate()->findOrFail($assessment->id);
+            $updatedCount = $locked->status === AssessmentStatus::Draft
+                ? $snapshotService->useLatestPublishedRevisions($locked)
+                : 0;
+            abort_if($locked->questions()->count() === 0, 422, 'Paket belum memiliki soal.');
+            $locked->load('questions.options');
+            abort_if(
+                $locked->questions->contains(
+                    fn (Question $question): bool => $question->status !== QuestionStatus::Published
+                        && ! $snapshotService->hasSnapshot($question),
+                ),
+                422,
+                'Soal baru dalam paket harus berstatus terbit.',
+            );
+            $snapshotService->snapshotAssessment($locked);
+            $locked->update(['status' => AssessmentStatus::Published]);
 
-        $snapshotService->snapshotAssessment($assessment);
-        $assessment->update(['status' => AssessmentStatus::Published]);
+            return $updatedCount;
+        });
+        $assessment->refresh();
 
         if (! $assessment->requiresSchoolSchedule()) {
             User::query()
@@ -803,7 +811,9 @@ class AssessmentController extends Controller
                 });
         }
 
-        return back()->with('success', 'Paket try out telah diterbitkan.');
+        return back()->with('success', $updatedCount > 0
+            ? "Paket diterbitkan dengan {$updatedCount} soal versi terbaru. Pengerjaan peserta sebelumnya tetap tersimpan."
+            : 'Paket try out telah diterbitkan.');
     }
 
     private function validatedData(Request $request): array
