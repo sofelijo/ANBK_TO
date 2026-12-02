@@ -18,6 +18,7 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->trustProxies(at: '*');
+        $middleware->trimStrings(except: ['students.*.password']);
 
         $middleware->alias([
             'role' => EnsureRole::class,
@@ -34,6 +35,6 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(
-            fn (Request $request) => $request->is('api/*') || $request->routeIs('attempts.answers.batch'),
+            fn (Request $request) => $request->is('api/*') || $request->routeIs('attempts.answers.batch', 'school.students.login-cards'),
         );
     })->create();
