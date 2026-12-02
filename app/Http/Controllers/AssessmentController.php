@@ -14,6 +14,7 @@ use App\Models\Subject;
 use App\Models\User;
 use App\Notifications\ActionNotification;
 use App\Services\AuditLogger;
+use App\Services\BundleQuestionSelector;
 use App\Services\NotificationAudience;
 use App\Services\QuestionOrderService;
 use App\Services\QuestionSnapshotService;
@@ -1001,80 +1002,39 @@ class AssessmentController extends Controller
             if ($questions->count() !== count($data['question_ids'])) {
                 throw ValidationException::withMessages(['question_ids' => 'Ada soal yang tidak tersedia atau tidak sesuai dengan paket.']);
             }
-        } elseif ($data['selection_mode'] === 'competency') {
-            $existingComposition = data_get($assessment?->settings, 'competency_rows', []);
-            if ($assessment
-                && $assessment->grade_level === (int) $data['grade_level']
-                && ! $assessment->questions()->where('status', QuestionStatus::Draft)->exists()
-                && $assessment->questions()->count() === (int) $data['question_count']
-                && $existingComposition === $data['competency_rows']) {
-                return $assessment->questions()->get();
-            }
-
-            $questions = new Collection;
-            foreach ($data['competency_rows'] as $index => $row) {
-                $selected = $this->prioritizeLeastUsed(
-                    (clone $questionQuery)
-                        ->where('status', QuestionStatus::Published)
-                        ->where('competency_id', $row['competency_id'])
-                        ->whereNotIn('id', $questions->pluck('id')),
-                    $request->user()->hasRole(UserRole::Admin) ? null : $request->user()->school_id,
-                )
-                    ->limit($row['count'])
-                    ->get();
-
-                if ($selected->count() !== (int) $row['count']) {
-                    throw ValidationException::withMessages([
-                        "competency_rows.{$index}.count" => 'Bank soal terbit untuk kompetensi ini belum mencukupi kuota.',
-                    ]);
-                }
-
-                $questions->push(...$selected);
-            }
-        } elseif ($data['selection_mode'] === 'blueprint') {
-            $existingBlueprint = data_get($assessment?->settings, 'blueprint_rows', []);
-            if ($assessment
-                && $assessment->grade_level === (int) $data['grade_level']
-                && ! $assessment->questions()->where('status', QuestionStatus::Draft)->exists()
-                && $assessment->questions()->count() === (int) $data['question_count']
-                && $existingBlueprint === $data['blueprint_rows']) {
-                return $assessment->questions()->get();
-            }
-
-            $questions = new Collection;
-            foreach ($data['blueprint_rows'] as $index => $row) {
-                $selected = $this->prioritizeLeastUsed(
-                    (clone $questionQuery)
-                        ->where('status', QuestionStatus::Published)
-                        ->where('competency_id', $row['competency_id'])
-                        ->where('type', $row['type'])
-                        ->where('difficulty', $row['difficulty'])
-                        ->whereNotIn('id', $questions->pluck('id')),
-                    $request->user()->hasRole(UserRole::Admin) ? null : $request->user()->school_id,
-                )
-                    ->limit($row['count'])
-                    ->get();
-
-                if ($selected->count() !== (int) $row['count']) {
-                    throw ValidationException::withMessages([
-                        "blueprint_rows.{$index}.count" => 'Bank soal belum mencukupi kuota pada kombinasi ini.',
-                    ]);
-                }
-
-                $questions->push(...$selected);
-            }
-        } elseif ($assessment
-            && $assessment->grade_level === (int) $data['grade_level']
-            && ! $assessment->questions()->where('status', QuestionStatus::Draft)->exists()
-            && $assessment->questions()->count() === (int) $data['question_count']) {
-            $questions = $assessment->questions()->get();
         } else {
-            $questions = $this->prioritizeLeastUsed(
-                $questionQuery->where('status', QuestionStatus::Published),
-                $request->user()->hasRole(UserRole::Admin) ? null : $request->user()->school_id,
-            )
-                ->limit($data['question_count'])
-                ->get();
+            $mode = $data['selection_mode'];
+            $rows = match ($mode) {
+                'competency' => $data['competency_rows'],
+                'blueprint' => $data['blueprint_rows'],
+                default => [],
+            };
+            $sameComposition = $rows === [] || data_get($assessment?->settings, $mode.'_rows', []) === $rows;
+            if ($assessment && $sameComposition
+                && $assessment->grade_level === (int) $data['grade_level']
+                && ! $assessment->questions()->where('status', QuestionStatus::Draft)->exists()
+                && $assessment->questions()->count() === (int) $data['question_count']) {
+                $questions = $assessment->questions()->get();
+            } else {
+                $questionQuery->where('status', QuestionStatus::Published);
+                if ($mode === 'competency') {
+                    $questionQuery->whereIn('competency_id', array_column($rows, 'competency_id'));
+                } elseif ($mode === 'blueprint') {
+                    $questionQuery->where(function ($query) use ($rows): void {
+                        foreach ($rows as $row) {
+                            $query->orWhere(fn ($match) => $match->where('competency_id', $row['competency_id'])
+                                ->where('type', $row['type'])->where('difficulty', $row['difficulty']));
+                        }
+                    });
+                }
+                $questions = app(BundleQuestionSelector::class)->select(
+                    $this->prioritizeLeastUsed($questionQuery, $request->user()->hasRole(UserRole::Admin) ? null : $request->user()->school_id)->get(),
+                    (int) $data['question_count'],
+                    $rows,
+                    $mode,
+                    $assessment?->status !== AssessmentStatus::Published,
+                );
+            }
         }
 
         // Enforce full target question count check only when publishing or published.

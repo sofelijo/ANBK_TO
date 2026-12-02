@@ -1857,6 +1857,28 @@ class QuestionWorkflowTest extends TestCase
             ->assertSessionHas('success', 'Anda sudah memverifikasi seluruh soal dalam bundle ini.');
     }
 
+    public function test_bank_search_finds_bundle_titles_and_formatted_stimuli_without_case_sensitivity(): void
+    {
+        [$teacher, $competency] = $this->teacherAndCompetency();
+        $question = $this->question($teacher, $competency);
+        $generation = AiGeneration::create([
+            'school_id' => $teacher->school_id, 'requested_by' => $teacher->id,
+            'type' => AiGenerationType::StoryQuestions, 'status' => AiGenerationStatus::Completed,
+            'provider' => 'manual', 'model' => 'manual', 'input_hash' => hash('sha256', 'toa-search-stimulus'),
+            'request_payload' => ['format' => 'story'],
+            'result_payload' => ['title' => 'Proses Terjadinya Gempa Bumi', 'question_ids' => [$question->id]],
+        ]);
+        $question->update(['story_generation_id' => $generation->id]);
+        $this->actingAs($teacher)->get(route('questions.index', ['search' => 'proses terjadinya gempa bumi']))
+            ->assertInertia(fn (Assert $page) => $page->has('questions.data', 1)->where('questions.data.0.id', $question->id));
+        $generation->update(['result_payload' => ['title' => 'Bacaan', 'question_ids' => [$question->id]]]);
+        $question->update(['stimulus' => '<!--toa-rich--><p>Proses <b>Terjadinya</b> Gempa&nbsp;Bumi</p>']);
+        $this->get(route('questions.index', ['search' => 'PROSES terjadinya gempa bumi']))
+            ->assertInertia(fn (Assert $page) => $page->has('questions.data', 1)->where('questions.data.0.id', $question->id));
+        $this->get(route('questions.index', ['search' => 'proses gunung api']))
+            ->assertInertia(fn (Assert $page) => $page->has('questions.data', 0));
+    }
+
     public function test_story_questions_appear_as_one_searchable_bundle_in_question_bank(): void
     {
         config()->set('ai.driver', 'fake');

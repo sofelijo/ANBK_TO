@@ -197,7 +197,7 @@ export default function Index({ questions, subjects, teachers, filters }: Props)
                     <input
                         value={search}
                         onChange={(event) => setSearch(event.target.value)}
-                        placeholder="Cari #ID (contoh #105), indikator, atau pertanyaan"
+                        placeholder="Cari #ID, judul, stimulus, atau pertanyaan"
                         className="min-w-0 flex-1 rounded-lg border-slate-300 text-sm focus:border-emerald-500 focus:ring-emerald-500"
                     />
                     <select value={subjectId} onChange={(event) => setSubjectId(event.target.value)} className="rounded-lg border-slate-300 text-sm focus:border-emerald-500 focus:ring-emerald-500">

@@ -149,15 +149,29 @@ class QuestionController extends Controller
                     return;
                 }
 
-                $query->where(fn ($nested) => $nested
-                    ->where('questions.title', 'like', "%{$search}%")
-                    ->orWhere('questions.prompt', 'like', "%{$search}%")
-                    ->orWhere(fn ($storyBundle) => $storyBundle
-                        ->whereHas('storyGeneration', fn ($generation) => $generation
-                            ->where('request_payload->format', '!=', 'direct'))
-                        ->whereHas('bundleQuestions', fn ($bundleQuestion) => $bundleQuestion
-                            ->where('title', 'like', "%{$search}%")
-                            ->orWhere('prompt', 'like', "%{$search}%"))));
+                // Match words independently so formatting tags and paragraph
+                // spacing do not prevent a stimulus title from being found.
+                foreach (preg_split('/[\s\x{00a0}]+/u', $search, -1, PREG_SPLIT_NO_EMPTY) as $word) {
+                    $pattern = "%{$word}%";
+                    $query->where(fn ($nested) => $nested
+                        ->whereLike('questions.title', $pattern)
+                        ->orWhereLike('questions.prompt', $pattern)
+                        ->orWhereLike('questions.stimulus', $pattern)
+                        ->orWhereHas('storyGeneration', fn ($generation) => $generation
+                            ->whereLike('result_payload->title', $pattern)
+                            ->orWhereLike('result_payload->story', $pattern)
+                            ->orWhereLike('request_payload->theme', $pattern))
+                        ->orWhereHas('bundleQuestions', fn ($bundleQuestion) => $bundleQuestion
+                            ->where('status', $showArchived ? '=' : '!=', QuestionStatus::Archived)
+                            ->when(! $request->user()->hasRole(UserRole::Admin), fn ($visible) => $visible
+                                ->where(fn ($visibility) => $visibility
+                                    ->where('author_id', $request->user()->id)
+                                    ->orWhereNotIn('status', [QuestionStatus::Draft, QuestionStatus::Archived])))
+                            ->where(fn ($content) => $content
+                                ->whereLike('title', $pattern)
+                                ->orWhereLike('prompt', $pattern)
+                                ->orWhereLike('stimulus', $pattern))));
+                }
             })
             ->when($request->string('status')->toString(), function ($query, string $status) {
                 $query->where(fn ($filtered) => $filtered

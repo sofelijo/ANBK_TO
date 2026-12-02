@@ -11,6 +11,8 @@ use App\Models\Question;
 use App\Models\School;
 use App\Models\Subject;
 use App\Models\User;
+use App\Services\AttemptQuestionSelector;
+use App\Services\BundleQuestionSelector;
 use App\Services\QuestionOrderService;
 use App\Services\QuestionSnapshotService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -116,5 +118,70 @@ class BundleQuestionOrderTest extends TestCase
         }
         $ids = app(QuestionOrderService::class)->shuffle($assessment->fresh()->questions, 'legacy')->pluck('id')->all();
         $this->assertGroups($ids, $groups);
+    }
+
+    public function test_automatic_attempts_select_complete_bundles_and_keep_their_authored_order(): void
+    {
+        [, $student, $assessment, $questions, $groups] = $this->scenario();
+        $assessment->update(['settings' => ['selection_mode' => 'automatic', 'question_count' => 6,
+            'candidate_question_ids' => $questions->pluck('id')->values()->all()]]);
+        for ($i = 0; $i < 12; $i++) {
+            $selected = app(AttemptQuestionSelector::class)->select($assessment, $student);
+            $this->assertCount(6, $selected);
+            foreach ($groups as $group) {
+                $ids = $selected->pluck('id')->all();
+                $members = array_intersect($group, $ids);
+                $this->assertTrue(count($members) === 0 || count($members) === count($group));
+                if ($members !== []) {
+                    $this->assertGroups($ids, [$group]);
+                }
+            }
+        }
+        $this->actingAs($student)->post(route('attempts.start', $assessment))->assertSessionHasNoErrors();
+        $this->assertSame(6, Attempt::sole()->questions()->count());
+    }
+
+    public function test_partial_legacy_bundles_in_candidate_pool_are_not_selected(): void
+    {
+        [, $student, $assessment, $questions] = $this->scenario();
+        $ids = $questions->except('A3')->pluck('id')->values()->all();
+        $assessment->update(['settings' => ['selection_mode' => 'automatic', 'question_count' => 5, 'candidate_question_ids' => $ids]]);
+        $selected = app(AttemptQuestionSelector::class)->select($assessment, $student);
+        $this->assertCount(5, $selected);
+        $this->assertEmpty($selected->pluck('id')->intersect([$questions['A1']->id, $questions['A2']->id]));
+    }
+
+    public function test_blueprint_quotas_are_met_across_a_whole_bundle_and_impossible_totals_are_rejected(): void
+    {
+        [, , , $questions, $groups] = $this->scenario();
+        $questions['A2']->update(['difficulty' => 2]);
+        $candidates = new \Illuminate\Database\Eloquent\Collection([$questions['A3'], $questions['A2'], $questions['A1']]);
+        $rows = [
+            ['competency_id' => $questions['A1']->competency_id, 'type' => 'single_choice', 'difficulty' => 1, 'count' => 2],
+            ['competency_id' => $questions['A1']->competency_id, 'type' => 'single_choice', 'difficulty' => 2, 'count' => 1],
+        ];
+        $selected = app(BundleQuestionSelector::class)->select($candidates, 3, $rows, 'blueprint');
+        $this->assertSame($groups[0], $selected->pluck('id')->all());
+        $this->expectException(\Illuminate\Validation\ValidationException::class);
+        app(BundleQuestionSelector::class)->select($candidates, 2);
+    }
+
+    public function test_automatic_package_creation_does_not_cut_a_bundle_to_reach_the_target(): void
+    {
+        [$teacher, , , , $groups] = $this->scenario();
+        $this->actingAs($teacher)->post(route('assessments.store'), [
+            'title' => 'Paket Bundel Utuh', 'grade_level' => 6, 'duration_minutes' => 30,
+            'assessment_type' => 'regular', 'selection_mode' => 'automatic', 'question_count' => 6,
+            'shuffle_questions' => true, 'shuffle_options' => false, 'show_navigation' => true, 'require_all_answers' => false,
+        ])->assertSessionHasNoErrors();
+        $ids = Assessment::where('title', 'Paket Bundel Utuh')->sole()->questions->pluck('id')->all();
+        $this->assertCount(6, $ids);
+        foreach ($groups as $group) {
+            $count = count(array_intersect($group, $ids));
+            $this->assertTrue($count === 0 || $count === count($group));
+            if ($count > 0) {
+                $this->assertGroups($ids, [$group]);
+            }
+        }
     }
 }
