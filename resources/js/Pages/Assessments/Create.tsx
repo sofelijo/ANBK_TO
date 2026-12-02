@@ -425,7 +425,7 @@ export default function Create({ questions, competencies, subjects, assessmentTy
                                 </div>
                                 {data.assessment_type === 'together' && <div className="mt-5 border-t border-slate-200 pt-4">
                                     <label htmlFor="review-release" className="text-sm font-semibold text-slate-700">Jadwal rilis pembahasan (WIB)</label>
-                                    <input id="review-release" type="datetime-local" value={data.review_release_at}
+                                    <input id="review-release" type="datetime-local" step={1} value={data.review_release_at}
                                         min={scheduleEnabled ? `${data.ends_at}T23:59:59` : undefined}
                                         onChange={(event) => setData('review_release_at', event.target.value)}
                                         className="mt-2 block w-full rounded-lg border-slate-300 text-sm focus:border-emerald-500 focus:ring-emerald-500" />
