@@ -135,7 +135,7 @@ export default function Index({ school, schools, canChooseSchool, students, filt
             <Modal show={importOpen} maxWidth="lg" onClose={() => !upload.processing && setImportOpen(false)}>
                 <form onSubmit={importStudents} className="p-6">
                     <h2 className="text-lg font-semibold text-slate-900">Impor siswa dari Excel</h2>
-                    <p className="mt-2 text-sm leading-6 text-slate-500">Isi kolom nama, nisn, dan password pada template. Kelas otomatis mengikuti jenjang sekolah. Maksimal 1.000 siswa dan 5 MB per file. NISN harus tetap 10 digit. Baris yang tidak valid atau duplikat akan dilaporkan.</p>
+                    <p className="mt-2 text-sm leading-6 text-slate-500">Isi kolom nisn, nama, dan password pada template, dengan NISN di sebelah kiri nama. Kelas otomatis mengikuti jenjang sekolah. Maksimal 1.000 siswa dan 5 MB per file. NISN harus tetap 10 digit. Baris yang tidak valid atau duplikat akan dilaporkan.</p>
                     <a href={route('school.students.template')} className="mt-3 inline-block text-sm font-semibold text-indigo-700 underline">Unduh template Excel</a>
                     <label className="mt-5 block text-sm font-medium text-slate-700">File Excel (.xlsx atau .xls)<input required type="file" accept=".xlsx,.xls" onChange={(event) => upload.setData('file', event.target.files?.[0] || null)} className="mt-2 block w-full rounded-lg border border-slate-300 p-2 text-sm" /><InputError message={upload.errors.file} /></label>
                     <InputError message={upload.errors.school_id} />

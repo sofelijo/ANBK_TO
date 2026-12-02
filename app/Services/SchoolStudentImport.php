@@ -56,7 +56,7 @@ class SchoolStudentImport
                 }
             }
             if ($headerRow === null) {
-                throw ValidationException::withMessages(['file' => 'Header tidak sesuai template. Kolom nama, nisn, dan password wajib tersedia.']);
+                throw ValidationException::withMessages(['file' => 'Header tidak sesuai template. Kolom nisn, nama, dan password wajib tersedia.']);
             }
             if ($sheet->getHighestDataRow() - $headerRow > 1000) {
                 throw ValidationException::withMessages(['file' => 'Maksimal 1.000 baris data per unggahan. Hapus baris tambahan.']);

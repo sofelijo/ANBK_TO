@@ -25,10 +25,13 @@ class SchoolStudentManagementTest extends TestCase
         return [$school, $operator];
     }
 
-    private function upload(array $rows, ?int $lastRow = null): UploadedFile
+    private function upload(array $rows, ?int $lastRow = null, bool $legacyOrder = false): UploadedFile
     {
         $workbook = IOFactory::load(resource_path('templates/template-siswa-toa.xlsx'));
         $sheet = $workbook->getSheetByName('Siswa');
+        if ($legacyOrder) {
+            $sheet->fromArray([['nama', 'nisn', 'password']], null, 'B5');
+        }
         foreach ($rows as $offset => $values) {
             foreach ($values as $index => $value) {
                 $type = is_string($value) && str_starts_with($value, '=') ? DataType::TYPE_FORMULA : DataType::TYPE_STRING;
@@ -108,7 +111,7 @@ class SchoolStudentManagementTest extends TestCase
             'name' => 'Nama Baru', 'nisn' => '0012345678', 'password' => 'belajar6',
         ])->assertSessionHasErrors('nisn');
         $this->post(route('school.students.import'), [
-            'file' => $this->upload([['Nama Baru', '0012345678', 'belajar6']]),
+            'file' => $this->upload([['0012345678', 'Nama Baru', 'belajar6']]),
         ])->assertSessionHas('student_import_result', fn (array $result): bool => $result['imported'] === 0 && count($result['errors']) === 1);
         $this->assertSame($other->id, $student->fresh()->school_id);
         $this->assertSame(1, User::where('student_identifier', '0012345678')->count());
@@ -132,14 +135,14 @@ class SchoolStudentManagementTest extends TestCase
         $this->assertSame(0, User::where('role', UserRole::Student)->count());
     }
 
-    public function test_template_has_only_name_nisn_and_password_and_keeps_identifiers_as_text(): void
+    public function test_template_places_nisn_before_name_and_password_and_keeps_identifiers_as_text(): void
     {
         [, $operator] = $this->operator();
         $this->actingAs($operator)->get(route('school.students.template'))->assertOk()->assertDownload('template-siswa-toa.xlsx');
         $workbook = IOFactory::load(resource_path('templates/template-siswa-toa.xlsx'));
         $sheet = $workbook->getSheetByName('Siswa');
-        $this->assertSame([['nama', 'nisn', 'password']], $sheet->rangeToArray('B5:D5'));
-        $this->assertSame('@', $sheet->getStyle('C6')->getNumberFormat()->getFormatCode());
+        $this->assertSame([['nisn', 'nama', 'password']], $sheet->rangeToArray('B5:D5'));
+        $this->assertSame('@', $sheet->getStyle('B6')->getNumberFormat()->getFormatCode());
         $this->assertSame('@', $sheet->getStyle('D6')->getNumberFormat()->getFormatCode());
         $workbook->disconnectWorksheets();
     }
@@ -148,12 +151,12 @@ class SchoolStudentManagementTest extends TestCase
     {
         [$school, $operator] = $this->operator('SMP');
         $rows = [
-            ['Siswa A', '0012345678', 'belajar9'],
-            ['Siswa B', '0012345679', '000123'],
-            ['Duplikat', '0012345678', 'diganti'],
-            ['NISN Salah', '12345', 'belajar9'],
-            ['Password Pendek', '0012345680', '123'],
-            ['Rumus', '0012345681', '=1+1'],
+            ['0012345678', 'Siswa A', 'belajar9'],
+            ['0012345679', 'Siswa B', '000123'],
+            ['0012345678', 'Duplikat', 'diganti'],
+            ['12345', 'NISN Salah', 'belajar9'],
+            ['0012345680', 'Password Pendek', '123'],
+            ['0012345681', 'Rumus', '=1+1'],
         ];
         $this->actingAs($operator)->post(route('school.students.import'), ['file' => $this->upload($rows), 'school_id' => 999])
             ->assertSessionHasNoErrors()->assertSessionHas('student_import_result', fn (array $result): bool => $result['imported'] === 2 && array_column($result['errors'], 'row') === [8, 9, 10, 11]);
@@ -173,11 +176,23 @@ class SchoolStudentManagementTest extends TestCase
         $this->assertSame(2, User::where('role', UserRole::Student)->count());
     }
 
+    public function test_excel_import_still_accepts_legacy_name_before_nisn_columns(): void
+    {
+        [$school, $operator] = $this->operator();
+        $this->actingAs($operator)->post(route('school.students.import'), [
+            'file' => $this->upload([['Siswa Lama', '0012345678', 'belajar6']], legacyOrder: true),
+        ])->assertSessionHasNoErrors()
+            ->assertSessionHas('student_import_result', fn (array $result): bool => $result['imported'] === 1 && $result['errors'] === []);
+        $this->assertDatabaseHas('users', [
+            'school_id' => $school->id, 'name' => 'Siswa Lama', 'student_identifier' => '0012345678',
+        ]);
+    }
+
     public function test_empty_or_oversized_workbook_does_not_create_any_students(): void
     {
         [, $operator] = $this->operator();
         $this->actingAs($operator)->post(route('school.students.import'), ['file' => $this->upload([])])->assertSessionHasErrors('file');
-        $this->post(route('school.students.import'), ['file' => $this->upload([['Siswa', '0012345678', 'belajar6']], 1006)])->assertSessionHasErrors('file');
+        $this->post(route('school.students.import'), ['file' => $this->upload([['0012345678', 'Siswa', 'belajar6']], 1006)])->assertSessionHasErrors('file');
         $this->assertSame(0, User::where('role', UserRole::Student)->count());
     }
 
