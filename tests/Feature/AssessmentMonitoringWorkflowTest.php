@@ -2,17 +2,29 @@
 
 namespace Tests\Feature;
 
+use App\Enums\AiGenerationStatus;
+use App\Enums\AiGenerationType;
 use App\Enums\AssessmentStatus;
 use App\Enums\AttemptStatus;
 use App\Enums\QuestionStatus;
 use App\Enums\QuestionType;
 use App\Enums\UserRole;
+use App\Jobs\GenerateAttemptSummary;
+use App\Jobs\GenerateStudentChatReply;
+use App\Jobs\GradeAttempt;
+use App\Models\AiGeneration;
 use App\Models\Assessment;
 use App\Models\Attempt;
+use App\Models\AuditLog;
 use App\Models\Competency;
 use App\Models\Question;
 use App\Models\School;
 use App\Models\User;
+use App\Services\AI\AiManager;
+use App\Services\AI\AiProvider;
+use App\Services\AI\AiResponse;
+use App\Services\QuestionSnapshotService;
+use App\Services\StudentChatService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -113,7 +125,7 @@ class AssessmentMonitoringWorkflowTest extends TestCase
     {
         [$operator, $student, , , $assessment, $question] = $this->scenario();
         $question->update(['stimulus' => 'Stimulus saat ujian.', 'prompt' => 'Pertanyaan saat ujian.']);
-        $snapshot = app(\App\Services\QuestionSnapshotService::class)->build($question);
+        $snapshot = app(QuestionSnapshotService::class)->build($question);
         $attempt = $this->attempt($assessment, $student, $question);
         $attempt->questions()->updateExistingPivot($question->id, ['snapshot' => $snapshot]);
         $attempt->update(['status' => AttemptStatus::Submitted]);
@@ -179,6 +191,127 @@ class AssessmentMonitoringWorkflowTest extends TestCase
         $this->actingAs($admin)
             ->get(route('monitoring.index', ['school_id' => 999999]))
             ->assertNotFound();
+    }
+
+    public function test_admin_can_delete_selected_results_and_related_data_without_affecting_other_participants(): void
+    {
+        [, $student, $secondStudent, $otherStudent, $assessment, $question] = $this->scenario();
+        $admin = User::where('role', UserRole::Admin)->firstOrFail();
+        $attempt = $this->attempt($assessment, $student, $question);
+        $second = $this->attempt($assessment, $secondStudent, $question);
+        $other = $this->attempt($assessment, $otherStudent, $question);
+        $unselectedStudent = User::factory()->create(['school_id' => $student->school_id, 'role' => UserRole::Student]);
+        $unselected = $this->attempt($assessment, $unselectedStudent, $question);
+        $attempt->update(['status' => AttemptStatus::Submitted, 'score' => 1, 'max_score' => 1]);
+        $attempt->answers()->create(['question_id' => $question->id, 'response' => ['option_ids' => []]]);
+        $attempt->competencyResults()->create(['competency_id' => $question->competency_id, 'correct_count' => 1, 'question_count' => 1, 'percentage' => 100]);
+        $attempt->recommendations()->create(['question_id' => $question->id, 'competency_id' => $question->competency_id, 'position' => 1, 'reason' => 'Latihan']);
+        $attempt->events()->create(['event_type' => 'tab_hidden', 'occurred_at' => now()]);
+        $generation = AiGeneration::create([
+            'school_id' => $student->school_id, 'requested_by' => $student->id,
+            'attempt_id' => $attempt->id, 'type' => AiGenerationType::AttemptSummary,
+            'status' => AiGenerationStatus::Pending, 'provider' => 'fake', 'model' => 'fake',
+            'input_hash' => str_repeat('a', 64), 'request_payload' => [],
+        ]);
+        $message = app(StudentChatService::class)->postAttemptSummary($attempt);
+        $unrelated = $message->room->messages()->create(['sender_type' => 'student', 'content' => 'Pesan umum']);
+
+        $this->actingAs($admin)->delete(route('admin.attempts.destroy', $assessment), [
+            'school_id' => $student->school_id, 'attempt_ids' => [$attempt->id, $second->id], 'confirmation' => 'HAPUS',
+        ])->assertRedirect(route('monitoring.index', ['school_id' => $student->school_id, 'assessment_id' => $assessment->id]))
+            ->assertSessionHas('success');
+
+        foreach (['attempts', 'attempt_answers', 'competency_results', 'recommendations', 'attempt_events', 'attempt_question', 'ai_generations', 'chat_messages'] as $table) {
+            $this->assertDatabaseMissing($table, [$table === 'attempts' ? 'id' : 'attempt_id' => $attempt->id]);
+        }
+        $this->assertDatabaseMissing('attempts', ['id' => $second->id]);
+        $this->assertDatabaseHas('attempts', ['id' => $other->id]);
+        $this->assertDatabaseHas('attempts', ['id' => $unselected->id]);
+        $this->assertDatabaseHas('chat_messages', ['id' => $unrelated->id, 'content' => 'Pesan umum']);
+        $this->assertDatabaseMissing('ai_generations', ['id' => $generation->id]);
+        $this->assertDatabaseHas('users', ['id' => $student->id]);
+        $this->assertDatabaseHas('assessments', ['id' => $assessment->id]);
+        $this->assertDatabaseHas('questions', ['id' => $question->id]);
+        $log = AuditLog::where('action', 'attempt.deleted')->where('auditable_id', $attempt->id)->firstOrFail();
+        $this->assertEquals($student->school_id, $log->metadata['school_id']);
+        $this->assertEquals($admin->id, $log->actor_id);
+        $this->assertEquals($student->id, $log->metadata['user_id']);
+
+        // Jobs queued before deletion must finish without recreating results.
+        app()->call([new GenerateAttemptSummary($attempt->id), 'handle']);
+        app()->call([new GradeAttempt($attempt->id), 'handle']);
+        app()->call([new GenerateStudentChatReply($generation->id, $message->id), 'handle']);
+        $this->assertDatabaseMissing('attempts', ['id' => $attempt->id]);
+    }
+
+    public function test_summary_running_during_deletion_does_not_recreate_chat_or_results(): void
+    {
+        [, $student, , , $assessment, $question] = $this->scenario();
+        $admin = User::where('role', UserRole::Admin)->firstOrFail();
+        $attempt = $this->attempt($assessment, $student, $question);
+        $provider = \Mockery::mock(AiProvider::class);
+        $provider->shouldReceive('name')->andReturn('fake');
+        $provider->shouldReceive('model')->andReturn('fake');
+        $provider->shouldReceive('generateJson')->once()->andReturnUsing(function () use ($admin, $assessment, $student, $attempt) {
+            $this->actingAs($admin)->delete(route('admin.attempts.destroy', $assessment), [
+                'school_id' => $student->school_id, 'attempt_ids' => [$attempt->id], 'confirmation' => 'HAPUS',
+            ])->assertSessionHasNoErrors();
+
+            return new AiResponse(['summary' => 'Ringkasan hasil try out.']);
+        });
+        $manager = \Mockery::mock(AiManager::class);
+        $manager->shouldReceive('provider')->once()->andReturn($provider);
+
+        (new GenerateAttemptSummary($attempt->id))->handle($manager, app(StudentChatService::class));
+
+        $this->assertDatabaseMissing('attempts', ['id' => $attempt->id]);
+        $this->assertDatabaseMissing('chat_messages', ['attempt_id' => $attempt->id]);
+        $this->assertDatabaseMissing('ai_generations', ['attempt_id' => $attempt->id]);
+    }
+
+    public function test_non_admin_roles_cannot_delete_results(): void
+    {
+        [$operator, $student, , , $assessment, $question] = $this->scenario();
+        $attempt = $this->attempt($assessment, $student, $question);
+        $teacher = User::factory()->create(['school_id' => $student->school_id, 'role' => UserRole::Teacher]);
+        foreach ([$operator, $student, $teacher] as $user) {
+            $this->actingAs($user)->delete(route('admin.attempts.destroy', $assessment), [
+                'school_id' => $student->school_id, 'attempt_ids' => [$attempt->id], 'confirmation' => 'HAPUS',
+            ])->assertForbidden();
+        }
+        $this->assertDatabaseHas('attempts', ['id' => $attempt->id]);
+    }
+
+    public function test_deletion_rejects_mixed_school_or_package_ids_atomically(): void
+    {
+        [, $student, , $otherStudent, $assessment, $question] = $this->scenario();
+        $admin = User::where('role', UserRole::Admin)->firstOrFail();
+        $attempt = $this->attempt($assessment, $student, $question);
+        $other = $this->attempt($assessment, $otherStudent, $question);
+        $otherAssessment = $assessment->replicate();
+        $otherAssessment->save();
+        $otherPackageAttempt = $this->attempt($otherAssessment, $student, $question);
+        foreach ([$other->id, $otherPackageAttempt->id, 999999] as $invalidId) {
+            $this->actingAs($admin)->delete(route('admin.attempts.destroy', $assessment), [
+                'school_id' => $student->school_id, 'attempt_ids' => [$attempt->id, $invalidId], 'confirmation' => 'HAPUS',
+            ])->assertSessionHasErrors('attempt_ids');
+            $this->assertDatabaseHas('attempts', ['id' => $attempt->id]);
+        }
+        $this->assertDatabaseCount('attempts', 3);
+        $this->assertDatabaseMissing('audit_logs', ['action' => 'attempt.deleted']);
+    }
+
+    public function test_deletion_requires_explicit_confirmation_and_valid_selection(): void
+    {
+        [, $student, , , $assessment, $question] = $this->scenario();
+        $admin = User::where('role', UserRole::Admin)->firstOrFail();
+        $attempt = $this->attempt($assessment, $student, $question);
+        $payload = ['school_id' => $student->school_id, 'attempt_ids' => [$attempt->id], 'confirmation' => 'HAPUS'];
+        foreach ([['confirmation' => ''], ['confirmation' => 'hapus'], ['attempt_ids' => []], ['attempt_ids' => [$attempt->id, $attempt->id]], ['school_id' => 999999]] as $invalid) {
+            $this->actingAs($admin)->delete(route('admin.attempts.destroy', $assessment), array_replace($payload, $invalid))
+                ->assertSessionHasErrors();
+            $this->assertDatabaseHas('attempts', ['id' => $attempt->id]);
+        }
     }
 
     private function scenario(): array

@@ -10,6 +10,7 @@ use App\Services\AI\AiManager;
 use App\Services\StudentChatService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Throwable;
 
@@ -23,40 +24,54 @@ class GenerateAttemptSummary implements ShouldQueue
 
     public function handle(AiManager $manager, StudentChatService $chatService): void
     {
-        $attempt = Attempt::with([
-            'assessment',
-            'student',
-            'competencyResults.competency',
-            'recommendations.competency',
-        ])->findOrFail($this->attemptId);
+        $context = DB::transaction(function () use ($manager): ?array {
+            $attempt = Attempt::query()->lockForUpdate()->with([
+                'assessment',
+                'student',
+                'competencyResults.competency',
+                'recommendations.competency',
+            ])->find($this->attemptId);
 
-        $payload = [
-            'score' => (float) $attempt->score,
-            'max_score' => (float) $attempt->max_score,
-            'grade_level' => $attempt->assessment->grade_level,
-            'results' => $attempt->competencyResults->map(fn ($result): array => [
-                'code' => $result->competency->code,
-                'name' => $result->competency->name,
-                'percentage' => (float) $result->percentage,
-            ])->values()->all(),
-            'recommendations' => $attempt->recommendations->map(fn ($recommendation): array => [
-                'competency' => $recommendation->competency->name,
-                'reason' => $recommendation->reason,
-            ])->values()->all(),
-        ];
+            if (! $attempt) {
+                return null;
+            }
 
-        $provider = $manager->provider();
-        $generation = AiGeneration::create([
-            'school_id' => $attempt->student->school_id,
-            'requested_by' => $attempt->user_id,
-            'attempt_id' => $attempt->id,
-            'type' => AiGenerationType::AttemptSummary,
-            'status' => AiGenerationStatus::Processing,
-            'provider' => $provider->name(),
-            'model' => $provider->model(),
-            'input_hash' => hash('sha256', json_encode($payload)),
-            'request_payload' => $payload,
-        ]);
+            $payload = [
+                'score' => (float) $attempt->score,
+                'max_score' => (float) $attempt->max_score,
+                'grade_level' => $attempt->assessment->grade_level,
+                'results' => $attempt->competencyResults->map(fn ($result): array => [
+                    'code' => $result->competency->code,
+                    'name' => $result->competency->name,
+                    'percentage' => (float) $result->percentage,
+                ])->values()->all(),
+                'recommendations' => $attempt->recommendations->map(fn ($recommendation): array => [
+                    'competency' => $recommendation->competency->name,
+                    'reason' => $recommendation->reason,
+                ])->values()->all(),
+            ];
+
+            $provider = $manager->provider();
+            $generation = AiGeneration::create([
+                'school_id' => $attempt->student->school_id,
+                'requested_by' => $attempt->user_id,
+                'attempt_id' => $attempt->id,
+                'type' => AiGenerationType::AttemptSummary,
+                'status' => AiGenerationStatus::Processing,
+                'provider' => $provider->name(),
+                'model' => $provider->model(),
+                'input_hash' => hash('sha256', json_encode($payload)),
+                'request_payload' => $payload,
+            ]);
+
+            return [$attempt, $payload, $provider, $generation];
+        });
+
+        if ($context === null) {
+            return;
+        }
+
+        [$attempt, $payload, $provider, $generation] = $context;
 
         try {
             $payloadJson = json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
@@ -74,15 +89,22 @@ PROMPT,
                 'summary' => ['required', 'string', 'max:1000'],
             ])->validate()['summary'];
 
-            $attempt->update(['summary' => $summary]);
-            $chatService->postAttemptSummary($attempt->fresh());
-            $generation->update([
-                'status' => AiGenerationStatus::Completed,
-                'result_payload' => ['summary' => $summary],
-                'input_tokens' => $response->inputTokens,
-                'output_tokens' => $response->outputTokens,
-                'cost_microusd' => $manager->costMicrousd($response),
-            ]);
+            DB::transaction(function () use ($summary, $generation, $response, $manager, $chatService): void {
+                $attempt = Attempt::query()->lockForUpdate()->find($this->attemptId);
+                if (! $attempt) {
+                    return;
+                }
+
+                $attempt->update(['summary' => $summary]);
+                $chatService->postAttemptSummary($attempt->fresh());
+                $generation->update([
+                    'status' => AiGenerationStatus::Completed,
+                    'result_payload' => ['summary' => $summary],
+                    'input_tokens' => $response->inputTokens,
+                    'output_tokens' => $response->outputTokens,
+                    'cost_microusd' => $manager->costMicrousd($response),
+                ]);
+            });
         } catch (Throwable $exception) {
             $generation->update([
                 'status' => AiGenerationStatus::Failed,

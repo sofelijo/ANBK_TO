@@ -76,16 +76,7 @@ class Attempt extends Model
 
     public function expiresAt(): CarbonInterface
     {
-        $deadline = $this->started_at->copy()->addMinutes($this->assessment->duration_minutes);
-        if ($this->assessment->requiresSchoolSchedule()) {
-            foreach ([$this->schedule?->ends_at, $this->assessment->ends_at] as $limit) {
-                if ($limit && $limit->lt($deadline)) {
-                    $deadline = $limit->copy();
-                }
-            }
-        }
-
-        return $deadline;
+        return $this->started_at->copy()->addMinutes($this->assessment->duration_minutes);
     }
 
     public function isExpired(): bool

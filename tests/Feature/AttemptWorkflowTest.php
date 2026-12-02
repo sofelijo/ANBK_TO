@@ -12,6 +12,7 @@ use App\Jobs\GenerateAttemptSummary;
 use App\Jobs\GradeAttempt;
 use App\Models\AiGeneration;
 use App\Models\Assessment;
+use App\Models\AssessmentSchedule;
 use App\Models\Attempt;
 use App\Models\Competency;
 use App\Models\Question;
@@ -19,12 +20,15 @@ use App\Models\School;
 use App\Models\Subject;
 use App\Models\User;
 use App\Services\AttemptSubmissionService;
+use App\Services\GradingWaitEstimate;
 use App\Services\StimulusFontNormalizer;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
@@ -60,13 +64,36 @@ class AttemptWorkflowTest extends TestCase
         $this->get($url)->assertInertia(fn (Assert $page) => $page->where('reviewRelease.locked', false)
             ->where('questionReviews.0.explanation', 'Pembahasan rahasia sampai paket selesai.'));
         $later = $custom->copy()->addHour();
-        \App\Models\AssessmentSchedule::create([
+        AssessmentSchedule::create([
             'assessment_id' => $assessment->id, 'school_npsn' => $student->school->npsn,
             'scheduled_date' => $custom->format('Y-m-d'), 'session_number' => 1, 'student_count' => 1,
             'starts_at' => $custom, 'ends_at' => $later, 'created_by' => $assessment->created_by,
         ]);
         $this->get($url)->assertInertia(fn (Assert $page) => $page->where('reviewRelease.locked', true)
             ->where('reviewRelease.release_at', $later->toIso8601String()));
+    }
+
+    public function test_together_review_waits_for_full_participant_duration_beyond_package_end(): void
+    {
+        [$student, $assessment] = $this->scenario();
+        $this->actingAs($student)->post(route('attempts.start', $assessment));
+        $attempt = Attempt::sole();
+        $this->post(route('attempts.submit', $attempt->public_id));
+        $end = now()->addMinutes(10);
+        $assessment->update(['settings' => ['type' => 'together'], 'ends_at' => $end, 'duration_minutes' => 120]);
+        $deadline = $attempt->started_at->copy()->addMinutes(120);
+        $url = route('attempts.result', $attempt->public_id);
+
+        $this->travelTo($end);
+        $this->get($url)->assertInertia(fn (Assert $page) => $page
+            ->where('reviewRelease.locked', true)
+            ->where('reviewRelease.release_at', $deadline->toIso8601String())
+            ->has('questionReviews', 0))->assertDontSee('correct_option_ids');
+        $this->travelTo($deadline->copy()->subSecond());
+        $this->get($url)->assertInertia(fn (Assert $page) => $page->where('reviewRelease.locked', true));
+        $this->travelTo($deadline);
+        $this->get($url)->assertInertia(fn (Assert $page) => $page
+            ->where('reviewRelease.locked', false)->has('questionReviews', 2));
     }
 
     public function test_together_review_without_a_closing_date_remains_locked_and_regular_review_is_immediate(): void
@@ -137,13 +164,13 @@ class AttemptWorkflowTest extends TestCase
     public function test_grading_wait_estimate_requires_recent_completed_history(): void
     {
         [$student, $assessment, $question] = $this->scenario();
-        $estimator = app(\App\Services\GradingWaitEstimate::class);
+        $estimator = app(GradingWaitEstimate::class);
         $this->assertNull($estimator->seconds());
         foreach ([9, 15, 21] as $seconds) {
             $receipt = now()->subSeconds(30);
             $participant = User::factory()->create(['role' => UserRole::Student]);
             $attempt = Attempt::create([
-                'public_id' => (string) \Illuminate\Support\Str::uuid(), 'user_id' => $participant->id,
+                'public_id' => (string) Str::uuid(), 'user_id' => $participant->id,
                 'assessment_id' => $assessment->id, 'status' => AttemptStatus::Submitted,
                 'started_at' => $receipt->copy()->subMinutes(5), 'submitted_at' => $receipt,
                 'grading_queued_at' => $receipt,
@@ -154,10 +181,10 @@ class AttemptWorkflowTest extends TestCase
                 'created_at' => $receipt->copy()->addSeconds($seconds), 'updated_at' => now(),
             ]);
         }
-        \Illuminate\Support\Facades\Cache::forget('grading.wait-estimate.v2');
+        Cache::forget('grading.wait-estimate.v2');
         $this->assertSame(21, $estimator->seconds());
         $this->travel(2)->hours();
-        \Illuminate\Support\Facades\Cache::forget('grading.wait-estimate.v2');
+        Cache::forget('grading.wait-estimate.v2');
         $this->assertNull($estimator->seconds());
     }
 

@@ -6,6 +6,7 @@ use App\Enums\AssessmentStatus;
 use App\Enums\AttemptStatus;
 use App\Enums\UserRole;
 use App\Models\Assessment;
+use App\Models\AssessmentSchedule;
 use App\Models\Attempt;
 use App\Models\School;
 use App\Models\User;
@@ -17,6 +18,80 @@ use Tests\TestCase;
 class DashboardAnalyticsTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_student_sees_only_active_and_upcoming_school_sessions_for_their_grade(): void
+    {
+        $this->travelTo(now()->startOfDay()->setTime(8, 0));
+        $school = School::create(['name' => 'SD TOA', 'npsn' => '30000001']);
+        $student = $this->student($school, 'Siswa TOA', 'TOA-01');
+        $assessment = Assessment::create([
+            'created_by' => $student->id,
+            'title' => 'Try Out Bersama Kelas 6',
+            'grade_level' => 6,
+            'duration_minutes' => 60,
+            'status' => AssessmentStatus::Published,
+            'settings' => ['type' => Assessment::TYPE_TOGETHER],
+        ]);
+        $makeSchedule = fn (array $overrides = []) => AssessmentSchedule::create([
+            'assessment_id' => $assessment->id,
+            'school_npsn' => $school->npsn,
+            'scheduled_date' => now()->toDateString(),
+            'session_number' => 1,
+            'student_count' => 20,
+            'starts_at' => now()->subMinutes(30),
+            'ends_at' => now()->addMinutes(30),
+            'created_by' => $student->id,
+            ...$overrides,
+        ]);
+
+        // Create the upcoming session first to verify chronological ordering.
+        $upcoming = $makeSchedule([
+            'session_number' => 2,
+            'starts_at' => now()->addHour(),
+            'ends_at' => now()->addHours(2),
+        ]);
+        $active = $makeSchedule();
+        $makeSchedule(['school_npsn' => '30000002']);
+        $makeSchedule(['session_number' => 3, 'starts_at' => now()->subHours(2), 'ends_at' => now()]);
+        $otherGrade = $assessment->replicate();
+        $otherGrade->grade_level = 5;
+        $otherGrade->save();
+        $makeSchedule(['assessment_id' => $otherGrade->id, 'session_number' => 4]);
+        $draft = $assessment->replicate();
+        $draft->status = AssessmentStatus::Draft;
+        $draft->save();
+        $makeSchedule(['assessment_id' => $draft->id, 'session_number' => 5]);
+
+        $this->actingAs($student)->get(route('dashboard'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Dashboard')
+                ->where('mode', 'student')
+                ->has('schoolSchedules', 2)
+                ->where('schoolSchedules.0.id', $active->id)
+                ->where('schoolSchedules.0.assessmentTitle', $assessment->title)
+                ->where('schoolSchedules.0.sessionNumber', 1)
+                ->where('schoolSchedules.0.time', '07:30–08:30')
+                ->where('schoolSchedules.0.isActive', true)
+                ->where('schoolSchedules.1.id', $upcoming->id)
+                ->where('schoolSchedules.1.isActive', false));
+    }
+
+    public function test_student_without_a_school_has_no_school_sessions(): void
+    {
+        $student = User::factory()->create([
+            'role' => UserRole::Student,
+            'school_id' => null,
+            'grade_level' => 6,
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($student)->get(route('dashboard'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Dashboard')
+                ->has('schoolSchedules', 0));
+    }
 
     public function test_admin_sees_regional_analytics_for_all_three_subdistricts(): void
     {

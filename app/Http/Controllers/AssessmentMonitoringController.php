@@ -14,6 +14,8 @@ use App\Models\School;
 use App\Services\AssessmentAiAnalysisData;
 use App\Services\QuestionScorer;
 use App\Services\QuestionSnapshotService;
+use App\Services\StudentQuestionPresenter;
+use Illuminate\Database\Eloquent\Relations\Pivot;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -76,6 +78,7 @@ class AssessmentMonitoringController extends Controller
 
         return Inertia::render('Monitoring/Index', [
             'canChooseSchool' => $isAdmin,
+            'canDeleteAttempts' => $isAdmin,
             'schools' => $schools,
             'selectedSchoolId' => $schoolId,
             'selectedSchool' => $selectedSchool?->only(['id', 'name', 'npsn']),
@@ -119,10 +122,12 @@ class AssessmentMonitoringController extends Controller
         $previewQuestions = Question::with(['options', 'competency.subject'])->whereIn('id', $ids)->get()->keyBy('id');
         $previews = [];
         foreach ($ids as $index => $id) {
-            if (! isset($previewQuestions[$id], $snapshots[$id])) continue;
+            if (! isset($previewQuestions[$id], $snapshots[$id])) {
+                continue;
+            }
             $question = $previewQuestions[$id];
-            $question->setRelation('pivot', new \Illuminate\Database\Eloquent\Relations\Pivot(['snapshot' => $snapshots[$id]->snapshot]));
-            $previews[$id] = app(\App\Services\StudentQuestionPresenter::class)->present($question, $index);
+            $question->setRelation('pivot', new Pivot(['snapshot' => $snapshots[$id]->snapshot]));
+            $previews[$id] = app(StudentQuestionPresenter::class)->present($question, $index);
         }
         $generation = AiGeneration::query()
             ->where('school_id', $schoolId)

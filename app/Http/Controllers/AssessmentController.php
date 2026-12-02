@@ -93,7 +93,11 @@ class AssessmentController extends Controller
             $schoolNpsn = $user->school()->value('npsn');
             $query->where('status', AssessmentStatus::Published)
                 ->where('grade_level', $user->grade_level)
-                ->with(['schedules' => fn ($schedules) => $schedules->where('school_npsn', $schoolNpsn)])
+                ->with(['schedules' => fn ($schedules) => $schedules
+                    ->where('school_npsn', $schoolNpsn)
+                    ->orderByRaw('CASE WHEN ends_at > ? THEN 0 ELSE 1 END', [now()])
+                    ->orderBy('starts_at')
+                    ->orderBy('id')])
                 ->with(['attempts' => fn ($attempts) => $attempts->where('user_id', $user->id)]);
         } else {
             $query->withCount('schedules')

@@ -5,6 +5,15 @@ import { useMemo, useState } from 'react';
 type DashboardMode = 'admin' | 'teacher' | 'operator' | 'student';
 type DashboardStats = Record<string, number>;
 
+type SchoolSchedule = {
+    id: number;
+    assessmentTitle: string;
+    sessionNumber: number;
+    date: string;
+    time: string;
+    isActive: boolean;
+};
+
 type DistrictMetrics = {
     name: string;
     schools: number;
@@ -57,6 +66,7 @@ type DashboardProps = {
     districts?: DistrictMetrics[];
     schools?: SchoolMetrics[];
     school?: SchoolIdentity;
+    schoolSchedules?: SchoolSchedule[];
     rankingPreview?: RankingPreview | null;
 };
 
@@ -68,6 +78,7 @@ export default function Dashboard({
     districts = [],
     schools = [],
     school,
+    schoolSchedules = [],
     rankingPreview,
 }: DashboardProps) {
     const isRegionalDashboard = mode === 'admin';
@@ -103,7 +114,7 @@ export default function Dashboard({
             {isRegionalDashboard ? (
                 <RegionalDashboard stats={stats} districts={districts} schools={schools} rankingPreview={rankingPreview} />
             ) : (
-                <RoleDashboard mode={mode} stats={stats} school={school} rankingPreview={rankingPreview} />
+                <RoleDashboard mode={mode} stats={stats} school={school} schoolSchedules={schoolSchedules} rankingPreview={rankingPreview} />
             )}
         </AuthenticatedLayout>
     );
@@ -338,7 +349,7 @@ function DistrictCard({ district, index }: { district: DistrictMetrics; index: n
     );
 }
 
-function RoleDashboard({ mode, stats, school, rankingPreview }: { mode: Exclude<DashboardMode, 'admin'>; stats: DashboardStats; school?: SchoolIdentity; rankingPreview?: RankingPreview | null }) {
+function RoleDashboard({ mode, stats, school, schoolSchedules, rankingPreview }: { mode: Exclude<DashboardMode, 'admin'>; stats: DashboardStats; school?: SchoolIdentity; schoolSchedules: SchoolSchedule[]; rankingPreview?: RankingPreview | null }) {
     const cards = mode === 'student'
         ? [
               { label: 'Try out tersedia', value: formatNumber(stats.availableAssessments), detail: 'Siap dikerjakan' },
@@ -379,6 +390,33 @@ function RoleDashboard({ mode, stats, school, rankingPreview }: { mode: Exclude<
                     <MetricCard key={card.label} label={card.label} value={card.value} detail={card.detail} tone={['emerald', 'blue', 'violet', 'amber', 'rose'][index] as MetricTone} />
                 ))}
             </div>
+
+            {mode === 'student' && (
+                <section className="mt-8 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+                    <h2 className="text-lg font-bold text-slate-900">Sesi sekolah</h2>
+                    <p className="mt-1 text-sm text-slate-500">Jadwal try out untuk kelasmu yang sudah diambil sekolah.</p>
+                    {schoolSchedules.length > 0 ? (
+                        <div className="mt-5 grid gap-4 md:grid-cols-2">
+                            {schoolSchedules.map((schedule) => (
+                                <article key={schedule.id} className="rounded-xl border border-slate-200 p-4">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <p className="text-sm font-semibold text-indigo-700">Sesi {schedule.sessionNumber}</p>
+                                        <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${schedule.isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-blue-50 text-blue-700'}`}>
+                                            {schedule.isActive ? 'Sedang berlangsung' : 'Akan datang'}
+                                        </span>
+                                    </div>
+                                    <h3 className="mt-3 font-semibold text-slate-900">{schedule.assessmentTitle}</h3>
+                                    <p className="mt-2 text-sm text-slate-600">{schedule.date}</p>
+                                    <p className="mt-1 text-sm text-slate-600">Pukul {schedule.time}</p>
+                                </article>
+                            ))}
+                        </div>
+                    ) : (
+                        <p className="mt-5 rounded-xl bg-slate-50 p-4 text-sm text-slate-500">Belum ada sesi sekolah yang aktif atau akan datang untuk kelasmu.</p>
+                    )}
+                    <Link href={route('assessments.index')} className="mt-5 inline-flex text-sm font-semibold text-emerald-700 hover:text-emerald-600">Lihat try out →</Link>
+                </section>
+            )}
 
             {mode === 'teacher' && (
                 <div className="mt-8">

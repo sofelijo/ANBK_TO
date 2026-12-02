@@ -3,8 +3,8 @@ import FormattedText from '@/Components/FormattedText';
 import Modal from '@/Components/Modal';
 import QuestionReviewCard from '@/Components/QuestionReviewCard';
 import type { ExamQuestion } from '@/Pages/Attempts/Show';
-import { Combobox, ComboboxInput, ComboboxOption, ComboboxOptions, DialogTitle } from '@headlessui/react';
-import { Head, router } from '@inertiajs/react';
+import { Combobox, ComboboxButton, ComboboxInput, ComboboxOption, ComboboxOptions, DialogTitle } from '@headlessui/react';
+import { Head, router, useForm } from '@inertiajs/react';
 import { useEffect, useMemo, useState } from 'react';
 
 type AssessmentOption = {
@@ -156,6 +156,7 @@ const statusIcons: Record<CellStatus, string> = {
 
 export default function Index({
     canChooseSchool,
+    canDeleteAttempts,
     schools,
     selectedSchoolId,
     selectedSchool,
@@ -165,6 +166,7 @@ export default function Index({
     aiAnalysis,
 }: {
     canChooseSchool: boolean;
+    canDeleteAttempts: boolean;
     schools: SchoolOption[];
     selectedSchoolId?: number;
     selectedSchool?: SchoolOption | null;
@@ -174,6 +176,22 @@ export default function Index({
     aiAnalysis?: AiAnalysis | null;
 }) {
     const [schoolQuery, setSchoolQuery] = useState('');
+    const [selectedAttemptIds, setSelectedAttemptIds] = useState<number[]>([]);
+    const [showDeletion, setShowDeletion] = useState(false);
+    const deletion = useForm({ school_id: selectedSchoolId, attempt_ids: [] as number[], confirmation: '' });
+    const selectedRows = (monitor?.rows ?? []).filter(row => selectedAttemptIds.includes(row.attempt_id));
+    const closeDeletion = () => {
+        if (!deletion.processing) setShowDeletion(false);
+    };
+    const openDeletion = () => {
+        deletion.clearErrors();
+        deletion.setData({ school_id: selectedSchoolId, attempt_ids: selectedRows.map(row => row.attempt_id), confirmation: '' });
+        setShowDeletion(true);
+    };
+    useEffect(() => {
+        setSelectedAttemptIds([]);
+        setShowDeletion(false);
+    }, [selectedSchoolId, selectedAssessmentId]);
     const [sort, setSort] = useState<{column:'name' | 'progress' | 'achievement'; direction:'asc' | 'desc'}>({column:'name',direction:'asc'});
     const sortBy = (column: typeof sort.column) => setSort(current => ({column, direction:current.column === column ? (current.direction === 'asc' ? 'desc' : 'asc') : column === 'name' ? 'asc' : 'desc'}));
     const sortIcon = (column: typeof sort.column) => <svg aria-hidden="true" className="h-3 w-3 shrink-0" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d={sort.column !== column ? 'M5 6l3-3 3 3M5 10l3 3 3-3' : sort.direction === 'asc' ? 'M4 9l4-4 4 4' : 'M4 7l4 4 4-4'} /></svg>;
@@ -187,7 +205,7 @@ export default function Index({
         : schools.filter((school) => `${school.name} ${school.npsn}`.toLocaleLowerCase('id-ID').includes(schoolQuery.trim().toLocaleLowerCase('id-ID')));
 
     useEffect(() => {
-        if (!selectedAssessmentId) return;
+        if (!selectedAssessmentId || showDeletion || deletion.processing) return;
 
         const refreshTimer = window.setInterval(() => {
             router.reload({
@@ -196,7 +214,7 @@ export default function Index({
         }, 5000);
 
         return () => window.clearInterval(refreshTimer);
-    }, [selectedAssessmentId, selectedSchoolId]);
+    }, [selectedAssessmentId, selectedSchoolId, showDeletion, deletion.processing]);
 
     const selectSchool = (schoolId: string) => {
         setSchoolQuery('');
@@ -240,14 +258,39 @@ export default function Index({
         >
             <Head title="Monitoring TO" />
 
+            {canDeleteAttempts && <Modal show={showDeletion} closeable={!deletion.processing} onClose={closeDeletion}>
+                <form className="space-y-4 p-6" onSubmit={event => {
+                    event.preventDefault();
+                    deletion.delete(route('admin.attempts.destroy', selectedAssessmentId), {
+                        preserveScroll: true,
+                        onSuccess: () => { setShowDeletion(false); setSelectedAttemptIds([]); deletion.reset(); },
+                    });
+                }}>
+                    <DialogTitle className="text-lg font-bold text-slate-900">Hapus riwayat pengerjaan?</DialogTitle>
+                    <p className="text-sm text-slate-700">{selectedSchool?.name} · NPSN {selectedSchool?.npsn}<br />{monitor?.assessment.title}</p>
+                    <ul className="max-h-40 overflow-y-auto rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
+                        {selectedRows.map(row => <li key={row.attempt_id}>{row.student.name} · {row.student.nisn || '-'}{row.status !== 'submitted' ? ' · Belum selesai' : ''}</li>)}
+                    </ul>
+                    <p className="text-sm text-rose-700">Sebanyak {deletion.data.attempt_ids.length} riwayat akan dihapus permanen, termasuk jawaban, nilai, rekomendasi, dan percakapan terkait pengerjaan. Pengerjaan yang masih berlangsung akan dihentikan. Siswa dapat memulai kembali sesuai jadwal yang berlaku.</p>
+                    <p className="text-sm text-slate-600">Akun siswa, paket try out, jadwal, dan bank soal tetap tersimpan.</p>
+                    <label className="block text-sm font-semibold text-slate-700" htmlFor="delete-attempt-confirmation">Ketik HAPUS untuk mengonfirmasi</label>
+                    <input id="delete-attempt-confirmation" autoComplete="off" value={deletion.data.confirmation} onChange={event => deletion.setData('confirmation', event.target.value)} disabled={deletion.processing} className="block w-full rounded-lg border-slate-300 text-sm focus:border-rose-500 focus:ring-rose-500" />
+                    {Object.values(deletion.errors).length > 0 && <p role="alert" className="text-sm text-rose-700">{Object.values(deletion.errors)[0]}</p>}
+                    <div className="flex justify-end gap-3">
+                        <button type="button" onClick={closeDeletion} disabled={deletion.processing} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold disabled:opacity-50">Batal</button>
+                        <button type="submit" disabled={deletion.processing || deletion.data.confirmation !== 'HAPUS'} className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-700 disabled:opacity-50">{deletion.processing ? 'Menghapus...' : 'Hapus permanen'}</button>
+                    </div>
+                </form>
+            </Modal>}
+
             <div className="mx-auto max-w-[1600px] space-y-6 px-4 py-8 sm:px-6 lg:px-8">
                 <section className={`grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm ${canChooseSchool ? 'md:grid-cols-2' : ''}`}>
                     {canChooseSchool && <div className="block text-sm font-semibold text-slate-700">
-                        <span>Pilih Sekolah</span>
-                        <Combobox value={selectedSchool || null} onChange={(school: SchoolOption | null) => school && selectSchool(String(school.id))} by="id">
+                        <span id="monitor-school-label">Pilih Sekolah</span>
+                        <Combobox immediate value={selectedSchool || null} onChange={(school: SchoolOption | null) => school && selectSchool(String(school.id))} by="id">
                             <div className="relative mt-2">
-                                <ComboboxInput displayValue={(school: SchoolOption | null) => school ? `${school.name} · NPSN ${school.npsn}` : ''} onChange={(event) => setSchoolQuery(event.target.value)} onFocus={(event) => event.currentTarget.select()} placeholder="Cari nama sekolah atau NPSN..." className="block w-full rounded-xl border-slate-300 pe-10 text-sm focus:border-emerald-500 focus:ring-emerald-500" />
-                                <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-slate-400">⌄</span>
+                                <ComboboxInput aria-labelledby="monitor-school-label" displayValue={(school: SchoolOption | null) => school ? `${school.name} · NPSN ${school.npsn}` : ''} onChange={(event) => setSchoolQuery(event.target.value)} onFocus={(event) => event.currentTarget.select()} placeholder="Cari nama sekolah atau NPSN..." className="block w-full rounded-xl border-slate-300 pe-10 text-sm focus:border-emerald-500 focus:ring-emerald-500" />
+                                <ComboboxButton aria-label="Buka pilihan sekolah" className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-r-xl text-slate-500 hover:bg-slate-50">⌄</ComboboxButton>
                                 <ComboboxOptions className="absolute z-30 mt-2 max-h-72 w-full overflow-auto rounded-xl border border-slate-200 bg-white p-1 shadow-xl empty:hidden">
                                     {filteredSchools.length === 0 ? <div className="px-3 py-4 text-center text-sm font-normal text-slate-500">Sekolah atau NPSN tidak ditemukan.</div> : filteredSchools.map((school) => <ComboboxOption key={school.id} value={school} className="group cursor-pointer rounded-lg px-3 py-2.5 text-sm font-normal text-slate-700 data-[focus]:bg-emerald-50 data-[focus]:text-emerald-800 data-[selected]:font-semibold">
                                         <span className="block truncate">{school.name}</span>
@@ -318,6 +361,15 @@ export default function Index({
                                 </div>
                             </div>
 
+                            {canDeleteAttempts && monitor.rows.length > 0 && (
+                                <div className="flex flex-wrap items-center gap-4 border-b border-slate-200 px-5 py-3">
+                                    <label className="flex items-center gap-2 text-sm text-slate-700">
+                                        <input type="checkbox" checked={selectedRows.length === Math.min(monitor.rows.length, 500)} onChange={event => setSelectedAttemptIds(event.target.checked ? monitor.rows.slice(0, 500).map(row => row.attempt_id) : [])} className="rounded border-slate-300 text-rose-600 focus:ring-rose-500" />
+                                        Pilih semua{monitor.rows.length > 500 ? ' (maks. 500 per penghapusan)' : ''}
+                                    </label>
+                                    <button type="button" disabled={selectedRows.length === 0} onClick={openDeletion} className="rounded-lg border border-rose-200 px-3 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50">Hapus hasil terpilih ({selectedRows.length})</button>
+                                </div>
+                            )}
                             {monitor.rows.length === 0 ? (
                                 <div className="p-12 text-center text-sm text-slate-500">
                                     Belum ada siswa yang mulai mengerjakan TO ini.
@@ -348,6 +400,10 @@ export default function Index({
                                             {sortedRows.map((row) => (
                                                 <tr key={row.attempt_id} className="group hover:bg-slate-50/70">
                                                     <td className="sticky left-0 z-20 border-b border-r border-slate-200 bg-white px-2 py-2 group-hover:bg-slate-50">
+                                                        {canDeleteAttempts && <label className="mb-1 flex items-center gap-1.5 text-[10px] text-slate-600">
+                                                            <input type="checkbox" aria-label={`Pilih hasil ${row.student.name}`} checked={selectedAttemptIds.includes(row.attempt_id)} disabled={!selectedAttemptIds.includes(row.attempt_id) && selectedRows.length >= 500} onChange={event => setSelectedAttemptIds(ids => event.target.checked ? [...ids, row.attempt_id] : ids.filter(id => id !== row.attempt_id))} className="rounded border-slate-300 text-rose-600 focus:ring-rose-500" />
+                                                            Pilih hasil
+                                                        </label>}
                                                         <p title={row.student.name} className="truncate text-xs font-semibold text-slate-900 sm:text-sm">
                                                             {row.student.name}
                                                         </p>

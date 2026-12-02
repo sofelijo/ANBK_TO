@@ -44,6 +44,7 @@ AI hanya digunakan untuk pembuatan konten, review, chatbot belajar, dan ringkasa
 - AI untuk variasi soal, soal cerita, review, chatbot privat siswa, dan ringkasan hasil.
 - Paket manual, acak, komposisi per kompetensi, dan blueprint berdasarkan kompetensi, bentuk soal, serta kesulitan.
 - Set soal personal per siswa untuk mode otomatis: soal dipilih saat siswa memulai ujian dan memprioritaskan soal yang paling jarang dikerjakan siswa tersebut.
+- Jadwal sesi dan periode paket membatasi waktu siswa boleh mulai. Siswa harus mulai sebelum satu jam terakhir sesi sekolah. Durasi pengerjaan dihitung penuh sejak siswa menekan Mulai; siswa yang sudah mulai tetap dapat melanjutkan setelah sesi atau periode paket berakhir sampai durasinya habis.
 - Timer, autosave server, cadangan jawaban di `localStorage`, sinkronisasi ulang, navigasi nomor, dan opsi wajib menjawab semua soal.
 - Scoring deterministik, peta kompetensi, rekomendasi latihan, event integritas, laporan, dan ekspor CSV.
 - Analisis tingkat kesukaran, daya pembeda kelompok atas–bawah 27%, efektivitas pengecoh, dan reliabilitas KR-20.

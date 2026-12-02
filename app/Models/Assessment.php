@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\AssessmentStatus;
+use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -79,17 +80,22 @@ class Assessment extends Model
             return null;
         }
         $custom = data_get($this->settings, 'review_release_at');
-        $release = $custom ? \Carbon\CarbonImmutable::parse($custom) : $this->ends_at;
+        $release = $custom ? CarbonImmutable::parse($custom) : $this->ends_at;
 
         if (! $release) {
             return null;
         }
+        // Participants retain their full duration, even beyond the booked window.
+        $latestStart = $this->attempts()->max('started_at');
+        $latestDeadline = $latestStart
+            ? CarbonImmutable::parse($latestStart)->addMinutes($this->duration_minutes)
+            : null;
         // Extending a package or retaining a later booking must not expose its keys.
-        foreach ([$this->ends_at, $this->schedules()->max('ends_at')] as $end) {
+        foreach ([$this->ends_at, $this->schedules()->max('ends_at'), $latestDeadline] as $end) {
             if (! $end) {
                 continue;
             }
-            $end = \Carbon\CarbonImmutable::parse($end);
+            $end = CarbonImmutable::parse($end);
             if ($release->lt($end)) {
                 $release = $end;
             }
@@ -110,7 +116,7 @@ class Assessment extends Model
     public function scheduleUnavailableReason(CarbonInterface $startsAt, CarbonInterface $endsAt): ?string
     {
         if ($this->requiresSchoolSchedule() && ($release = data_get($this->settings, 'review_release_at'))
-            && $endsAt->gt(\Carbon\CarbonImmutable::parse($release))) {
+            && $endsAt->gt(CarbonImmutable::parse($release))) {
             return 'Sesi harus selesai sebelum jadwal rilis pembahasan. Perbarui jadwal rilis pembahasan jika periode paket diperpanjang.';
         }
         if (($this->starts_at && $startsAt->lt($this->starts_at))

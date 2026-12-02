@@ -23,7 +23,29 @@ class DashboardController extends Controller
         $user = $request->user();
 
         if ($user->hasRole(UserRole::Student)) {
+            $schoolNpsn = $user->school()->value('npsn');
+            $schoolSchedules = AssessmentSchedule::query()
+                ->where('school_npsn', $schoolNpsn)
+                ->whereNotNull('school_npsn')
+                ->where('ends_at', '>', now())
+                ->whereHas('assessment', fn ($query) => $query
+                    ->where('status', AssessmentStatus::Published)
+                    ->where('grade_level', $user->grade_level))
+                ->with('assessment:id,title')
+                ->orderBy('starts_at')
+                ->orderBy('id')
+                ->get()
+                ->map(fn (AssessmentSchedule $schedule): array => [
+                    'id' => $schedule->id,
+                    'assessmentTitle' => $schedule->assessment->title,
+                    'sessionNumber' => $schedule->session_number,
+                    'date' => $schedule->starts_at->translatedFormat('l, d F Y'),
+                    'time' => $schedule->session_label,
+                    'isActive' => $schedule->starts_at->lessThanOrEqualTo(now()),
+                ]);
+
             return Inertia::render('Dashboard', [
+                'schoolSchedules' => $schoolSchedules,
                 'stats' => [
                     'availableAssessments' => Assessment::query()
                         ->where('grade_level', $user->grade_level)

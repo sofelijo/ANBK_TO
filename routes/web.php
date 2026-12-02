@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Admin\AiQuotaController;
+use App\Http\Controllers\Admin\AttemptDeletionController;
 use App\Http\Controllers\Admin\IndonesianBundleController;
 use App\Http\Controllers\Admin\QuestionTypeSettingController;
 use App\Http\Controllers\Admin\TeacherQuestionAnalyticsController;
@@ -157,6 +158,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
 
     Route::middleware('role:admin')->group(function () {
+        Route::delete('/admin/assessments/{assessment}/attempts', AttemptDeletionController::class)
+            ->name('admin.attempts.destroy');
         Route::patch('/schedules/capacity', [AssessmentScheduleController::class, 'updateCapacity'])->name('schedules.capacity.update');
         Route::patch('/schedules/session-duration', [AssessmentScheduleController::class, 'updateSessionDuration'])->name('schedules.duration.update');
         Route::patch('/schedules/availability-thresholds', [AssessmentScheduleController::class, 'updateAvailabilityThresholds'])->name('schedules.thresholds.update');
@@ -180,6 +183,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
 
     Route::middleware('role:student')->group(function () {
+        Route::get('/assessments/{assessment}/prepare', [AttemptController::class, 'prepare'])->name('attempts.prepare');
         Route::get('/chat', [StudentChatController::class, 'show'])->name('student-chat.show');
         Route::post('/chat/messages', [StudentChatController::class, 'store'])->middleware('throttle:20,1')->name('student-chat.messages.store');
         Route::post('/assessments/{assessment}/start', [AttemptController::class, 'start'])->name('attempts.start');

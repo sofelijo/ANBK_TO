@@ -24,8 +24,11 @@ class GenerateStudentChatReply implements ShouldQueue
 
     public function handle(AiManager $manager): void
     {
-        $generation = AiGeneration::findOrFail($this->generationId);
-        $message = ChatMessage::with('room.student')->findOrFail($this->assistantMessageId);
+        $generation = AiGeneration::find($this->generationId);
+        $message = ChatMessage::with('room.student')->find($this->assistantMessageId);
+        if (! $generation || ! $message) {
+            return;
+        }
         $generation->update(['status' => AiGenerationStatus::Processing, 'error' => null]);
         $message->update(['status' => 'pending']);
 

@@ -14,7 +14,9 @@ use App\Services\AI\AiManager;
 use App\Services\AssessmentScheduleCapacityService;
 use App\Services\AttemptGradingService;
 use App\Services\AttemptQuestionSelector;
+use App\Services\GradingWaitEstimate;
 use App\Services\QuestionOrderService;
+use App\Services\QuestionReviewPresenter;
 use App\Services\QuestionScorer;
 use App\Services\QuestionSnapshotService;
 use App\Services\StudentChatService;
@@ -31,6 +33,50 @@ use Inertia\Response;
 
 class AttemptController extends Controller
 {
+    public function prepare(Request $request, Assessment $assessment): Response|RedirectResponse
+    {
+        $user = $request->user();
+        abort_unless(
+            $assessment->grade_level === $user->grade_level
+            && $assessment->status === AssessmentStatus::Published,
+            404,
+        );
+
+        $attempt = $assessment->attempts()->where('user_id', $user->id)->first();
+        if ($attempt) {
+            return $attempt->status === AttemptStatus::InProgress
+                ? to_route('attempts.show', $attempt->public_id)
+                : to_route('attempts.result', $attempt->public_id);
+        }
+
+        abort_if($assessment->starts_at?->isFuture(), 403, 'Try out belum dimulai.');
+        abort_if($assessment->ends_at?->lte(now()), 403, 'Try out telah ditutup.');
+        $startDeadline = $assessment->ends_at;
+        if ($assessment->requiresSchoolSchedule()) {
+            $schedule = $assessment->schedules()
+                ->where('school_npsn', $user->school()->value('npsn'))
+                ->where('starts_at', '<=', now())
+                ->where('ends_at', '>', now())
+                ->first();
+            abort_if($schedule === null, 403, 'Sekolah Anda belum memiliki jadwal aktif untuk try out ini.');
+            $sessionStartDeadline = $schedule->ends_at->copy()->subHour();
+            if (! $startDeadline || $sessionStartDeadline->lt($startDeadline)) {
+                $startDeadline = $sessionStartDeadline;
+            }
+        }
+
+        return Inertia::render('Attempts/Prepare', [
+            'assessment' => [
+                'id' => $assessment->id,
+                'title' => $assessment->title,
+                'type_label' => config("assessment.types.{$assessment->assessmentType()}"),
+                'duration_minutes' => $assessment->duration_minutes,
+                'question_count' => $assessment->questions()->count(),
+                'start_deadline' => $startDeadline?->toISOString(),
+            ],
+        ]);
+    }
+
     public function start(
         Request $request,
         Assessment $assessment,
@@ -59,6 +105,11 @@ class AttemptController extends Controller
                 ->first();
 
             abort_if($schedule === null, 403, 'Sekolah Anda belum memiliki jadwal aktif untuk try out ini. Hubungi operator sekolah untuk mengambil jadwal terlebih dahulu.');
+            if ($schedule->ends_at->copy()->subHour()->lte(now())) {
+                throw ValidationException::withMessages([
+                    'start' => 'Batas mulai sudah lewat. Try out harus dimulai sebelum satu jam terakhir sesi sekolah.',
+                ]);
+            }
             abort_if(
                 $assessment->scheduleUnavailableReason($schedule->starts_at, $schedule->ends_at) !== null,
                 403,
@@ -69,7 +120,6 @@ class AttemptController extends Controller
                 403,
                 'Jadwal tidak tersedia pada hari libur atau sesi salat Jumat. Hubungi operator sekolah untuk pemindahan jadwal.',
             );
-            $attemptStartedAt = $schedule->starts_at;
             $scheduleId = $schedule->id;
         }
 
@@ -381,7 +431,7 @@ class AttemptController extends Controller
                 'public_id' => $attempt->public_id, 'title' => $attempt->assessment->title,
                 'received_at' => $attempt->submitted_at?->toIso8601String(),
                 'delayed' => $attempt->grading_failed_at !== null,
-                'estimated_total_seconds' => app(\App\Services\GradingWaitEstimate::class)->seconds(),
+                'estimated_total_seconds' => app(GradingWaitEstimate::class)->seconds(),
             ]]);
         }
         if ($attempt->status !== AttemptStatus::Submitted) {
@@ -418,11 +468,10 @@ class AttemptController extends Controller
         if (data_get($settings, 'shuffle_questions', false)) {
             $questions = app(QuestionOrderService::class)->shuffle($questions, $attempt->public_id);
         }
-        $questionReviews = $questions->values()->map(fn (Question $question, int $index): array =>
-            app(\App\Services\QuestionReviewPresenter::class)->present(
-                $question, $index, $attempt->public_id, (bool) data_get($settings, 'shuffle_options', false),
-                $answers->get($question->id)?->response, (bool) $answers->get($question->id)?->is_correct,
-            ));
+        $questionReviews = $questions->values()->map(fn (Question $question, int $index): array => app(QuestionReviewPresenter::class)->present(
+            $question, $index, $attempt->public_id, (bool) data_get($settings, 'shuffle_options', false),
+            $answers->get($question->id)?->response, (bool) $answers->get($question->id)?->is_correct,
+        ));
 
         return Inertia::render('Attempts/Result', [
             'attempt' => $attempt,
@@ -439,7 +488,7 @@ class AttemptController extends Controller
             'status' => $attempt->status->value,
             'delayed' => $attempt->grading_failed_at !== null,
             'estimated_total_seconds' => $attempt->status === AttemptStatus::Processing
-                ? app(\App\Services\GradingWaitEstimate::class)->seconds() : null,
+                ? app(GradingWaitEstimate::class)->seconds() : null,
         ]);
     }
 

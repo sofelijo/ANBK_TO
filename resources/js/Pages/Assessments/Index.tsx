@@ -325,6 +325,13 @@ export default function Index({
                                         >
                                             {attempt?.status === 'processing' ? 'Jawaban diterima · Lihat status' : 'Lihat hasil'}
                                         </Link>
+                                    ) : attempt ? (
+                                        <Link
+                                            href={route('attempts.show', attempt.public_id)}
+                                            className="mt-4 rounded-lg bg-emerald-600 px-4 py-2 text-center text-sm font-semibold text-white"
+                                        >
+                                            Lanjutkan
+                                        </Link>
                                     ) : isTogether && !schoolSchedule ? (
                                         <button
                                             disabled
@@ -346,25 +353,13 @@ export default function Index({
                                         >
                                             Sudah ditutup
                                         </button>
-                                    ) : attempt ? (
+                                    ) : (
                                         <Link
-                                            href={route('attempts.show', attempt.public_id)}
+                                            href={route('attempts.prepare', assessment.id)}
                                             className="mt-4 rounded-lg bg-emerald-600 px-4 py-2 text-center text-sm font-semibold text-white"
                                         >
-                                            Lanjutkan
-                                        </Link>
-                                    ) : (
-                                        <button
-                                            onClick={() => router.post(route('attempts.start', assessment.id), {}, {
-                                                preserveScroll: true,
-                                                onError: (errors) => {
-                                                    if (errors.quota) setQuotaError(errors.quota);
-                                                },
-                                            })}
-                                            className="mt-4 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white"
-                                        >
                                             Mulai try out
-                                        </button>
+                                        </Link>
                                     )}
                                     {canManage && !canManageAssessment && assessment.questions_count > 0 && (
                                         <a href={route('assessments.preview', assessment.id)} target="_blank" rel="noopener noreferrer"
