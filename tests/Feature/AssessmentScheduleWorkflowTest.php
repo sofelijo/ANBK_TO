@@ -1154,6 +1154,15 @@ class AssessmentScheduleWorkflowTest extends TestCase
         $manager = $this->user($targetSchool, 'Operator Peserta', 'manager@example.com', UserRole::Operator);
         $student = $this->user($targetSchool, 'Siswa Target', 'target@example.com', UserRole::Student);
         $otherStudent = $this->user($otherSchool, 'Siswa Lain', 'other@example.com', UserRole::Student);
+        // Session workflow fixtures have enough registered pupils for their reservations.
+        User::factory()->count(39)->create([
+            'school_id' => $targetSchool->id, 'role' => UserRole::Student,
+            'grade_level' => 6, 'is_active' => true,
+        ]);
+        User::factory()->create([
+            'school_id' => $otherSchool->id, 'role' => UserRole::Student,
+            'grade_level' => 6, 'is_active' => true,
+        ]);
         $competency = Competency::create([
             'school_id' => $ownerSchool->id,
             'code' => 'LIT6-JADWAL',

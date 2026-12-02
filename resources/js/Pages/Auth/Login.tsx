@@ -235,7 +235,7 @@ export default function Login({
                             href={adminSsoUrl}
                             className="flex min-h-11 items-center justify-center rounded-lg bg-indigo-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
                         >
-                            Masuk dengan akun Admin Sudin
+                            Masuk dengan akun ASKA Portal
                         </a>
                     ) : (
                         <p role="alert" className="text-sm text-indigo-900">
@@ -243,7 +243,7 @@ export default function Login({
                         </p>
                     )}
                     <p className="mt-2 text-center text-xs leading-5 text-indigo-900">
-                        Gunakan akun Admin Sudin sekolahmu untuk masuk sebagai operator.
+                        Gunakan akun ASKA Portal sekolahmu untuk masuk sebagai operator.
                     </p>
                 </div>
             ) : (

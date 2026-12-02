@@ -7,12 +7,14 @@ use App\Enums\UserRole;
 use App\Models\ApplicationSetting;
 use App\Models\Assessment;
 use App\Models\AssessmentSchedule;
+use App\Models\ScheduleQuotaRequest;
 use App\Models\School;
 use App\Models\User;
 use App\Notifications\ActionNotification;
 use App\Services\AssessmentScheduleCapacityService;
 use App\Services\AuditLogger;
 use App\Services\NotificationAudience;
+use App\Services\SchoolAssessmentQuotaService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -24,7 +26,7 @@ use Inertia\Response;
 
 class AssessmentScheduleController extends Controller
 {
-    public function index(Request $request, AssessmentScheduleCapacityService $capacityService): Response
+    public function index(Request $request, AssessmentScheduleCapacityService $capacityService, SchoolAssessmentQuotaService $quotaService): Response
     {
         $isAdmin = $request->user()->hasRole(UserRole::Admin);
         $schoolNpsn = $isAdmin ? '' : (string) $request->user()->school()->value('npsn');
@@ -91,7 +93,26 @@ class AssessmentScheduleController extends Controller
             ])
             ->values();
 
+        $school = $isAdmin ? null : $request->user()->school;
+        $quotaAssessments = Assessment::query()->where('status', AssessmentStatus::Published)
+            ->where('settings->type', Assessment::TYPE_TOGETHER)->get();
+        $quotaRequests = ScheduleQuotaRequest::query()
+            ->when(! $isAdmin, fn ($query) => $query->where('school_id', $school?->id))
+            ->with(['school:id,name,npsn', 'assessment:id,title,grade_level', 'requester:id,name', 'reviewer:id,name'])
+            ->orderByRaw("CASE WHEN status = 'pending' THEN 0 ELSE 1 END")->latest('id')->get()
+            ->map(fn (ScheduleQuotaRequest $submission): array => [
+                'id' => $submission->id, 'assessment' => $submission->assessment, 'school' => $submission->school,
+                'requester' => $submission->requester, 'reviewer' => $submission->reviewer,
+                'requested_count' => $submission->requested_count, 'approved_count' => $submission->approved_count,
+                'status' => $submission->status, 'reason' => $submission->reason, 'review_note' => $submission->review_note,
+                'created_at' => $submission->created_at->toISOString(), 'reviewed_at' => $submission->reviewed_at?->toISOString(),
+                'evidence_url' => $submission->evidence_path ? route('schedules.quota.evidence', $submission, absolute: false) : null,
+                'quota' => $quotaService->summary($submission->school, $submission->assessment),
+            ]);
+
         return Inertia::render('Schedules/Index', [
+            'schoolQuotas' => $school ? $quotaAssessments->map(fn (Assessment $assessment): array => $quotaService->summary($school, $assessment)) : [],
+            'quotaRequests' => $quotaRequests,
             'assessments' => Assessment::query()
                 ->where('status', AssessmentStatus::Published)
                 ->where('settings->type', Assessment::TYPE_TOGETHER)
@@ -138,7 +159,7 @@ class AssessmentScheduleController extends Controller
         ]);
     }
 
-    public function store(Request $request, AssessmentScheduleCapacityService $capacityService): RedirectResponse
+    public function store(Request $request, AssessmentScheduleCapacityService $capacityService, SchoolAssessmentQuotaService $quotaService): RedirectResponse
     {
         $slots = $capacityService->slots();
 
@@ -199,7 +220,7 @@ class AssessmentScheduleController extends Controller
             ]);
         }
 
-        $schedule = DB::transaction(function () use ($capacityService, $data, $date, $startsAt, $endsAt, $request): AssessmentSchedule {
+        $schedule = DB::transaction(function () use ($capacityService, $quotaService, $assessment, $data, $date, $startsAt, $endsAt, $request): AssessmentSchedule {
             $capacityService->lockCapacitySetting();
             if (AssessmentSchedule::query()
                 ->where('assessment_id', $data['assessment_id'])
@@ -227,6 +248,18 @@ class AssessmentScheduleController extends Controller
                 throw ValidationException::withMessages([
                     'student_count' => "Kapasitas sesi tidak cukup. Terpakai {$used} siswa dan tersisa ".max(0, $capacity - $used)." dari batas {$capacity} siswa.",
                 ]);
+            }
+
+            if ($request->user()->hasRole(UserRole::Operator)) {
+                $school = School::query()->where('npsn', $data['school_npsn'])->firstOrFail();
+                $quota = $quotaService->summary($school, $assessment);
+                if ($requested > $quota['remaining']) {
+                    throw ValidationException::withMessages([
+                        'student_count' => $quota['active_students'] === 0 && $quota['additional'] === 0
+                            ? 'Belum ada murid aktif sesuai kelas paket. Tambahkan murid terlebih dahulu melalui halaman Siswa Sekolah.'
+                            : "Kuota sekolah untuk paket ini tersisa {$quota['remaining']} peserta (batas {$quota['limit']}, sudah diambil {$quota['reserved']}). Ajukan tambahan kuota kepada admin untuk menambah sesi.",
+                    ]);
+                }
             }
 
             return AssessmentSchedule::create([
@@ -495,7 +528,7 @@ class AssessmentScheduleController extends Controller
         return back()->with('success', 'Ambang warna kapasitas tanggal berhasil diperbarui.');
     }
 
-    public function destroy(Request $request, AssessmentSchedule $schedule, NotificationAudience $audience): RedirectResponse
+    public function destroy(Request $request, AssessmentSchedule $schedule, NotificationAudience $audience, AssessmentScheduleCapacityService $capacityService): RedirectResponse
     {
         abort_unless(
             $request->user()->hasRole(UserRole::Admin)
@@ -506,7 +539,17 @@ class AssessmentScheduleController extends Controller
         $students = $audience->studentsForSchedule($schedule);
         $assessmentTitle = $schedule->assessment->title;
         $scheduleId = $schedule->id;
-        $schedule->delete();
+        DB::transaction(function () use ($request, $schedule, $capacityService): void {
+            $capacityService->lockCapacitySetting();
+            $locked = AssessmentSchedule::lockForUpdate()->findOrFail($schedule->id);
+            if ($request->user()->hasRole(UserRole::Operator)
+                && ($locked->starts_at->lessThanOrEqualTo(now()) || $locked->attempts()->exists())) {
+                throw ValidationException::withMessages([
+                    'schedule' => 'Sesi yang sudah dimulai atau memiliki peserta tidak dapat dihapus. Ajukan tambahan kuota kepada admin jika membutuhkan sesi pengganti.',
+                ]);
+            }
+            $locked->delete();
+        });
 
         $audience->send(
             $students,

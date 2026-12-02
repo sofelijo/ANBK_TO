@@ -4,8 +4,10 @@ namespace App\Http\Controllers;
 
 use App\Models\Assessment;
 use App\Models\Question;
+use App\Services\QuestionReviewPresenter;
 use App\Services\QuestionScorer;
 use App\Services\QuestionSnapshotService;
+use Illuminate\Database\Eloquent\Relations\Pivot;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -63,15 +65,17 @@ class AssessmentPreviewController extends Controller
                 $competencies[$id]['correct_count'] += $correct ? 1 : 0;
                 $competencies[$id]['question_count']++;
                 $question = (new Question)->forceFill(['id' => $entry['id'], 'competency_id' => $snapshot['competency_id'], 'type' => $snapshot['type']]);
-                $question->setRelation('pivot', new \Illuminate\Database\Eloquent\Relations\Pivot(['snapshot' => json_encode($snapshot)]));
+                $question->setRelation('pivot', new Pivot(['snapshot' => json_encode($snapshot)]));
                 $original = collect($preview['attempt']['questions'])->firstWhere('id', $entry['id']);
-                $review = app(\App\Services\QuestionReviewPresenter::class)->present(
+                $review = app(QuestionReviewPresenter::class)->present(
                     $question, $entry['position'] - 1, "assessment-preview:{$assessment->id}", false,
                     $answers->get($entry['id'])['response'] ?? null, $correct,
                 );
                 // Preserve exactly the shuffled labels and statement order shown in this preview.
                 foreach (['options', 'matching', 'matrix', 'numbered_options'] as $field) {
-                    if (array_key_exists($field, $original ?? [])) $review[$field] = $original[$field];
+                    if (array_key_exists($field, $original ?? [])) {
+                        $review[$field] = $original[$field];
+                    }
                 }
                 $reviews[] = $review;
             }

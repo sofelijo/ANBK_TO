@@ -31,6 +31,7 @@ use App\Http\Controllers\QuestionController;
 use App\Http\Controllers\QuestionImportController;
 use App\Http\Controllers\RankingController;
 use App\Http\Controllers\ReportController;
+use App\Http\Controllers\ScheduleQuotaRequestController;
 use App\Http\Controllers\SchoolProfileController;
 use App\Http\Controllers\SchoolStudentController;
 use App\Http\Controllers\StudentAccountActionController;
@@ -146,6 +147,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/monitoring/{assessment}/ai-analysis', [MonitoringAiAnalysisController::class, 'store'])
             ->middleware('throttle:5,1')
             ->name('monitoring.ai-analysis.store');
+        Route::post('/schedules/quota-requests', [ScheduleQuotaRequestController::class, 'store'])->name('schedules.quota.store');
+        Route::get('/schedules/quota-requests/{quotaRequest}/evidence', [ScheduleQuotaRequestController::class, 'evidence'])->name('schedules.quota.evidence');
         Route::get('/schedules', [AssessmentScheduleController::class, 'index'])->name('schedules.index');
         Route::post('/schedules', [AssessmentScheduleController::class, 'store'])->name('schedules.store');
         Route::delete('/schedules/{schedule}', [AssessmentScheduleController::class, 'destroy'])->name('schedules.destroy');
@@ -162,6 +165,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::middleware('role:admin')->group(function () {
         Route::delete('/admin/assessments/{assessment}/attempts', AttemptDeletionController::class)
             ->name('admin.attempts.destroy');
+        Route::patch('/schedules/quota-requests/{quotaRequest}', [ScheduleQuotaRequestController::class, 'review'])->name('schedules.quota.review');
         Route::patch('/schedules/capacity', [AssessmentScheduleController::class, 'updateCapacity'])->name('schedules.capacity.update');
         Route::patch('/schedules/session-duration', [AssessmentScheduleController::class, 'updateSessionDuration'])->name('schedules.duration.update');
         Route::patch('/schedules/availability-thresholds', [AssessmentScheduleController::class, 'updateAvailabilityThresholds'])->name('schedules.thresholds.update');
