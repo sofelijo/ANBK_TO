@@ -24,6 +24,7 @@ type Props = {
     school?: { id: number; name: string; npsn: string; grade_level?: number | null };
     schools: { id: number; name: string; npsn: string; grade_level?: number | null }[];
     canChooseSchool: boolean;
+    studentTemplateUrl: string;
     students: {
         data: Student[];
         links: { url?: string; label: string; active: boolean }[];
@@ -36,7 +37,7 @@ type Props = {
     summary: { total: number; active: number; pending: number; inactive: number };
 };
 
-export default function Index({ school, schools, canChooseSchool, students, filters, summary, importResult }: Props) {
+export default function Index({ school, schools, canChooseSchool, studentTemplateUrl, students, filters, summary, importResult }: Props) {
     const [selected, setSelected] = useState<number[]>([]);
     const [search, setSearch] = useState(filters.search || '');
     const [grade, setGrade] = useState(filters.grade?.toString() || '');
@@ -95,7 +96,7 @@ export default function Index({ school, schools, canChooseSchool, students, filt
                 <section className="flex flex-col justify-between gap-4 rounded-xl border border-slate-200 bg-white p-5 sm:flex-row sm:items-center">
                     <div><h2 className="font-semibold text-slate-900">Buat akun siswa</h2><p className="mt-1 text-sm text-slate-500">Akun langsung aktif. Kelas otomatis mengikuti jenjang sekolah. Siswa login dengan NISN dan password dari operator.</p>{!canCreate && <p className="mt-1 text-xs text-amber-700">Pilih sekolah dengan jenjang yang sudah terdata. Jenjang disinkronkan melalui login Admin Sudin.</p>}</div>
                     <div className="flex flex-wrap gap-2">
-                        <a href={route('school.students.template')} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Unduh Template Excel</a>
+                        <a href={studentTemplateUrl} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Unduh Template Excel</a>
                         <button type="button" disabled={!canCreate} onClick={openImport} className="rounded-lg border border-indigo-300 px-4 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-40">Impor Excel</button>
                         <button type="button" disabled={!canCreate} onClick={openManual} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-40">Tambah Siswa</button>
                     </div>
@@ -136,7 +137,7 @@ export default function Index({ school, schools, canChooseSchool, students, filt
                 <form onSubmit={importStudents} className="p-6">
                     <h2 className="text-lg font-semibold text-slate-900">Impor siswa dari Excel</h2>
                     <p className="mt-2 text-sm leading-6 text-slate-500">Isi kolom nisn, nama, dan password pada template, dengan NISN di sebelah kiri nama. Kelas otomatis mengikuti jenjang sekolah. Maksimal 1.000 siswa dan 5 MB per file. NISN harus tetap 10 digit. Baris yang tidak valid atau duplikat akan dilaporkan.</p>
-                    <a href={route('school.students.template')} className="mt-3 inline-block text-sm font-semibold text-indigo-700 underline">Unduh template Excel</a>
+                    <a href={studentTemplateUrl} className="mt-3 inline-block text-sm font-semibold text-indigo-700 underline">Unduh template Excel</a>
                     <label className="mt-5 block text-sm font-medium text-slate-700">File Excel (.xlsx atau .xls)<input required type="file" accept=".xlsx,.xls" onChange={(event) => upload.setData('file', event.target.files?.[0] || null)} className="mt-2 block w-full rounded-lg border border-slate-300 p-2 text-sm" /><InputError message={upload.errors.file} /></label>
                     <InputError message={upload.errors.school_id} />
                     {upload.progress && <p className="mt-3 text-sm text-indigo-700">Mengunggah {upload.progress.percentage}%</p>}

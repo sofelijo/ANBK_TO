@@ -8,6 +8,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
+use Inertia\Testing\AssertableInertia as Assert;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
@@ -138,7 +139,13 @@ class SchoolStudentManagementTest extends TestCase
     public function test_template_places_nisn_before_name_and_password_and_keeps_identifiers_as_text(): void
     {
         [, $operator] = $this->operator();
-        $this->actingAs($operator)->get(route('school.students.template'))->assertOk()->assertDownload('template-siswa-toa.xlsx');
+        $this->actingAs($operator)->get(route('school.students.index'))
+            ->assertInertia(fn (Assert $page) => $page->where('studentTemplateUrl', route('school.students.template', [
+                'v' => substr(hash_file('sha256', resource_path('templates/template-siswa-toa.xlsx')), 0, 12),
+            ])));
+        $response = $this->get(route('school.students.template'))->assertOk()->assertDownload('template-siswa-toa.xlsx');
+        $this->assertStringContainsString('no-store', $response->headers->get('Cache-Control'));
+        $response->assertHeader('Pragma', 'no-cache')->assertHeader('Expires', '0');
         $workbook = IOFactory::load(resource_path('templates/template-siswa-toa.xlsx'));
         $sheet = $workbook->getSheetByName('Siswa');
         $this->assertSame([['nisn', 'nama', 'password']], $sheet->rangeToArray('B5:D5'));

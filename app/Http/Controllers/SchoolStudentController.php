@@ -88,6 +88,9 @@ class SchoolStudentController extends Controller
                 'inactive' => (clone $baseQuery)->where('is_active', false)->whereNotNull('approved_at')->count(),
             ],
             'importResult' => $request->session()->get('student_import_result'),
+            'studentTemplateUrl' => route('school.students.template', [
+                'v' => substr(hash_file('sha256', resource_path('templates/template-siswa-toa.xlsx')), 0, 12),
+            ]),
         ]);
     }
 
@@ -102,7 +105,11 @@ class SchoolStudentController extends Controller
 
     public function template(): BinaryFileResponse
     {
-        return response()->download(resource_path('templates/template-siswa-toa.xlsx'), 'template-siswa-toa.xlsx');
+        return response()->download(resource_path('templates/template-siswa-toa.xlsx'), 'template-siswa-toa.xlsx', [
+            'Cache-Control' => 'private, no-store, no-cache, must-revalidate',
+            'Pragma' => 'no-cache',
+            'Expires' => '0',
+        ]);
     }
 
     public function import(Request $request, SchoolStudentImport $importer, AuditLogger $auditLogger): RedirectResponse
