@@ -15,7 +15,9 @@ use App\Services\AttemptQuestionSelector;
 use App\Services\BundleQuestionSelector;
 use App\Services\QuestionOrderService;
 use App\Services\QuestionSnapshotService;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Validation\ValidationException;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -155,14 +157,14 @@ class BundleQuestionOrderTest extends TestCase
     {
         [, , , $questions, $groups] = $this->scenario();
         $questions['A2']->update(['difficulty' => 2]);
-        $candidates = new \Illuminate\Database\Eloquent\Collection([$questions['A3'], $questions['A2'], $questions['A1']]);
+        $candidates = new Collection([$questions['A3'], $questions['A2'], $questions['A1']]);
         $rows = [
             ['competency_id' => $questions['A1']->competency_id, 'type' => 'single_choice', 'difficulty' => 1, 'count' => 2],
             ['competency_id' => $questions['A1']->competency_id, 'type' => 'single_choice', 'difficulty' => 2, 'count' => 1],
         ];
         $selected = app(BundleQuestionSelector::class)->select($candidates, 3, $rows, 'blueprint');
         $this->assertSame($groups[0], $selected->pluck('id')->all());
-        $this->expectException(\Illuminate\Validation\ValidationException::class);
+        $this->expectException(ValidationException::class);
         app(BundleQuestionSelector::class)->select($candidates, 2);
     }
 

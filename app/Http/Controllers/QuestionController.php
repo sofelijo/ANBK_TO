@@ -161,7 +161,11 @@ class QuestionController extends Controller
                             ->whereLike('result_payload->title', $pattern)
                             ->orWhereLike('result_payload->story', $pattern)
                             ->orWhereLike('request_payload->theme', $pattern))
-                        ->orWhereHas('bundleQuestions', fn ($bundleQuestion) => $bundleQuestion
+                        ->orWhere(fn ($storyBundle) => $storyBundle
+                            ->whereHas('storyGeneration', fn ($generation) => $generation
+                                ->where(fn ($format) => $format->where('request_payload->format', '!=', 'direct')
+                                    ->orWhereNull('request_payload->format')))
+                            ->whereHas('bundleQuestions', fn ($bundleQuestion) => $bundleQuestion
                             ->where('status', $showArchived ? '=' : '!=', QuestionStatus::Archived)
                             ->when(! $request->user()->hasRole(UserRole::Admin), fn ($visible) => $visible
                                 ->where(fn ($visibility) => $visibility
@@ -170,7 +174,7 @@ class QuestionController extends Controller
                             ->where(fn ($content) => $content
                                 ->whereLike('title', $pattern)
                                 ->orWhereLike('prompt', $pattern)
-                                ->orWhereLike('stimulus', $pattern))));
+                                ->orWhereLike('stimulus', $pattern)))));
                 }
             })
             ->when($request->string('status')->toString(), function ($query, string $status) {

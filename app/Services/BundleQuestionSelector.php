@@ -18,8 +18,8 @@ class BundleQuestionSelector
                 return 0;
             }
             foreach ($rows as $index => $row) {
-                if ((int) $row['competency_id'] === $question->competency_id
-                    && ($mode !== 'blueprint' || ($row['type'] === $question->type->value && (int) $row['difficulty'] === $question->difficulty))) {
+                if ((int) $row['competency_id'] === (int) $question->competency_id
+                    && ($mode !== 'blueprint' || ($row['type'] === $question->type->value && (int) $row['difficulty'] === (int) $question->difficulty))) {
                     return $index;
                 }
             }
