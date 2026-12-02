@@ -426,17 +426,17 @@ class AssessmentController extends Controller
         $this->ensureDraftsAccessible($request, $assessment);
         $assessment->load(['questions.options', 'questions.competency.subject']);
         abort_if($assessment->questions->isEmpty(), 409, 'Tambahkan soal sebelum membuka pratinjau siswa.');
-        $contentVersion = hash('sha256', json_encode([
-            'title' => $assessment->title,
-            'duration' => $assessment->duration_minutes,
-            'settings' => $assessment->settings,
-            'questions' => $assessment->questions->map(fn (Question $question): array => [
+        // Resume a trial until the package's own published copy changes. Edits
+        // to bank questions or shuffle settings must not reset an active trial.
+        $contentVersion = hash('sha256', json_encode(
+            $assessment->questions->map(fn (Question $question): array => [
                 'id' => $question->id,
                 'position' => $question->pivot->position,
                 'points' => $question->pivot->points,
-                'snapshot' => $snapshotService->forQuestion($question),
+                'snapshot' => $question->pivot->snapshot,
             ])->all(),
-        ], JSON_THROW_ON_ERROR));
+            JSON_THROW_ON_ERROR,
+        ));
         $previews = collect($request->session()->get('assessment_previews', []))
             ->filter(fn (array $entry): bool => ($entry['expires_at'] ?? 0) > now()->timestamp);
         if (! $request->boolean('restart')) {
