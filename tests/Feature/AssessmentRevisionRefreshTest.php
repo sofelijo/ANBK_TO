@@ -27,12 +27,12 @@ class AssessmentRevisionRefreshTest extends TestCase
         $snapshot = $snapshots->build($original);
         $assessment->questions()->attach($original->id, ['position' => 3, 'points' => 5, 'snapshot' => json_encode($snapshot)]);
         $assessment->update(['settings' => ['candidate_question_ids' => [$original->id], 'selection_mode' => 'manual']]);
-        $attempts = collect(['in_progress', 'submitted'])->map(function ($status) use ($assessment, $admin, $original, $snapshot) {
+        $attempts = collect(['in_progress', 'submitted'])->map(function ($status) use ($assessment, $original, $snapshot) {
             $student = User::factory()->create(['role' => UserRole::Student]);
             $attempt = Attempt::create([
                 'public_id' => (string) Str::uuid(), 'assessment_id' => $assessment->id,
                 'user_id' => $student->id, 'status' => $status, 'started_at' => now(),
-                'score' => $status === 'submitted' ? 5 : null,
+                'score' => $status === 'submitted' ? 5 : 0,
             ]);
             $attempt->questions()->attach($original->id, ['position' => 3, 'points' => 5, 'snapshot' => json_encode($snapshot)]);
 
