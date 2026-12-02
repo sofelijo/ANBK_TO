@@ -79,7 +79,9 @@ export default function Index({ assessments, schedules, scheduleSummaries, sessi
     const selectedAssessment = assessments.find((assessment) => assessment.id === data.assessment_id);
     const [bookingModalOpen, setBookingModalOpen] = useState(false);
     const [configurationOpen, setConfigurationOpen] = useState(false);
-    const [infoAssessmentId, setInfoAssessmentId] = useState(0);
+    const infoAssessments = Array.from(new Map(schedules.map((schedule) => [schedule.assessment.id, schedule.assessment])).values()).sort((a, b) => a.title.localeCompare(b.title, 'id'));
+    const [infoAssessmentId, setInfoAssessmentId] = useState(infoAssessments[0]?.id ?? 0);
+    const selectedInfoAssessmentId = infoAssessments.find((assessment) => assessment.id === infoAssessmentId)?.id ?? infoAssessments[0]?.id ?? 0;
     const [infoSchoolNpsn, setInfoSchoolNpsn] = useState('');
     const [infoDate, setInfoDate] = useState('');
     const [infoStatus, setInfoStatus] = useState('');
@@ -87,7 +89,7 @@ export default function Index({ assessments, schedules, scheduleSummaries, sessi
         const started = new Date(schedule.starts_at).getTime() <= currentTime;
         const ended = new Date(schedule.ends_at).getTime() <= currentTime;
         const status = ended ? 'ended' : started ? 'ongoing' : 'upcoming';
-        return (!infoAssessmentId || schedule.assessment.id === infoAssessmentId)
+        return (schedule.assessment.id === selectedInfoAssessmentId)
             && (!infoSchoolNpsn || schedule.school_npsn === infoSchoolNpsn)
             && (!infoDate || schedule.scheduled_date.slice(0, 10) === infoDate)
             && (!infoStatus || status === infoStatus);
@@ -99,8 +101,7 @@ export default function Index({ assessments, schedules, scheduleSummaries, sessi
         groups.set(key, group);
         return groups;
     }, new Map<string, Schedule[]>()).entries());
-    const infoAssessments = Array.from(new Map(schedules.map((schedule) => [schedule.assessment.id, schedule.assessment])).values()).sort((a, b) => a.title.localeCompare(b.title, 'id'));
-    const infoSummaries = scheduleSummaries.filter((summary) => (!infoAssessmentId || summary.assessment_id === infoAssessmentId) && (!infoSchoolNpsn || summary.school_npsn === infoSchoolNpsn));
+    const infoSummaries = scheduleSummaries.filter((summary) => (summary.assessment_id === selectedInfoAssessmentId) && (!infoSchoolNpsn || summary.school_npsn === infoSchoolNpsn));
     const capacityForm = useForm({ student_capacity: capacity.studentsPerSession });
     const durationForm = useForm({
         session_duration_minutes: capacity.sessionDurationMinutes,
@@ -247,11 +248,11 @@ export default function Index({ assessments, schedules, scheduleSummaries, sessi
                             <h2 className="font-semibold text-slate-900">{canChooseNpsn ? 'Pantauan sesi yang sudah diambil' : 'Sesi yang diambil sekolah'}</h2>
                             {canChooseNpsn && <button type="button" onClick={() => router.reload({ only: ['schedules', 'scheduleSummaries', 'sessionUsage'] })} className="rounded-lg border border-indigo-200 px-3 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-50">Perbarui data</button>}
                         </div>
-                        <p className="mt-1 text-sm text-slate-500">Cek paket, tanggal, jam sesi, kuota sekolah, dan peserta yang sudah masuk.</p>
+                        <p className="mt-1 text-sm text-slate-500">Pilih paket soal untuk melihat tanggal, jam sesi, kuota sekolah, dan peserta yang sudah masuk pada paket tersebut.</p>
                         <div className={`mt-4 grid gap-4 ${canChooseNpsn ? 'sm:grid-cols-2 lg:grid-cols-4' : ''}`}>
                             <label className="text-sm font-medium text-slate-700">Paket ujian
-                                <select value={infoAssessmentId} onChange={(event) => { setInfoAssessmentId(Number(event.target.value)); setExpandedScheduleId(null); }} className="mt-1 block w-full rounded-lg border-slate-300">
-                                    <option value={0}>Semua paket yang diambil</option>
+                                <select value={selectedInfoAssessmentId} disabled={infoAssessments.length === 0} onChange={(event) => { setInfoAssessmentId(Number(event.target.value)); setExpandedScheduleId(null); }} className="mt-1 block w-full rounded-lg border-slate-300">
+                                    {infoAssessments.length === 0 && <option value={0}>Belum ada paket yang diambil</option>}
                                     {infoAssessments.map((assessment) => <option key={assessment.id} value={assessment.id}>{assessment.title}</option>)}
                                 </select>
                             </label>
@@ -272,7 +273,7 @@ export default function Index({ assessments, schedules, scheduleSummaries, sessi
                                 </label>
                             </>}
                         </div>
-                        {canChooseNpsn && <button type="button" onClick={() => { setInfoAssessmentId(0); setInfoSchoolNpsn(''); setInfoDate(''); setInfoStatus(''); setExpandedScheduleId(null); }} className="mt-3 text-sm font-semibold text-indigo-700 hover:text-indigo-500">Reset filter</button>}
+                        {canChooseNpsn && <button type="button" onClick={() => { setInfoSchoolNpsn(''); setInfoDate(''); setInfoStatus(''); setExpandedScheduleId(null); }} className="mt-3 text-sm font-semibold text-indigo-700 hover:text-indigo-500">Reset filter</button>}
                         <div className="mt-5 grid gap-3 sm:grid-cols-3">
                             <div className="rounded-xl bg-indigo-50 p-4"><p className="text-xs text-indigo-700">{canChooseNpsn ? 'Sesi terambil · tanggal & nomor sesi' : 'Sesi diambil'}</p><p className="mt-1 text-2xl font-bold text-indigo-900">{canChooseNpsn ? bookedSessions.length : schoolSchedules.length}</p>{canChooseNpsn && <p className="mt-1 text-xs text-indigo-700">{schoolSchedules.length} booking sekolah sesuai filter</p>}</div>
                             <div className="rounded-xl bg-emerald-50 p-4"><p className="text-xs text-emerald-700">Total kuota sekolah</p><p className="mt-1 text-2xl font-bold text-emerald-900">{schoolSchedules.reduce((total, schedule) => total + schedule.student_count, 0).toLocaleString('id-ID')}</p></div>
