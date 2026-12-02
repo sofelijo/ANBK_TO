@@ -92,7 +92,13 @@ digabungkan atau diubah oleh migration.
 
 1. Menu TOA di portal admin membuka `/auth/sso/admin/redirect` di TOA.
    Tombol **Masuk dengan akun Admin Sudin** di halaman login TOA menggunakan
-   endpoint yang sama. Pengguna yang sudah login TOA perlu logout untuk berganti akun.
+   endpoint yang sama. Endpoint ini menerima pengguna yang sudah login TOA,
+   mengakhiri sesi TOA lama, lalu selalu menjalankan SSO ulang. Setelah berganti
+   akun di Admin Sudin, cukup klik menu TOA di portal; tidak perlu logout TOA
+   secara manual. Identitas sekolah mengikuti hasil pertukaran SSO baru.
+   Jika pertukaran gagal, pengguna tetap keluar dari akun TOA lama dan mendapat
+   pesan di halaman login. Membuka tab Dashboard TOA yang sudah ada saja tidak
+   menjalankan SSO ulang; masuk kembali melalui menu portal untuk berganti akun.
 2. TOA membuat state dan PKCE verifier acak di sesi, berlaku 10 menit. Browser
    diarahkan ke `/auth/sso/toa/authorize` di admin. Verifier dan secret tidak ikut URL.
 3. Admin memeriksa akun sekolah yang disetujui dan NPSN, lalu mengarahkan kembali
@@ -159,7 +165,9 @@ php artisan test --compact
 npm run build
 ```
 
-Uji pada browser setelah deployment: login sekolah di admin → buka TOA → operator
-masuk pada sekolah yang sesuai. Logout TOA, lalu ulangi dan pastikan tidak ada
-akun duplikat. Pastikan login biasa tetap tersedia. Login yang gagal menampilkan
+Uji pada browser setelah deployment: login sekolah A di admin → buka TOA → operator
+masuk pada sekolah A. Tanpa logout TOA, ganti akun di Admin Sudin ke sekolah B,
+lalu klik menu TOA di portal dan pastikan Dashboard menampilkan sekolah B.
+Ulangi untuk akun yang sama dan pastikan tidak ada akun duplikat. Pastikan login
+biasa tetap tersedia. Login yang gagal menampilkan
 pesan pada halaman login TOA tanpa membocorkan kode atau detail server.

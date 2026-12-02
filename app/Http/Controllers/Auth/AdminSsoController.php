@@ -18,7 +18,11 @@ class AdminSsoController extends Controller
     {
         abort_unless($sso->enabled(), 503, 'Login melalui admin belum diaktifkan.');
 
-        $request->session()->regenerate();
+        // Never carry the previous school's identity or session data into a
+        // portal login. A failed exchange must not fall back to that account.
+        Auth::guard('web')->logout();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
         $state = $this->randomToken();
         $verifier = $this->randomToken();
         $request->session()->put('admin_sso', [

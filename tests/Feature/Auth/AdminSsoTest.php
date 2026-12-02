@@ -157,6 +157,99 @@ class AdminSsoTest extends TestCase
         $this->get(route('dashboard'))->assertOk();
     }
 
+    public function test_portal_entry_switches_to_the_new_school_without_manual_logout(): void
+    {
+        $this->mockIdentity();
+        $this->exchange()->assertRedirect(route('dashboard'));
+        $previous = Auth::user();
+        $oldSessionId = session()->getId();
+        $this->withSession(['pending_school_id' => $previous->school_id, 'url.intended' => '/old-school']);
+
+        $this->get(route('admin-sso.redirect'))
+            ->assertRedirectContains('https://admin.sudindikju2.com/auth/sso/toa/authorize?')
+            ->assertSessionMissing('admin_sso_user_id')
+            ->assertSessionMissing('pending_school_id')
+            ->assertSessionMissing('url.intended');
+        $this->assertGuest();
+        $this->assertNotSame($oldSessionId, session()->getId());
+        $this->pending = session('admin_sso');
+
+        $identity = $this->identity();
+        $identity['user'] = ['id' => 8, 'sub' => 'dashboard:8', 'name' => 'Operator Sekolah Kedua', 'email' => 'second@example.test', 'role' => 'operator'];
+        $identity['school']['npsn'] = '00876543';
+        $identity['school']['name'] = 'SD Uji Kedua';
+        $identity['school']['source_id'] = 11;
+        $this->mockIdentity($identity);
+        $this->finishCallback()->assertRedirect(route('dashboard'));
+
+        $current = Auth::user();
+        $this->assertNotSame($previous->id, $current->id);
+        $this->assertSame('00876543', $current->school->npsn);
+        $this->assertSame($current->id, session('admin_sso_user_id'));
+        $this->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page
+            ->where('auth.user.id', $current->id)
+            ->where('school.npsn', '00876543'));
+        $this->assertSame('00123456', $previous->fresh()->school->npsn);
+        $this->assertDatabaseCount('users', 2);
+        $this->assertDatabaseCount('schools', 2);
+    }
+
+    public function test_failed_account_switch_cannot_restore_the_previous_operator(): void
+    {
+        $this->mockIdentity();
+        $this->exchange()->assertRedirect(route('dashboard'));
+        $this->get(route('admin-sso.redirect'))->assertRedirect();
+        $this->pending = session('admin_sso');
+        $identity = $this->identity();
+        $identity['school']['active'] = false;
+        $this->mockIdentity($identity);
+
+        $this->finishCallback()->assertRedirect(route('login'))
+            ->assertSessionHasErrors('sso')
+            ->assertSessionMissing('admin_sso_user_id');
+        $this->assertGuest();
+        $this->get(route('dashboard'))->assertRedirect(route('login'));
+        $this->assertDatabaseCount('users', 1);
+    }
+
+    public function test_portal_entry_for_the_same_identity_reuses_the_existing_account(): void
+    {
+        $this->mockIdentity();
+        $this->exchange()->assertRedirect(route('dashboard'));
+        $id = Auth::id();
+
+        $this->get(route('admin-sso.redirect'))->assertRedirect();
+        $this->pending = session('admin_sso');
+        $this->finishCallback()->assertRedirect(route('dashboard'));
+
+        $this->assertSame($id, Auth::id());
+        $this->assertDatabaseCount('users', 1);
+        $this->assertDatabaseCount('external_identities', 1);
+        $this->assertDatabaseCount('schools', 1);
+    }
+
+    public function test_legacy_operator_session_can_start_a_fresh_portal_login(): void
+    {
+        $operator = User::factory()->create(['role' => UserRole::Operator]);
+        $this->actingAs($operator)->withSession(['admin_sso_user_id' => null])
+            ->get(route('admin-sso.redirect'))
+            ->assertRedirectContains('https://admin.sudindikju2.com/auth/sso/toa/authorize?')
+            ->assertSessionHas('admin_sso')
+            ->assertSessionMissing('admin_sso_user_id');
+        $this->assertGuest();
+    }
+
+    public function test_portal_entry_clears_a_previous_student_session(): void
+    {
+        $student = User::factory()->create(['role' => UserRole::Student]);
+        $this->actingAs($student)->withSession(['student_session_version' => 0])
+            ->get(route('admin-sso.redirect'))
+            ->assertRedirectContains('https://admin.sudindikju2.com/auth/sso/toa/authorize?')
+            ->assertSessionMissing('student_session_version')
+            ->assertSessionHas('admin_sso');
+        $this->assertGuest();
+    }
+
     public function test_next_login_reuses_identity_and_preserves_existing_school_settings(): void
     {
         $school = School::create(['npsn' => '00123456', 'name' => 'Nama Lokal', 'settings' => ['admin_whatsapp' => '62812345']]);

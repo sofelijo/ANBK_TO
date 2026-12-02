@@ -13,9 +13,12 @@ use App\Http\Controllers\Auth\StudentAccessController;
 use App\Http\Controllers\Auth\VerifyEmailController;
 use Illuminate\Support\Facades\Route;
 
+// The portal entry point must also accept an existing TOA session so that
+// switching accounts in Admin Sudin starts a fresh SSO exchange.
+Route::get('auth/sso/admin/redirect', [AdminSsoController::class, 'redirect'])
+    ->middleware('throttle:20,1')->name('admin-sso.redirect');
+
 Route::middleware('guest')->group(function () {
-    Route::get('auth/sso/admin/redirect', [AdminSsoController::class, 'redirect'])
-        ->middleware('throttle:20,1')->name('admin-sso.redirect');
     Route::get('auth/sso/admin/callback', [AdminSsoController::class, 'callback'])
         ->middleware('throttle:20,1')->name('admin-sso.callback');
 

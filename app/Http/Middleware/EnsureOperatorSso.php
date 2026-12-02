@@ -12,6 +12,12 @@ class EnsureOperatorSso
 {
     public function handle(Request $request, Closure $next): Response
     {
+        // This controller clears the old session and starts a new exchange,
+        // including when the browser still carries a legacy operator session.
+        if ($request->routeIs('admin-sso.redirect')) {
+            return $next($request);
+        }
+
         $user = $request->user();
         if ($user?->requiresAdminSso()
             && (int) $request->session()->get('admin_sso_user_id') !== (int) $user->id) {
