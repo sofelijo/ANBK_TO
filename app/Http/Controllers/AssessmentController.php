@@ -424,20 +424,31 @@ class AssessmentController extends Controller
         QuestionOrderService $questionOrder,
     ): Response {
         $this->ensureDraftsAccessible($request, $assessment);
+        $assessment->load(['questions.options', 'questions.competency.subject']);
+        abort_if($assessment->questions->isEmpty(), 409, 'Tambahkan soal sebelum membuka pratinjau siswa.');
+        $contentVersion = hash('sha256', json_encode([
+            'title' => $assessment->title,
+            'duration' => $assessment->duration_minutes,
+            'settings' => $assessment->settings,
+            'questions' => $assessment->questions->map(fn (Question $question): array => [
+                'id' => $question->id,
+                'position' => $question->pivot->position,
+                'points' => $question->pivot->points,
+                'snapshot' => $snapshotService->forQuestion($question),
+            ])->all(),
+        ], JSON_THROW_ON_ERROR));
         $previews = collect($request->session()->get('assessment_previews', []))
             ->filter(fn (array $entry): bool => ($entry['expires_at'] ?? 0) > now()->timestamp);
         if (! $request->boolean('restart')) {
             $token = $previews->keys()->last(fn (string $key): bool => $previews[$key]['user_id'] === $request->user()->id
                 && $previews[$key]['assessment_id'] === $assessment->id
+                && ($previews[$key]['content_version'] ?? null) === $contentVersion
                 && isset($previews[$key]['attempt'], $previews[$key]['deadline'])
                 && ! isset($previews[$key]['result']));
             if ($token !== null) {
                 return $this->renderPreview($request, $assessment, $token, $previews[$token]);
             }
         }
-        $assessment->load(['questions.options', 'questions.competency.subject']);
-        abort_if($assessment->questions->isEmpty(), 409, 'Tambahkan soal sebelum membuka pratinjau siswa.');
-
         $settings = $assessment->settings ?? [];
         $previewKey = "assessment-preview:{$assessment->id}";
         $shuffleQuestions = (bool) data_get($settings, 'shuffle_questions', false);
@@ -451,6 +462,7 @@ class AssessmentController extends Controller
         $token = (string) Str::uuid();
         $previews = $previews->take(-9)->all();
         $previews[$token] = [
+            'content_version' => $contentVersion,
             'user_id' => $request->user()->id,
             'assessment_id' => $assessment->id,
             'title' => $assessment->title,

@@ -76,6 +76,31 @@ class AssessmentRevisionRefreshTest extends TestCase
         $this->assertSame($original->id, $assessment->fresh()->questions->sole()->id);
     }
 
+    public function test_try_package_restarts_an_old_preview_after_republishing_with_a_revision(): void
+    {
+        [$admin, $assessment, $original] = $this->scenario();
+        $snapshot = app(QuestionSnapshotService::class)->build($original);
+        $assessment->questions()->attach($original->id, ['position' => 1, 'points' => 1, 'snapshot' => json_encode($snapshot)]);
+        $start = $this->actingAs($admin)->get(route('assessments.preview', $assessment))->assertOk();
+        $oldSaveUrl = $start->viewData('page')['props']['previewSaveUrl'];
+        $oldToken = array_key_last(session('assessment_previews'));
+        // The same package continues the existing trial until its content changes.
+        $same = $this->get(route('assessments.preview', $assessment))->assertOk();
+        $this->assertSame($oldSaveUrl, $same->viewData('page')['props']['previewSaveUrl']);
+
+        $revision = $this->revision($original);
+        $revision->update(['stimulus' => '<!--toa-rich--><p>&nbsp;&nbsp;&nbsp;&nbsp;Stimulus terbaru.</p>']);
+        $this->post(route('assessments.unpublish', $assessment))->assertSessionHasNoErrors();
+        $this->post(route('assessments.publish', $assessment))->assertSessionHasNoErrors();
+        $updated = $this->get(route('assessments.preview', $assessment))->assertOk();
+        $props = $updated->viewData('page')['props'];
+        $this->assertNotSame($oldSaveUrl, $props['previewSaveUrl']);
+        $this->assertSame($revision->id, $props['attempt']['questions'][0]['id']);
+        $this->assertSame($revision->stimulus, $props['attempt']['questions'][0]['stimulus']);
+        $this->assertSame('Stimulus lama.', session("assessment_previews.{$oldToken}.questions.0.snapshot.stimulus"));
+        $this->assertDatabaseCount('attempts', 0);
+    }
+
     public function test_publish_failure_rolls_back_replacements(): void
     {
         [$admin, $assessment, $original] = $this->scenario();
