@@ -168,6 +168,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
 
     Route::middleware('role:admin')->group(function () {
+        Route::post('/admin/school-subdistricts/{school}/sync', [SchoolSubdistrictController::class, 'sync'])->name('admin.school-subdistricts.sync');
         Route::get('/admin/school-subdistricts', [SchoolSubdistrictController::class, 'index'])->name('admin.school-subdistricts.index');
         Route::patch('/admin/school-subdistricts/{school}', [SchoolSubdistrictController::class, 'update'])->name('admin.school-subdistricts.update');
         Route::delete('/admin/assessments/{assessment}/attempts', AttemptDeletionController::class)

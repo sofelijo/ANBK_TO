@@ -26,7 +26,7 @@ AI hanya digunakan untuk pembuatan konten, review, chatbot belajar, dan ringkasa
 
 ## Fitur Utama
 
-- Multi-sekolah berdasarkan NPSN.
+- Multi-sekolah berdasarkan NPSN. Nama sementara dan kecamatan yang belum terisi dilengkapi dari direktori Admin Sudin saat pendaftaran dan setiap jam. Admin dapat mencoba ulang dari halaman Kecamatan Sekolah. Pencocokan memakai NPSN persis; data yang sudah diisi tidak ditimpa, dan gangguan sumber tidak menghapus data. Jalankan `php artisan schools:sync-admin-directory` untuk melengkapi data lama tanpa menunggu operator login SSO.
 - Login siswa menggunakan NISN; akun baru dari operator memakai password yang ditentukan saat pembuatan akun. Akun siswa lama tetap kompatibel.
 - Registrasi guru dengan persetujuan admin sekolah.
 - Empat peran terpisah: admin, operator sekolah, guru, dan siswa. Operator mengelola data sekolah, melihat data siswa sesuai NPSN, serta mengklaim jadwal try out.

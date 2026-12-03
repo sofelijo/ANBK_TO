@@ -13,3 +13,5 @@ Schedule::command('attempts:submit-expired')->everyMinute()->withoutOverlapping(
 Schedule::command('schedules:send-reminders')->everyFiveMinutes()->withoutOverlapping();
 
 Schedule::command('attempts:retry-grading')->everyMinute()->withoutOverlapping(5);
+
+Schedule::command('schools:sync-admin-directory')->hourly()->withoutOverlapping();

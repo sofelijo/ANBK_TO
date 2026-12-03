@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\School;
 use App\Models\User;
 use App\Notifications\ActionNotification;
+use App\Services\AdminSchoolDirectoryService;
 use App\Services\NotificationAudience;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Http\RedirectResponse;
@@ -43,7 +44,7 @@ class RegisteredUserController extends Controller
      *
      * @throws ValidationException
      */
-    public function store(Request $request, NotificationAudience $audience): RedirectResponse
+    public function store(Request $request, NotificationAudience $audience, AdminSchoolDirectoryService $directory): RedirectResponse
     {
         if ($request->string('account_type')->toString() === UserRole::Operator->value) {
             throw ValidationException::withMessages(['account_type' => User::OPERATOR_SSO_MESSAGE]);
@@ -92,6 +93,10 @@ class RegisteredUserController extends Controller
             ['npsn' => $npsn],
             ['name' => "Sekolah NPSN {$npsn}"]
         );
+
+        if ($school->wasRecentlyCreated || $school->subdistrict === null) {
+            $directory->sync($school);
+        }
 
         $role = UserRole::from($data['account_type']);
 

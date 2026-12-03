@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\School;
+use App\Services\AdminSchoolDirectoryService;
 use App\Services\AuditLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -20,6 +21,18 @@ class SchoolSubdistrictController extends Controller
                 ->paginate(25, ['id', 'name', 'npsn', 'subdistrict'])->withQueryString(),
             'subdistricts' => School::SUBDISTRICTS,
         ]);
+    }
+
+    public function sync(Request $request, School $school, AdminSchoolDirectoryService $directory): RedirectResponse
+    {
+        $status = $directory->sync($school, $request->user()->id);
+
+        return match ($status) {
+            'updated' => back()->with('success', 'Data sekolah berhasil dilengkapi dari Admin Sudin.'),
+            'unchanged' => back()->with('success', 'Data sekolah sudah sesuai atau kecamatan belum tersedia di Admin Sudin.'),
+            'not_found' => back()->with('error', 'NPSN ini tidak ditemukan di direktori Admin Sudin. Periksa NPSN pada Data Sekolah.'),
+            default => back()->with('error', 'Direktori Admin Sudin belum dapat dihubungi. Silakan coba lagi.'),
+        };
     }
 
     public function update(Request $request, School $school, AuditLogger $auditLogger): RedirectResponse

@@ -171,3 +171,9 @@ lalu klik menu TOA di portal dan pastikan Dashboard menampilkan sekolah B.
 Ulangi untuk akun yang sama dan pastikan tidak ada akun duplikat. Pastikan login
 biasa tetap tersedia. Login yang gagal menampilkan
 pesan pada halaman login TOA tanpa membocorkan kode atau detail server.
+
+## Kelengkapan sekolah dari direktori Admin Sudin
+
+TOA memakai endpoint publik `GET /portal/api/schools/search?q=<NPSN>` pada issuer Admin Sudin untuk melengkapi sekolah lama yang masih bernama `Sekolah NPSN ...` atau belum memiliki kecamatan. Hasil wajib memiliki NPSN yang sama persis. Nama yang sudah diisi serta kecamatan yang valid dipertahankan. API tidak memerlukan kode login atau kata sandi sekolah. Sinkronisasi hanya aktif bila integrasi Admin Sudin sudah dikonfigurasi.
+
+Sinkronisasi berjalan saat sekolah dibuat melalui pendaftaran, setiap jam melalui scheduler, dan melalui tombol **Sinkronkan dari Admin Sudin** pada halaman admin Kecamatan Sekolah. Untuk perbaikan data lama jalankan `php artisan schools:sync-admin-directory`. Perubahan dicatat sebagai `school.synced_from_admin_directory`; gangguan API dan NPSN yang tidak ditemukan tidak mengubah data. Popup wajib melengkapi kecamatan tetap berlaku jika kecamatan belum tersedia dari sumber.
