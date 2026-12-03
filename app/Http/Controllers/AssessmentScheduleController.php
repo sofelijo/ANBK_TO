@@ -11,6 +11,7 @@ use App\Models\School;
 use App\Models\User;
 use App\Notifications\ActionNotification;
 use App\Services\AssessmentScheduleCapacityService;
+use App\Services\AssessmentSpecialDayService;
 use App\Services\AuditLogger;
 use App\Services\NotificationAudience;
 use App\Services\SchoolAssessmentQuotaService;
@@ -112,6 +113,7 @@ class AssessmentScheduleController extends Controller
                     'allowed_schedule_dates' => data_get($assessment->settings, 'allowed_schedule_dates', []),
                 ]),
             'schedules' => $schedules,
+            'specialDays' => app(AssessmentSpecialDayService::class)->days(),
             'scheduleSummaries' => $scheduleSummaries,
             'sessionUsage' => $sessionUsage,
             'defaultStudentCount' => max(1, $defaultStudentCount),
@@ -207,6 +209,9 @@ class AssessmentScheduleController extends Controller
 
         $schedule = DB::transaction(function () use ($capacityService, $quotaService, $assessment, $data, $date, $startsAt, $endsAt, $request): AssessmentSchedule {
             $capacityService->lockCapacitySetting();
+            if (($reason = app(AssessmentSpecialDayService::class)->unavailableReason($data['scheduled_date'], $assessment->id)) !== null) {
+                throw ValidationException::withMessages(['scheduled_date' => $reason]);
+            }
             if (AssessmentSchedule::query()
                 ->where('assessment_id', $data['assessment_id'])
                 ->whereDate('scheduled_date', $date)
@@ -273,6 +278,47 @@ class AssessmentScheduleController extends Controller
             });
 
         return back()->with('success', "Jadwal NPSN {$data['school_npsn']} untuk {$data['student_count']} siswa berhasil dibuat.");
+    }
+
+    public function updateSpecialDays(Request $request, AssessmentScheduleCapacityService $capacityService, AuditLogger $auditLogger): RedirectResponse
+    {
+        $data = $request->validate([
+            'special_days' => ['present', 'array', 'max:366'],
+            'special_days.*' => ['required', 'array:date,assessment_ids'],
+            'special_days.*.date' => ['required', 'date_format:Y-m-d', 'distinct'],
+            'special_days.*.assessment_ids' => ['required', 'array', 'min:1'],
+            'special_days.*.assessment_ids.*' => [
+                'required', 'integer',
+                Rule::exists('assessments', 'id')->where(fn ($query) => $query->where('settings->type', Assessment::TYPE_TOGETHER)),
+            ],
+        ]);
+        $days = collect($data['special_days'])->map(fn (array $day): array => [
+            'date' => $day['date'],
+            'assessment_ids' => array_values(array_unique(array_map('intval', $day['assessment_ids']))),
+        ])->sortBy('date')->values()->all();
+
+        DB::transaction(function () use ($request, $capacityService, $auditLogger, $days): void {
+            $capacityService->lockCapacitySetting();
+            foreach ($days as $day) {
+                $conflict = AssessmentSchedule::query()
+                    ->whereDate('scheduled_date', $day['date'])
+                    ->where('ends_at', '>', now())
+                    ->whereNotIn('assessment_id', $day['assessment_ids'])
+                    ->with('assessment:id,title')->first();
+                if ($conflict) {
+                    throw ValidationException::withMessages([
+                        'special_days' => "Tanggal {$day['date']} masih memiliki booking paket {$conflict->assessment->title}. Sesuaikan booking atau izinkan paket tersebut terlebih dahulu.",
+                    ]);
+                }
+            }
+            $setting = ApplicationSetting::query()->updateOrCreate(
+                ['key' => AssessmentSpecialDayService::SETTINGS_KEY],
+                ['value' => json_encode($days, JSON_THROW_ON_ERROR)],
+            );
+            $auditLogger->log($request, 'assessment_special_days.updated', $setting, ['special_days' => $days]);
+        });
+
+        return back()->with('success', 'Konfigurasi hari khusus berhasil diperbarui.');
     }
 
     public function updateCapacity(
@@ -513,18 +559,22 @@ class AssessmentScheduleController extends Controller
         return back()->with('success', 'Ambang warna kapasitas tanggal berhasil diperbarui.');
     }
 
-    public function destroy(Request $request, AssessmentSchedule $schedule, NotificationAudience $audience, AssessmentScheduleCapacityService $capacityService): RedirectResponse
+    public function destroy(Request $request, AssessmentSchedule $schedule, NotificationAudience $audience, AssessmentScheduleCapacityService $capacityService, AuditLogger $auditLogger): RedirectResponse
     {
         abort_unless(
             $request->user()->hasRole(UserRole::Admin)
             || $schedule->school_npsn === $request->user()->school()->value('npsn'),
             404,
         );
+        if ($request->has('student_count')) {
+            abort_unless($request->user()->hasRole(UserRole::Admin), 403);
+        }
+        $data = $request->validate(['student_count' => ['sometimes', 'required', 'integer', 'min:1']]);
         $schedule->loadMissing('assessment:id,title,grade_level');
         $students = $audience->studentsForSchedule($schedule);
         $assessmentTitle = $schedule->assessment->title;
         $scheduleId = $schedule->id;
-        DB::transaction(function () use ($request, $schedule, $capacityService): void {
+        $remaining = DB::transaction(function () use ($request, $schedule, $capacityService, $auditLogger, $data): int {
             $capacityService->lockCapacitySetting();
             $locked = AssessmentSchedule::lockForUpdate()->findOrFail($schedule->id);
             if ($request->user()->hasRole(UserRole::Operator)
@@ -533,20 +583,41 @@ class AssessmentScheduleController extends Controller
                     'schedule' => 'Sesi yang sudah dimulai atau memiliki peserta tidak dapat dihapus. Ajukan tambahan kuota kepada admin jika membutuhkan sesi pengganti.',
                 ]);
             }
-            $locked->delete();
+            $removed = (int) ($data['student_count'] ?? $locked->student_count);
+            if ($removed > $locked->student_count) {
+                throw ValidationException::withMessages(['student_count' => 'Jumlah yang dihapus melebihi kuota booking saat ini. Muat ulang detail sesi.']);
+            }
+            $remaining = $locked->student_count - $removed;
+            if ($remaining > 0 && $remaining < $locked->attempts()->count()) {
+                throw ValidationException::withMessages(['student_count' => 'Sisa kuota tidak boleh kurang dari jumlah peserta yang sudah masuk.']);
+            }
+            $auditLogger->log($request, 'assessment_schedule.quota_removed', $locked, [
+                'previous_student_count' => $locked->student_count,
+                'removed_student_count' => $removed,
+                'student_count' => $remaining,
+            ]);
+            if ($remaining === 0) {
+                $locked->delete();
+            } else {
+                $locked->update(['student_count' => $remaining]);
+            }
+
+            return $remaining;
         });
 
         $audience->send(
             $students,
             new ActionNotification(
-                'Jadwal try out dibatalkan',
-                "Jadwal {$assessmentTitle} telah dibatalkan oleh pengelola sekolah.",
+                $remaining === 0 ? 'Jadwal try out dibatalkan' : 'Kuota jadwal try out diperbarui',
+                $remaining === 0
+                    ? "Jadwal {$assessmentTitle} telah dibatalkan oleh pengelola sekolah."
+                    : "Kuota jadwal {$assessmentTitle} diperbarui menjadi {$remaining} siswa.",
                 route('assessments.index', absolute: false),
                 'warning',
-                "schedule-cancelled:{$scheduleId}",
+                $remaining === 0 ? "schedule-cancelled:{$scheduleId}" : null,
             ),
         );
 
-        return back()->with('success', 'Jadwal berhasil dihapus.');
+        return back()->with('success', $remaining === 0 ? 'Jadwal berhasil dihapus.' : "Kuota booking berhasil dikurangi. Sisa {$remaining} siswa.");
     }
 }

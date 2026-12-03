@@ -15,6 +15,7 @@ use App\Models\Question;
 use App\Models\School;
 use App\Models\User;
 use App\Services\AssessmentScheduleCapacityService;
+use App\Services\AssessmentSpecialDayService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -24,6 +25,163 @@ use Tests\TestCase;
 class AssessmentScheduleWorkflowTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_special_day_overrides_overlapping_package_dates_for_admin_and_operator_bookings(): void
+    {
+        [$operator, $math] = $this->scenario();
+        $this->travelTo(CarbonImmutable::parse('2026-12-03 10:00'));
+        $math->update(['title' => 'MTK A', 'starts_at' => '2026-12-01', 'ends_at' => '2026-12-15']);
+        $indonesian = $math->replicate();
+        $indonesian->title = 'Indonesia A';
+        $indonesian->save();
+        $admin = User::findOrFail($math->created_by);
+        $days = [['date' => '2026-12-07', 'assessment_ids' => [$math->id]]];
+        $this->actingAs($admin)->patch(route('schedules.special-days.update'), ['special_days' => $days])
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame($days, app(AssessmentSpecialDayService::class)->days());
+        $this->assertDatabaseHas('audit_logs', ['action' => 'assessment_special_days.updated']);
+        foreach ([$admin, $operator] as $user) {
+            $this->actingAs($user)->get(route('schedules.index'))->assertInertia(fn (Assert $page) => $page
+                ->where('specialDays', $days));
+            $this->post(route('schedules.store'), [
+                'assessment_id' => $indonesian->id, 'school_npsn' => '22222222',
+                'scheduled_date' => '2026-12-07', 'session_number' => 1, 'student_count' => 1,
+            ])->assertSessionHasErrors('scheduled_date');
+        }
+        $this->assertDatabaseCount('assessment_schedules', 0);
+        $booking = ['school_npsn' => '22222222', 'session_number' => 1, 'student_count' => 1];
+        $this->actingAs($operator)->post(route('schedules.store'), $booking + [
+            'assessment_id' => $math->id, 'scheduled_date' => '2026-12-07',
+        ])->assertSessionHasNoErrors();
+        $this->post(route('schedules.store'), $booking + [
+            'assessment_id' => $indonesian->id, 'scheduled_date' => '2026-12-08',
+        ])->assertSessionHasNoErrors();
+        // Being selected for a special day does not extend the package period.
+        $math->update(['ends_at' => '2026-12-06']);
+        $this->post(route('schedules.store'), array_merge($booking, [
+            'assessment_id' => $math->id, 'scheduled_date' => '2026-12-07', 'session_number' => 2,
+        ]))->assertSessionHasErrors('scheduled_date');
+        $this->assertDatabaseCount('assessment_schedules', 2);
+    }
+
+    public function test_special_days_support_multiple_packages_and_removal(): void
+    {
+        [$operator, $assessment] = $this->scenario();
+        $other = $assessment->replicate();
+        $other->save();
+        $admin = User::findOrFail($assessment->created_by);
+        $days = [['date' => '2026-12-07', 'assessment_ids' => [$assessment->id, $other->id]],
+            ['date' => '2026-12-08', 'assessment_ids' => [$other->id]]];
+        $this->actingAs($admin)->patch(route('schedules.special-days.update'), ['special_days' => $days])
+            ->assertSessionHasNoErrors();
+        $service = app(AssessmentSpecialDayService::class);
+        $this->assertNull($service->unavailableReason('2026-12-07', $assessment->id));
+        $this->assertNull($service->unavailableReason('2026-12-07', $other->id));
+        $this->assertNotNull($service->unavailableReason('2026-12-08', $assessment->id));
+        $this->actingAs($operator)->patch(route('schedules.special-days.update'), ['special_days' => []])->assertForbidden();
+        $this->assertSame($days, $service->days());
+        $this->actingAs($admin)->patch(route('schedules.special-days.update'), ['special_days' => []])
+            ->assertSessionHasNoErrors();
+        $this->assertSame([], $service->days());
+        $this->assertNull($service->unavailableReason('2026-12-08', $assessment->id));
+    }
+
+    public function test_special_days_reject_invalid_dates_and_packages_without_changing_settings(): void
+    {
+        [, $assessment] = $this->scenario();
+        $this->actingAs(User::findOrFail($assessment->created_by));
+        $day = ['date' => '2026-12-07', 'assessment_ids' => [$assessment->id]];
+        $individual = $assessment->replicate();
+        $individual->settings = ['type' => 'individual'];
+        $individual->save();
+        foreach ([
+            [[array_merge($day, ['date' => '2026-02-30'])], 'special_days.0.date'],
+            [[$day, $day], 'special_days.0.date'],
+            [[array_merge($day, ['assessment_ids' => []])], 'special_days.0.assessment_ids'],
+            [[array_merge($day, ['assessment_ids' => [999999]])], 'special_days.0.assessment_ids.0'],
+            [[array_merge($day, ['assessment_ids' => [$individual->id]])], 'special_days.0.assessment_ids.0'],
+        ] as [$days, $error]) {
+            $this->patch(route('schedules.special-days.update'), ['special_days' => $days])->assertSessionHasErrors($error);
+            $this->assertSame([], app(AssessmentSpecialDayService::class)->days());
+        }
+    }
+
+    public function test_special_days_reject_conflicting_bookings_and_preserve_them(): void
+    {
+        [$operator, $assessment] = $this->scenario();
+        $this->travelTo(CarbonImmutable::parse('2026-08-10 10:00'));
+        $schedule = $this->capacityBooking($assessment, $operator, '22222222', 20);
+        $other = $assessment->replicate();
+        $other->save();
+        $this->actingAs(User::findOrFail($assessment->created_by))
+            ->patch(route('schedules.special-days.update'), ['special_days' => [
+                ['date' => $schedule->scheduled_date->format('Y-m-d'), 'assessment_ids' => [$other->id]],
+            ]])->assertSessionHasErrors('special_days');
+        $this->assertSame([], app(AssessmentSpecialDayService::class)->days());
+        $this->assertSame(20, $schedule->fresh()->student_count);
+        $this->assertDatabaseCount('assessment_schedules', 1);
+    }
+
+    public function test_admin_can_remove_part_of_a_school_booking_then_remove_all_remaining_quota(): void
+    {
+        [$operator, $assessment] = $this->scenario();
+        $this->travelTo(CarbonImmutable::parse('2026-08-10 10:00'));
+        $schedule = $this->capacityBooking($assessment, $operator, '22222222', 16);
+        $other = $this->capacityBooking($assessment, $operator, '33333333', 10);
+        $this->actingAs(User::findOrFail($assessment->created_by))
+            ->delete(route('schedules.destroy', $schedule), ['student_count' => 6])
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame(10, $schedule->fresh()->student_count);
+        $this->assertSame(10, $other->fresh()->student_count);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'assessment_schedule.quota_removed', 'auditable_id' => $schedule->id]);
+        $this->get(route('schedules.index'))->assertInertia(fn (Assert $page) => $page
+            ->where('sessionUsage.2026-08-11.1', 20)
+            ->where('schedules.0.session_student_count', 20));
+        $this->delete(route('schedules.destroy', $schedule), ['student_count' => 10])
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertModelMissing($schedule);
+        $this->assertModelExists($other);
+        $this->get(route('schedules.index'))->assertInertia(fn (Assert $page) => $page
+            ->where('sessionUsage.2026-08-11.1', 10));
+    }
+
+    public function test_quota_removal_validates_amount_and_is_restricted_to_admin(): void
+    {
+        [$operator, $assessment] = $this->scenario();
+        $this->travelTo(CarbonImmutable::parse('2026-08-10 10:00'));
+        $schedule = $this->capacityBooking($assessment, $operator, '22222222', 16);
+        $this->actingAs($operator)->delete(route('schedules.destroy', $schedule), ['student_count' => 6])->assertForbidden();
+        $this->actingAs(User::findOrFail($assessment->created_by));
+        foreach ([0, -1, 17, 1.5, 'abc', null] as $count) {
+            $this->delete(route('schedules.destroy', $schedule), ['student_count' => $count])->assertSessionHasErrors('student_count');
+            $this->assertSame(16, $schedule->fresh()->student_count);
+        }
+        // The operator's existing full cancellation flow still works.
+        $this->actingAs($operator)->delete(route('schedules.destroy', $schedule))->assertSessionHasNoErrors();
+        $this->assertModelMissing($schedule);
+    }
+
+    public function test_partial_removal_protects_started_participants_and_full_cancellation_keeps_attempts(): void
+    {
+        [$operator, $assessment, $student] = $this->scenario();
+        $this->travelTo(CarbonImmutable::parse('2026-08-11 06:30'));
+        $schedule = $this->capacityBooking($assessment, $operator, '22222222', 16);
+        $secondStudent = User::query()->where('school_id', $student->school_id)
+            ->where('role', UserRole::Student)->where('id', '!=', $student->id)->firstOrFail();
+        foreach ([$student, $secondStudent] as $participant) {
+            $this->actingAs($participant)->post(route('attempts.start', $assessment))->assertSessionHasNoErrors();
+        }
+        $this->assertSame(2, $schedule->attempts()->count());
+        $this->actingAs(User::findOrFail($assessment->created_by))
+            ->delete(route('schedules.destroy', $schedule), ['student_count' => 15])->assertSessionHasErrors('student_count');
+        $this->assertSame(16, $schedule->fresh()->student_count);
+        $this->delete(route('schedules.destroy', $schedule), ['student_count' => 14])->assertSessionHasNoErrors();
+        $this->assertSame(2, $schedule->fresh()->student_count);
+        $this->delete(route('schedules.destroy', $schedule), ['student_count' => 2])->assertSessionHasNoErrors();
+        $this->assertModelMissing($schedule);
+        $this->assertDatabaseCount('attempts', 2);
+        $this->assertSame(2, Attempt::query()->whereNull('assessment_schedule_id')->count());
+    }
 
     public static function scheduledStartTimes(): array
     {

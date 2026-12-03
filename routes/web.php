@@ -175,6 +175,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             ->name('admin.attempts.destroy');
         Route::patch('/schedules/quota-requests/{quotaRequest}', [ScheduleQuotaRequestController::class, 'review'])->name('schedules.quota.review');
         Route::patch('/schedules/capacity', [AssessmentScheduleController::class, 'updateCapacity'])->name('schedules.capacity.update');
+        Route::patch('/schedules/special-days', [AssessmentScheduleController::class, 'updateSpecialDays'])->name('schedules.special-days.update');
         Route::patch('/schedules/session-duration', [AssessmentScheduleController::class, 'updateSessionDuration'])->name('schedules.duration.update');
         Route::patch('/schedules/availability-thresholds', [AssessmentScheduleController::class, 'updateAvailabilityThresholds'])->name('schedules.thresholds.update');
         Route::get('/admin/teacher-verifications', TeacherVerificationAnalyticsController::class)

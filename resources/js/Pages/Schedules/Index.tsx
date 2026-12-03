@@ -7,6 +7,7 @@ import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { FormEvent, useEffect, useState } from 'react';
 
 type Assessment = { id: number; title: string; grade_level: number; starts_at?: string | null; ends_at?: string | null; allowed_schedule_dates?: string[] };
+type SpecialDay = { date: string; assessment_ids: number[] };
 type Slot = { number: number; label: string };
 type School = { name: string; npsn: string };
 type ScheduleSummary = { assessment_id: number; assessment_title: string; school_npsn: string; session_count: number; student_count: number };
@@ -59,7 +60,7 @@ function addMonths(dateValue: string, months: number): string {
     return `${dateKey(date).slice(0, 7)}-01`;
 }
 
-export default function Index({ schoolQuotas, assessments, schedules, scheduleSummaries, sessionUsage, slots, fridayExcludedSessions, holidays, calendarYears, capacity, schoolNpsn, canChooseNpsn, schools, defaultStudentCount }: { schoolQuotas: SchoolQuota[]; assessments: Assessment[]; schedules: Schedule[]; scheduleSummaries: ScheduleSummary[]; sessionUsage: Record<string, Record<string, number>>; slots: Slot[]; fridayExcludedSessions: number[]; holidays: Record<string, string>; calendarYears: number[]; capacity: { studentsPerSession: number; sessionDurationMinutes: number; sessionCount: number; breakMinutes: number; breakAfterSession: number; daily: number; weekly: number; greenThreshold: number; yellowThreshold: number }; schoolNpsn: string; canChooseNpsn: boolean; schools: School[]; defaultStudentCount: number }) {
+export default function Index({ specialDays, schoolQuotas, assessments, schedules, scheduleSummaries, sessionUsage, slots, fridayExcludedSessions, holidays, calendarYears, capacity, schoolNpsn, canChooseNpsn, schools, defaultStudentCount }: { specialDays: SpecialDay[]; schoolQuotas: SchoolQuota[]; assessments: Assessment[]; schedules: Schedule[]; scheduleSummaries: ScheduleSummary[]; sessionUsage: Record<string, Record<string, number>>; slots: Slot[]; fridayExcludedSessions: number[]; holidays: Record<string, string>; calendarYears: number[]; capacity: { studentsPerSession: number; sessionDurationMinutes: number; sessionCount: number; breakMinutes: number; breakAfterSession: number; daily: number; weekly: number; greenThreshold: number; yellowThreshold: number }; schoolNpsn: string; canChooseNpsn: boolean; schools: School[]; defaultStudentCount: number }) {
     const pageErrors = usePage().props.errors;
     const { data, setData, post, processing, errors, clearErrors } = useForm({
         assessment_id: 0,
@@ -108,6 +109,11 @@ export default function Index({ schoolQuotas, assessments, schedules, scheduleSu
         return groups;
     }, new Map<string, Schedule[]>()).entries());
     const infoSummaries = scheduleSummaries.filter((summary) => (summary.assessment_id === selectedInfoAssessmentId) && (!infoSchoolNpsn || summary.school_npsn === infoSchoolNpsn));
+    const specialDaysForm = useForm<{ special_days: SpecialDay[] }>({ special_days: specialDays });
+    const specialDayErrors = specialDaysForm.errors as Record<string, string>;
+    const updateSpecialDay = (index: number, changes: Partial<SpecialDay>) => {
+        specialDaysForm.setData('special_days', specialDaysForm.data.special_days.map((day, i) => i === index ? { ...day, ...changes } : day));
+    };
     const capacityForm = useForm({ student_capacity: capacity.studentsPerSession });
     const durationForm = useForm({
         session_duration_minutes: capacity.sessionDurationMinutes,
@@ -127,6 +133,13 @@ export default function Index({ schoolQuotas, assessments, schedules, scheduleSu
     const [expandedScheduleId, setExpandedScheduleId] = useState<number | null>(null);
     const [expandedSessionNumber, setExpandedSessionNumber] = useState<number | null>(null);
     const [sessionDetail, setSessionDetail] = useState<{ date: string; number: number } | null>(null);
+    const [removalSchedule, setRemovalSchedule] = useState<Schedule | null>(null);
+    const removalForm = useForm({ student_count: 0 });
+    const openRemoval = (schedule: Schedule) => {
+        removalForm.clearErrors();
+        removalForm.setData('student_count', schedule.student_count);
+        setRemovalSchedule(schedule);
+    };
     const sessionDetailBookings = sessionDetail ? schedules.filter(schedule => schedule.scheduled_date.slice(0, 10) === sessionDetail.date && schedule.session_number === sessionDetail.number) : [];
     const sessionDetailSchools = Array.from(sessionDetailBookings.reduce((groups, schedule) => {
         const bookings = groups.get(schedule.school_npsn) ?? [];
@@ -147,6 +160,8 @@ export default function Index({ schoolQuotas, assessments, schedules, scheduleSu
 
     const unavailableDateReason = (dateValue: string, assessment = selectedAssessment): string | null => {
         if (!assessment && !canChooseNpsn) return 'Pilih paket terlebih dahulu untuk melihat tanggal dan sesi yang tersedia.';
+        const specialDay = specialDays.find((day) => day.date === dateValue);
+        if (assessment && specialDay && !specialDay.assessment_ids.includes(assessment.id)) return 'Hari khusus untuk paket lain. Pilih tanggal atau paket yang diizinkan.';
         if (assessment?.allowed_schedule_dates?.length && !assessment.allowed_schedule_dates.includes(dateValue)) return 'Tanggal ini tidak diizinkan untuk paket yang dipilih.';
         if ((assessment?.starts_at && new Date(`${dateValue}T23:59:59+07:00`) < new Date(assessment.starts_at)) || (assessment?.ends_at && new Date(`${dateValue}T00:00:00+07:00`) >= new Date(assessment.ends_at))) return 'Tanggal berada di luar periode pengerjaan paket.';
         const date = new Date(`${dateValue}T00:00:00`);
@@ -461,12 +476,40 @@ export default function Index({ schoolQuotas, assessments, schedules, scheduleSu
                             </div>
                             <div className="mt-3 divide-y divide-slate-100 border-t border-slate-100">{bookings.map(schedule => <div key={schedule.id} className="flex flex-wrap justify-between gap-2 py-2 text-sm">
                                 <span className="text-slate-700">{schedule.assessment.title} · Kelas {schedule.assessment.grade_level}</span>
-                                <span className="text-slate-600">{schedule.student_count.toLocaleString('id-ID')} kuota · {schedule.participants.length.toLocaleString('id-ID')} sudah masuk</span>
+                                <span className="text-slate-600">{schedule.student_count.toLocaleString('id-ID')} kuota · {schedule.participants.length.toLocaleString('id-ID')} sudah masuk</span><button type="button" onClick={() => openRemoval(schedule)} className="rounded-lg border border-rose-200 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50">Hapus</button>
                             </div>)}</div>
                         </article>)}
                     </div>}
                 </div>
                 <div className="flex justify-end border-t border-slate-200 px-6 py-4"><button type="button" onClick={() => setSessionDetail(null)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Tutup</button></div>
+            </Modal>}
+
+            {canChooseNpsn && <Modal show={removalSchedule !== null} maxWidth="md" closeable={!removalForm.processing} onClose={() => setRemovalSchedule(null)}>
+                <form onSubmit={(event) => {
+                    event.preventDefault();
+                    if (!removalSchedule) return;
+                    removalForm.delete(route('schedules.destroy', removalSchedule.id), {
+                        preserveScroll: true,
+                        onSuccess: () => setRemovalSchedule(null),
+                    });
+                }} className="p-6">
+                    <DialogTitle className="text-lg font-bold text-slate-900">Hapus kuota sesi sekolah</DialogTitle>
+                    {removalSchedule && <>
+                        <p className="mt-3 text-sm font-semibold text-slate-800">{schools.find((school) => school.npsn === removalSchedule.school_npsn)?.name ?? `NPSN ${removalSchedule.school_npsn}`}</p>
+                        <p className="mt-1 text-sm text-slate-600">{removalSchedule.assessment.title} · Sesi {removalSchedule.session_number} · {new Date(removalSchedule.starts_at).toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta' })}</p>
+                        <label className="mt-4 block text-sm font-medium text-slate-700">Jumlah kuota yang dihapus
+                            <input type="number" required min={1} max={removalSchedule.student_count} value={removalForm.data.student_count} onChange={(event) => removalForm.setData('student_count', Number(event.target.value))} className="mt-2 block w-full rounded-lg border-slate-300" />
+                        </label>
+                        <p className="mt-2 text-sm text-slate-600">Dari {removalSchedule.student_count} kuota, tersisa {Math.max(0, removalSchedule.student_count - removalForm.data.student_count)} setelah dihapus.</p>
+                        <p className="mt-2 text-xs text-slate-500">Hapus semua kuota untuk membatalkan booking ini. Kurangi angkanya untuk menghapus sebagian. Hasil ujian yang sudah ada tetap disimpan.</p>
+                        {removalSchedule.participants.length > 0 && <p className="mt-2 text-xs text-amber-700">{removalSchedule.participants.length} peserta sudah masuk. Jika menghapus sebagian, sisa kuota harus mencukupi peserta tersebut.</p>}
+                    </>}
+                    <InputError message={removalForm.errors.student_count || (removalForm.errors as Record<string, string>).schedule} className="mt-2" />
+                    <div className="mt-6 flex justify-end gap-3">
+                        <button type="button" disabled={removalForm.processing} onClick={() => setRemovalSchedule(null)} className="rounded-lg border px-4 py-2 text-sm font-semibold">Batal</button>
+                        <button disabled={removalForm.processing || !removalSchedule || !Number.isInteger(removalForm.data.student_count) || removalForm.data.student_count < 1 || removalForm.data.student_count > removalSchedule.student_count} className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{removalForm.processing ? 'Menghapus...' : removalForm.data.student_count === removalSchedule?.student_count ? 'Hapus semua kuota' : 'Hapus sebagian kuota'}</button>
+                    </div>
+                </form>
             </Modal>}
 
             {canChooseNpsn && <Modal show={configurationOpen} maxWidth="7xl" onClose={() => { if (!capacityForm.processing && !durationForm.processing && !thresholdForm.processing) setConfigurationOpen(false); }}>
@@ -486,6 +529,46 @@ export default function Index({ schoolQuotas, assessments, schedules, scheduleSu
                                 {previewSlots.map((slot) => <div key={slot.number}>{previewFriday && fridayExcludedSessions.includes(slot.number) ? <p className="py-1 font-semibold text-amber-700">Salat Jumat · Sesi {slot.number} ditiadakan ({slot.label})</p> : <p>Sesi {slot.number}: {slot.label}</p>}{durationForm.data.break_minutes > 0 && slot.number === durationForm.data.break_after_session && slot.number < durationForm.data.session_count && <p className="py-1 font-semibold text-amber-700">Istirahat {durationForm.data.break_minutes} menit</p>}</div>)}
                             </div>
                             <button disabled={durationForm.processing || configuredMinutes > 600 || (durationForm.data.break_minutes > 0 && durationForm.data.break_after_session >= durationForm.data.session_count)} className="mt-3 rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{durationForm.processing ? 'Menyimpan...' : 'Simpan sesi dan istirahat'}</button></form><form onSubmit={(event) => { event.preventDefault(); thresholdForm.patch(route('schedules.thresholds.update'), { preserveScroll: true }); }} className="rounded-xl border border-slate-200 p-4"><p className="text-sm font-medium text-slate-700">Ambang warna tanggal</p><div className="mt-2 grid grid-cols-2 gap-3"><label className="text-xs text-slate-600">Hijau sampai (%)<input type="number" min={1} max={98} value={thresholdForm.data.green_threshold} onChange={(event) => thresholdForm.setData('green_threshold', Number(event.target.value))} className="mt-1 block w-full rounded-lg border-slate-300" /></label><label className="text-xs text-slate-600">Kuning sampai (%)<input type="number" min={2} max={99} value={thresholdForm.data.yellow_threshold} onChange={(event) => thresholdForm.setData('yellow_threshold', Number(event.target.value))} className="mt-1 block w-full rounded-lg border-slate-300" /></label></div><InputError message={thresholdForm.errors.green_threshold || thresholdForm.errors.yellow_threshold} className="mt-1" /><p className="mt-1 text-xs text-slate-500">Di atas batas kuning menjadi merah; 100% tetap abu-abu.</p><button disabled={thresholdForm.processing} className="mt-3 rounded-lg bg-orange-500 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{thresholdForm.processing ? 'Menyimpan...' : 'Simpan warna'}</button></form></div></section>
+                <form onSubmit={(event) => { event.preventDefault(); specialDaysForm.patch(route('schedules.special-days.update'), { preserveScroll: true }); }} className="mx-4 mb-6 rounded-xl border border-slate-200 p-4 sm:mx-6">
+                    <h3 className="font-semibold text-slate-800">Hari khusus</h3>
+                    <p className="mt-2 text-sm text-slate-500">Pada tanggal ini, hanya paket yang dicentang yang boleh mengambil sesi. Periode paket, hari operasional, dan kapasitas tetap berlaku. Hapus aturan untuk mengembalikan tanggal ke pengaturan biasa.</p>
+                    <p className="mt-2 text-xs text-slate-500">Aturan yang berbenturan dengan booking yang belum berakhir tidak dapat disimpan. Sesuaikan booking atau izinkan paket terkait terlebih dahulu.</p>
+                    <InputError message={specialDayErrors.special_days} className="mt-2" />
+                    <div className="mt-4 space-y-4">
+                        {specialDaysForm.data.special_days.map((day, index) => (
+                            <div key={index} className="rounded-lg border border-slate-200 p-3">
+                                <div className="flex items-end gap-3">
+                                    <label className="flex-1 text-sm font-medium text-slate-700">Tanggal khusus
+                                        <input type="date" required value={day.date} onChange={(event) => updateSpecialDay(index, { date: event.target.value })} className="mt-1 block w-full rounded-lg border-slate-300" />
+                                    </label>
+                                    <button type="button" onClick={() => specialDaysForm.setData('special_days', specialDaysForm.data.special_days.filter((_, i) => i !== index))} className="rounded-lg border px-3 py-2 text-sm text-rose-600">Hapus</button>
+                                </div>
+                                <InputError message={specialDayErrors[`special_days.${index}.date`]} className="mt-1" />
+                                <fieldset className="mt-3">
+                                    <legend className="text-sm font-medium text-slate-700">Paket yang diizinkan</legend>
+                                    <div className="mt-2 max-h-48 space-y-2 overflow-y-auto">
+                                        {assessments.map((assessment) => (
+                                            <label key={assessment.id} className="flex items-center gap-2 text-sm text-slate-700">
+                                                <input type="checkbox" checked={day.assessment_ids.includes(assessment.id)} onChange={(event) => updateSpecialDay(index, { assessment_ids: event.target.checked ? [...day.assessment_ids, assessment.id] : day.assessment_ids.filter((id) => id !== assessment.id) })} className="rounded border-slate-300 text-indigo-600" />
+                                                {assessment.title} · Kelas {assessment.grade_level}
+                                            </label>
+                                        ))}
+                                        {day.assessment_ids.filter((id) => !assessments.some((assessment) => assessment.id === id)).map((id) => (
+                                            <label key={id} className="flex items-center gap-2 text-sm text-slate-500"><input type="checkbox" checked onChange={() => updateSpecialDay(index, { assessment_ids: day.assessment_ids.filter((value) => value !== id) })} className="rounded border-slate-300" />Paket #{id} (tidak dipublikasikan)</label>
+                                        ))}
+                                        {assessments.length === 0 && <p className="text-sm text-slate-500">Belum ada paket Try Out Bersama yang dipublikasikan.</p>}
+                                    </div>
+                                </fieldset>
+                                <InputError message={specialDayErrors[`special_days.${index}.assessment_ids`]} className="mt-1" />
+                                {Object.entries(specialDayErrors).filter(([key]) => key.startsWith(`special_days.${index}.assessment_ids.`)).map(([key, message]) => <InputError key={key} message={message} className="mt-1" />)}
+                            </div>
+                        ))}
+                    </div>
+                    <div className="mt-4 flex flex-wrap gap-3">
+                        <button type="button" onClick={() => specialDaysForm.setData('special_days', [...specialDaysForm.data.special_days, { date: '', assessment_ids: [] }])} className="rounded-lg border border-indigo-200 px-4 py-2.5 text-sm font-semibold text-indigo-700">Tambah hari khusus</button>
+                        <button disabled={specialDaysForm.processing} className="rounded-lg bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{specialDaysForm.processing ? 'Menyimpan...' : 'Simpan hari khusus'}</button>
+                    </div>
+                </form>
             </Modal>}
             <Modal show={!canChooseNpsn && bookingModalOpen} maxWidth={addScheduleModalOpen ? 'lg' : '7xl'} closeable={!processing} onClose={() => { setBookingModalOpen(false); setAddScheduleModalOpen(false); }}>
                 {!addScheduleModalOpen ? <>
