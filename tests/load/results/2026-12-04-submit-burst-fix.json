@@ -1,0 +1,108 @@
+{
+  "date": "2026-12-04",
+  "timezone": "Asia/Jakarta",
+  "candidate_commit": "32f8d42",
+  "target_students": 1200,
+  "changes": [
+    "Separate 8-connection submit and 24-connection web proxy pools within the existing 32 PHP workers; backlog 2048.",
+    "JSON durable receipts without result redirects; legacy clients remain supported.",
+    "One locked transaction for validation and acceptance; idempotent repeated submission.",
+    "At most six client retries for transient errors, fixed answer versions, jitter and cancellation.",
+    "Status polling starts after 10-15 seconds and backs off to 60-65 seconds."
+  ],
+  "validation": {
+    "php_tests_passed": 539,
+    "php_assertions": 8440,
+    "frontend_submit_tests_passed": 7,
+    "frontend_autosave_tests_passed": 12,
+    "frontend_build_passed": true,
+    "pint_passed": true
+  },
+  "environment": {
+    "isolated_app_database_redis_and_storage": true,
+    "database": "toa_submit_test",
+    "vps_vcpus": 4,
+    "vps_ram_gib": 7.8,
+    "http_workers": 32,
+    "submit_proxy_connections": 8,
+    "other_proxy_connections": 24,
+    "grading_cpu_limit": 0.5,
+    "fake_ai_only": true,
+    "generator": "k6 2.4.0 on separate Windows PC over direct Tailscale"
+  },
+  "workload": {
+    "schools": 10,
+    "synthetic_users": 1200,
+    "questions_per_attempt": 40,
+    "login_ramp_seconds": 180,
+    "hold_seconds": 600,
+    "answer_think_seconds": [
+      30,
+      70
+    ],
+    "minimum_answering_seconds": 120,
+    "random_seed": 20261203,
+    "submission_protocol": "JSON receipts with bounded retry",
+    "resume_and_integrity_checks_before_submit": true
+  },
+  "run": {
+    "target": 1200,
+    "exit_code": 99,
+    "guard_aborted": false,
+    "start_utc": "2026-12-03T22:18:41.634408+00:00",
+    "finish_utc": "2026-12-03T22:36:59.865744+00:00",
+    "elapsed_seconds": 1098.2,
+    "peak_in_progress": 1200,
+    "audit": {
+      "attempts": {
+        "submitted": 1200
+      },
+      "saved_answers": 11780,
+      "participants_with_answers": 1200,
+      "mismatched_answers": 0,
+      "failed_grading": 0,
+      "grading_queue": 0
+    }
+  },
+  "metrics": {
+    "authenticated": 1200,
+    "started": 1200,
+    "acknowledged_receipts": 1200,
+    "submission_retries": 0,
+    "workflow_success_rate": 1,
+    "answer_integrity_rate": 1,
+    "grading_success_rate": 1,
+    "http_failure_rate": 0,
+    "http_requests": 28687,
+    "latency_p95_ms": {
+      "login": 14012.98,
+      "start": 13727.22,
+      "autosave": 19604.31,
+      "submit": 8646.0
+    },
+    "queue_wait_p95_seconds": 347.39
+  },
+  "outcome": {
+    "all_receipts_and_grades_complete": true,
+    "all_answers_match": true,
+    "http_errors": 0,
+    "latency_targets_passed": false,
+    "failed_latency_targets_p95_ms": {
+      "login": 2000,
+      "start": 2000,
+      "autosave": 1000,
+      "submit": 3000
+    },
+    "interpretation": "Completion and data integrity passed; k6 exited 99 because latency targets failed. This is not a latency or 90-minute capacity certification."
+  },
+  "observed_span_at_1200_in_progress_seconds": 141.3,
+  "production_health_checks_failed": 0,
+  "baseline_reference": "https://github.com/sofelijo/ANBK_TO/blob/infra/pc-readiness/tests/load/results/2026-12-03-1200-vps-vs-pc.json",
+  "limitations": [
+    "Short synthetic protocol-level test, not a 90-minute browser soak.",
+    "AI providers and default AI queue were not exercised.",
+    "Before/after runs were performed at different times and the updated client intentionally changes the submit protocol and polling load.",
+    "Latency thresholds remain separate from data-integrity and completion checks."
+  ],
+  "raw_results_local_directory": "outputs/submit-fix/results"
+}
