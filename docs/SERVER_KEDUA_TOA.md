@@ -65,6 +65,8 @@ Bobot awal 4:1 berarti sekitar satu dari lima permintaan ujian menuju PC saat ke
 
 `/up` secara default memeriksa apakah aplikasi menjawab. Aktifkan `TOA_HEALTHCHECK_DATA_STORES=true` pada environment PC agar endpoint ini juga menjalankan `SELECT 1` ke PostgreSQL dan `PING` ke Redis. Kegagalan salah satu layanan menghasilkan HTTP 500 dengan pesan umum tanpa detail koneksi. Aktifkan sebelum menjadikan PC backend produksi. Batasi akses ke endpoint tersebut. Uji kondisi PC masih hidup tetapi akses databasenya putus. Caddy harus bisa mengeluarkan PC dari pembagian trafik. VPS sendiri bisa kembali melayani, tetapi hasil uji satu VPS menentukan berapa beban yang mampu ditanggung sewaktu PC gagal.
 
+Batasi juga timeout koneksi PostgreSQL PC agar probe yang gagal tidak menahan worker terlalu lama. Pada konfigurasi Laravel yang memakai `DB_URL`, query `options%5B2%5D=2` menetapkan opsi PDO `ATTR_TIMEOUT` menjadi 2 detik. URL harus menggunakan host/port dan kredensial instance uji yang sama; encode username serta password sebagai komponen URL. Simpan URL hanya dalam environment privat. Uji batas waktu yang efektif dari container, bukan hanya nilai environment.
+
 ## 4. Uji sebelum dipakai di produksi
 
 1. Bandingkan VPS saja dengan VPS + PC menggunakan data sintetis, commit, durasi, dan pola beban yang sama. Naikkan beban bertahap sampai 1.200 siswa dan pertahankan fase yang benar-benar tumpang tindih.

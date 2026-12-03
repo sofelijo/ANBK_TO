@@ -1,0 +1,124 @@
+{
+  "date": "2026-12-03",
+  "timezone": "Asia/Jakarta",
+  "conclusion": "PC second backend is operational in an isolated test environment. Production traffic remains on the VPS. Do not increase load or activate the PC in production yet: the 100-participant two-backend test missed the autosave latency target and was slower than the VPS-only test.",
+  "performance_test_commit": "9e2c784552ce107e6767785003b059b83cdef4d9",
+  "readiness_and_fault_test_commit": "a8eda8f319f023fcc4f7edda38b30ef6505934a3",
+  "production_traffic_changed": false,
+  "production_commit_observed_at_final_check": "40e7384",
+  "environment": {
+    "pc_os": "Windows 11 Pro",
+    "pc_cpu": "Intel Core i5-10400F",
+    "pc_ram_gib": 63.9,
+    "pc_ethernet_link_mbps": 100,
+    "docker_engine": "29.10.1",
+    "docker_compose": "5.8.1",
+    "private_network": "Tailscale, direct connection",
+    "initial_observed_ping_ms": [
+      1,
+      59
+    ],
+    "vps_vcpus": 4,
+    "vps_ram_gib": 7.8,
+    "isolated_postgres_redis_and_storage": true,
+    "exam_traffic_weights_vps_pc": [
+      4,
+      1
+    ],
+    "http_workers_per_backend": 32,
+    "grading_on_vps": true,
+    "synthetic_schools": 10,
+    "synthetic_students": 1200,
+    "questions_per_attempt": 40
+  },
+  "short_25_participant_two_backend_test": {
+    "participants_started": 25,
+    "participants_submitted": 25,
+    "workflow_success": 1,
+    "answer_integrity": 1,
+    "grading_success": 1,
+    "http_failure_rate": 0,
+    "autosave_p95_ms": 766.18,
+    "login_p95_ms": 371.06,
+    "start_p95_ms": 1128.51,
+    "submit_p95_ms": 457.18
+  },
+  "100_participant_workload": {
+    "login_ramp_seconds": 30,
+    "hold_seconds": 60,
+    "answer_think_seconds": [
+      10,
+      15
+    ],
+    "vps_only": {
+      "participants_started": 100,
+      "participants_submitted": 100,
+      "workflow_success": 1,
+      "answer_integrity": 1,
+      "grading_success": 1,
+      "http_failure_rate": 0,
+      "autosave_p95_ms": 710.43,
+      "login_p95_ms": 314.25,
+      "start_p95_ms": 433.75,
+      "submit_p95_ms": 828.09
+    },
+    "two_backends": {
+      "participants_started": 100,
+      "participants_submitted": 100,
+      "workflow_success": 1,
+      "answer_integrity": 1,
+      "grading_success": 1,
+      "http_failure_rate": 0,
+      "autosave_p95_ms": 1686.43,
+      "login_p95_ms": 722.55,
+      "start_p95_ms": 1064.97,
+      "submit_p95_ms": 2637.98
+    },
+    "vps_only_database_audit": {
+      "attempts": 100,
+      "status_counts": {
+        "submitted": 100
+      },
+      "saved_answers": 546,
+      "mismatched_answers": 0,
+      "failed_grading": 0,
+      "grading_queue_depth": 0
+    },
+    "two_backend_database_audit": {
+      "attempts": 100,
+      "status_counts": {
+        "submitted": 100
+      },
+      "saved_answers": 552,
+      "mismatched_answers": 0,
+      "failed_grading": 0,
+      "grading_queue_depth": 0
+    }
+  },
+  "failure_tests": {
+    "database_outage_failover": true,
+    "pc_stopped_failover": true,
+    "session_and_csrf_preserved": true,
+    "answers_preserved": true,
+    "timer_expiry_graded": true
+  },
+  "validation": {
+    "health_tests": 4,
+    "php_suite_tests": 533,
+    "php_suite_assertions": 8291,
+    "php_suite_passed": true,
+    "same_readiness_image_on_both_backends": true,
+    "image_digest": "sha256:86e999e70430ed461639f32c3e614d80a52ca5a38837eb85fcbc22dfddaded6e",
+    "vite_manifest_sha256": "266e41019ef7aa44d666cfbe5154f78f7a787ef6055520576ba4985a2c2c3341"
+  },
+  "limitations": [
+    "No 1200-participant run was attempted because the 100-participant two-backend test failed the p95 autosave target of 1000 ms.",
+    "Short protocol-level tests, not a 90-minute exam soak or a real browser retry/offline simulation.",
+    "Timing comparisons are preliminary: local dependency installation and PHP validation also used the PC during the performance runs.",
+    "Performance comparisons used the original image; dependency-readiness and failure tests used the subsequent readiness image.",
+    "The production repository advanced independently to 40e7384 during this setup. Align both test backends with the desired production revision and repeat validation before any production activation.",
+    "Private interface binding and firewall allow/deny rules were verified; public database ports were unreachable. No independent third tailnet device was available to test rejection from another private peer.",
+    "The first exploratory 25-user run reused an already-submitted attempt and is excluded; the clean 25-user rerun passed."
+  ],
+  "raw_results_local_directory": "outputs/server-pc"
+}
