@@ -63,7 +63,7 @@ route {
 
 Bobot awal 4:1 berarti sekitar satu dari lima permintaan ujian menuju PC saat kedua backend sehat. Gunakan log privat untuk memverifikasi pembagian dan memisahkan latensi tiap backend. Jangan mengaktifkan pengulangan otomatis untuk `POST` atau `PUT` di proxy. Respons yang terputus bisa terjadi sesudah transaksi tersimpan. [Panduan reverse proxy Caddy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy)
 
-`/up` memeriksa apakah aplikasi menjawab. Tambahkan pemeriksaan kesiapan yang juga memeriksa PostgreSQL dan Redis sebelum menjadikan PC backend produksi. Batasi akses ke endpoint tersebut dan cukup tampilkan status, tanpa detail koneksi. Uji kondisi PC masih hidup tetapi akses databasenya putus. Caddy harus bisa mengeluarkan PC dari pembagian trafik. VPS sendiri bisa kembali melayani, tetapi hasil uji satu VPS menentukan berapa beban yang mampu ditanggung sewaktu PC gagal.
+`/up` secara default memeriksa apakah aplikasi menjawab. Aktifkan `TOA_HEALTHCHECK_DATA_STORES=true` pada environment PC agar endpoint ini juga menjalankan `SELECT 1` ke PostgreSQL dan `PING` ke Redis. Kegagalan salah satu layanan menghasilkan HTTP 500 dengan pesan umum tanpa detail koneksi. Aktifkan sebelum menjadikan PC backend produksi. Batasi akses ke endpoint tersebut. Uji kondisi PC masih hidup tetapi akses databasenya putus. Caddy harus bisa mengeluarkan PC dari pembagian trafik. VPS sendiri bisa kembali melayani, tetapi hasil uji satu VPS menentukan berapa beban yang mampu ditanggung sewaktu PC gagal.
 
 ## 4. Uji sebelum dipakai di produksi
 

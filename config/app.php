@@ -41,6 +41,8 @@ return [
 
     'debug' => (bool) env('APP_DEBUG', false),
 
+    'healthcheck_data_stores' => (bool) env('TOA_HEALTHCHECK_DATA_STORES', false),
+
     /*
     |--------------------------------------------------------------------------
     | Application URL
