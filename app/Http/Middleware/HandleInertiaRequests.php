@@ -2,6 +2,8 @@
 
 namespace App\Http\Middleware;
 
+use App\Enums\UserRole;
+use App\Models\School;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -30,12 +32,18 @@ class HandleInertiaRequests extends Middleware
     public function share(Request $request): array
     {
         $user = $request->user();
+        $school = $user?->hasRole(UserRole::Operator) ? $user->school()->first(['id', 'name', 'npsn', 'subdistrict']) : null;
 
         return [
             ...parent::share($request),
             'auth' => [
                 'user' => $user,
             ],
+            'schoolSubdistrictRequirement' => $school && ! in_array($school->subdistrict, School::SUBDISTRICTS, true) ? [
+                'name' => $school->name,
+                'npsn' => $school->npsn,
+                'subdistricts' => School::SUBDISTRICTS,
+            ] : null,
             'notifications' => fn () => $user && ! $request->routeIs('attempts.show', 'attempts.grading-status') ? [
                 'unread_count' => $user->unreadNotifications()->count(),
                 'items' => $user->notifications()->latest()->limit(8)->get()->map(fn ($notification): array => [

@@ -4,6 +4,7 @@ use App\Http\Controllers\Admin\AiQuotaController;
 use App\Http\Controllers\Admin\AttemptDeletionController;
 use App\Http\Controllers\Admin\IndonesianBundleController;
 use App\Http\Controllers\Admin\QuestionTypeSettingController;
+use App\Http\Controllers\Admin\SchoolSubdistrictController;
 use App\Http\Controllers\Admin\TeacherQuestionAnalyticsController;
 use App\Http\Controllers\Admin\TeacherVerificationAnalyticsController;
 use App\Http\Controllers\Admin\UserController as AdminUserController;
@@ -154,6 +155,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/schedules', [AssessmentScheduleController::class, 'index'])->name('schedules.index');
         Route::post('/schedules', [AssessmentScheduleController::class, 'store'])->name('schedules.store');
         Route::delete('/schedules/{schedule}', [AssessmentScheduleController::class, 'destroy'])->name('schedules.destroy');
+        Route::patch('/school/subdistrict', [SchoolProfileController::class, 'updateSubdistrict'])->name('school.subdistrict.update');
         Route::get('/school/settings', [SchoolProfileController::class, 'edit'])->name('school.edit');
         Route::patch('/school/settings', [SchoolProfileController::class, 'update'])->name('school.update');
         Route::post('/school/students/actions', StudentAccountActionController::class)->middleware('throttle:30,1')->name('school.students.actions');
@@ -166,6 +168,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
 
     Route::middleware('role:admin')->group(function () {
+        Route::get('/admin/school-subdistricts', [SchoolSubdistrictController::class, 'index'])->name('admin.school-subdistricts.index');
+        Route::patch('/admin/school-subdistricts/{school}', [SchoolSubdistrictController::class, 'update'])->name('admin.school-subdistricts.update');
         Route::delete('/admin/assessments/{assessment}/attempts', AttemptDeletionController::class)
             ->name('admin.attempts.destroy');
         Route::patch('/schedules/quota-requests/{quotaRequest}', [ScheduleQuotaRequestController::class, 'review'])->name('schedules.quota.review');

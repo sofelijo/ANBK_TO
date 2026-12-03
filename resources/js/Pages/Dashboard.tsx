@@ -172,11 +172,9 @@ function RegionalDashboard({
                 <div className="flex flex-col gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                         <span className="font-bold">{formatNumber(stats.unclassifiedSchools)} sekolah belum memiliki kecamatan.</span>{' '}
-                        Minta operator melengkapinya pada menu Data Sekolah agar analisis wilayah akurat.
+                        Lengkapi kecamatan sekolah agar analisis wilayah akurat.
                     </div>
-                    <span className="shrink-0 rounded-full bg-white px-3 py-1 text-xs font-semibold text-amber-700 shadow-sm">
-                        Perlu dilengkapi
-                    </span>
+                    <Link href={route('admin.school-subdistricts.index')} className="w-fit shrink-0 rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-500">Lihat detail</Link>
                 </div>
             )}
 

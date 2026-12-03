@@ -14,6 +14,11 @@ export type PageProps<
     auth: {
         user: User;
     };
+    schoolSubdistrictRequirement: {
+        name: string;
+        npsn: string | null;
+        subdistricts: string[];
+    } | null;
     flash: {
         success?: string;
         error?: string;

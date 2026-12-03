@@ -106,6 +106,21 @@ class SchoolProfileController extends Controller
         return back()->with('success', 'Data sekolah berhasil diperbarui.');
     }
 
+    public function updateSubdistrict(Request $request, AuditLogger $auditLogger): RedirectResponse
+    {
+        abort_unless($request->user()->hasRole(UserRole::Operator), 403);
+        $data = $request->validate(['subdistrict' => ['required', Rule::in(School::SUBDISTRICTS)]]);
+        $school = $request->user()->school()->firstOrFail();
+        $oldSubdistrict = $school->subdistrict;
+        $school->update(['subdistrict' => $data['subdistrict']]);
+        $auditLogger->log($request, 'school.subdistrict_updated', $school, [
+            'old_subdistrict' => $oldSubdistrict,
+            'new_subdistrict' => $school->subdistrict,
+        ]);
+
+        return back()->with('success', 'Kecamatan sekolah berhasil dilengkapi.');
+    }
+
     private function adminProfile(School $school): ?array
     {
         $profile = data_get($school->settings, 'admin_profile');

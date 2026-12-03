@@ -1,3 +1,4 @@
+import RequiredSchoolSubdistrict from '@/Components/RequiredSchoolSubdistrict';
 import ApplicationLogo from '@/Components/ApplicationLogo';
 import Dropdown from '@/Components/Dropdown';
 import NavLink from '@/Components/NavLink';
@@ -13,7 +14,7 @@ export default function AuthenticatedLayout({
     header,
     children,
 }: PropsWithChildren<{ header?: ReactNode }>) {
-    const { auth, flash, notifications } = usePage().props;
+    const { auth, flash, notifications, schoolSubdistrictRequirement } = usePage().props;
     const [showingNavigationDropdown, setShowingNavigationDropdown] =
         useState(false);
     const isStudent = auth.user.role === 'student';
@@ -60,6 +61,7 @@ export default function AuthenticatedLayout({
                   label: 'Administrasi',
                   items: [
                       { label: 'Data Sekolah', href: route('school.edit'), active: 'school.edit' },
+                      { label: 'Kecamatan Sekolah', href: route('admin.school-subdistricts.index'), active: 'admin.school-subdistricts.*' },
                       { label: 'Data Siswa', href: route('school.students.index'), active: 'school.students.*' },
                       { label: 'Pengguna', href: route('admin.users.index'), active: 'admin.users.*' },
                       { label: 'Statistik Soal Guru', href: route('admin.teacher-questions.index'), active: 'admin.teacher-questions.*' },
@@ -252,6 +254,7 @@ export default function AuthenticatedLayout({
             )}
 
             <main>{children}</main>
+            {schoolSubdistrictRequirement && <RequiredSchoolSubdistrict requirement={schoolSubdistrictRequirement} />}
         </div>
     );
 }
