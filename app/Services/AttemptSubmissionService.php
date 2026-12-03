@@ -83,7 +83,7 @@ class AttemptSubmissionService
                 'grading_failed_at' => null,
                 'duration_seconds' => $attempt->status === AttemptStatus::Processing ? $attempt->duration_seconds : (int) min(
                     $attempt->started_at->diffInSeconds(now()),
-                    $attempt->assessment->duration_minutes * 60,
+                    $attempt->started_at->diffInSeconds($attempt->expiresAt()),
                 ),
                 'score' => $score,
                 'max_score' => $maxScore,

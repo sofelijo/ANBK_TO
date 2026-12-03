@@ -1,3 +1,4 @@
+import '@fontsource-variable/figtree/wght.css';
 import '../css/app.css';
 import './bootstrap';
 

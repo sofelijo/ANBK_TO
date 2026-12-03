@@ -25,31 +25,70 @@ class AssessmentScheduleWorkflowTest extends TestCase
 {
     use RefreshDatabase;
 
-    public static function startCutoffTimes(): array
+    public static function scheduledStartTimes(): array
     {
-        return [['07:29:59', true], ['07:30:00', false], ['08:00:00', false]];
+        return [
+            ['06:30:00', 5400],
+            ['07:00:00', 5400],
+            ['07:15:00', 4500],
+            ['07:30:00', 3600],
+            ['08:29:59', 1],
+            ['08:30:00', null],
+        ];
     }
 
-    #[DataProvider('startCutoffTimes')]
-    public function test_students_must_start_before_the_last_hour_of_the_school_session(string $time, bool $allowed): void
+    #[DataProvider('scheduledStartTimes')]
+    public function test_scheduled_attempt_uses_the_shorter_of_package_duration_and_remaining_session(string $time, ?int $expectedSeconds): void
     {
         [$operator, $assessment, $student] = $this->scenario();
+        $assessment->update(['duration_minutes' => 90]);
         $this->travelTo(CarbonImmutable::parse("2026-08-11 {$time}"));
         $this->capacityBooking($assessment, $operator, '22222222', 20, ['ends_at' => '2026-08-11 08:30']);
-        $this->actingAs($student)->get(route('attempts.prepare', $assessment))
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page
-                ->where('assessment.start_deadline', CarbonImmutable::parse('2026-08-11 07:30')->toISOString()));
-        $response = $this->from(route('attempts.prepare', $assessment))
-            ->post(route('attempts.start', $assessment));
-        if ($allowed) {
-            $response->assertSessionHasNoErrors();
-            $this->assertDatabaseCount('attempts', 1);
-            $this->assertSame(9000, (int) now()->diffInSeconds(Attempt::sole()->expiresAt()));
-        } else {
-            $response->assertRedirect(route('attempts.prepare', $assessment))->assertSessionHasErrors('start');
+        $this->actingAs($student);
+        if ($expectedSeconds === null) {
+            $this->post(route('attempts.start', $assessment))->assertForbidden();
             $this->assertDatabaseCount('attempts', 0);
+
+            return;
         }
+
+        $this->get(route('attempts.prepare', $assessment))->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('assessment.start_deadline', CarbonImmutable::parse('2026-08-11 08:30')->toISOString())
+                ->where('assessment.session_limited', true));
+        $this->post(route('attempts.start', $assessment))->assertRedirect();
+        $this->get(route('attempts.show', Attempt::sole()->public_id))->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->where('attempt.remaining_seconds', $expectedSeconds));
+    }
+
+    public function test_large_session_queues_starts_without_starting_the_exam_clock(): void
+    {
+        [$operator, $assessment, $student, $otherSchoolStudent] = $this->scenario();
+        $assessment->update(['duration_minutes' => 90]);
+        $this->travelTo(CarbonImmutable::parse('2026-08-11 06:30'));
+        $window = ['ends_at' => '2026-08-11 08:30'];
+        $this->capacityBooking($assessment, $operator, $student->school->npsn, 600, $window);
+        $this->capacityBooking($assessment, $operator, $otherSchoolStudent->school->npsn, 600, $window);
+        $queued = $this->user($student->school, 'Peserta Antrean', 'antrean@toa.local', UserRole::Student);
+
+        foreach ([$student, $otherSchoolStudent] as $first) {
+            $this->actingAs($first)->post(route('attempts.start', $assessment))->assertRedirect();
+        }
+        $this->actingAs($queued)->post(route('attempts.start', $assessment))
+            ->assertRedirect(route('attempts.prepare', $assessment));
+        $this->assertDatabaseCount('attempts', 2);
+
+        $readyAt = CarbonImmutable::parse('2026-08-11 06:30:01');
+        $this->get(route('attempts.prepare', $assessment))->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->where('assessment.queued_until', $readyAt->toISOString()));
+        $this->post(route('attempts.start', $assessment))->assertRedirect(route('attempts.prepare', $assessment));
+        $this->assertDatabaseCount('attempts', 2);
+
+        $this->travelTo($readyAt);
+        $this->post(route('attempts.start', $assessment))->assertSessionHasNoErrors()->assertRedirect();
+        $attempt = Attempt::where('user_id', $queued->id)->sole();
+        $this->assertSame($readyAt->toIso8601String(), $attempt->started_at->toIso8601String());
+        $this->assertSame(5400, (int) $attempt->started_at->diffInSeconds($attempt->expiresAt()));
     }
 
     public function test_preparation_does_not_start_attempt_or_expose_questions_and_explains_start_deadline(): void
@@ -75,7 +114,7 @@ class AssessmentScheduleWorkflowTest extends TestCase
                 ->where('assessment.id', $assessment->id)
                 ->where('assessment.duration_minutes', 90)
                 ->where('assessment.question_count', 1)
-                ->where('assessment.start_deadline', CarbonImmutable::parse('2026-08-11 08:00')->toISOString())
+                ->where('assessment.start_deadline', CarbonImmutable::parse('2026-08-11 09:00')->toISOString())
                 ->missing('questions'));
         $this->assertDatabaseCount('attempts', 0);
         $this->actingAs($otherStudent)->get(route('attempts.prepare', $assessment))->assertForbidden();
@@ -153,7 +192,7 @@ class AssessmentScheduleWorkflowTest extends TestCase
         }
     }
 
-    public function test_booking_an_ongoing_session_gives_students_the_full_exam_duration(): void
+    public function test_booking_an_ongoing_session_gives_students_only_the_remaining_time(): void
     {
         [$operator, $assessment, $student] = $this->scenario();
         $this->travelTo(CarbonImmutable::parse('2026-08-11 15:15'));
@@ -163,9 +202,9 @@ class AssessmentScheduleWorkflowTest extends TestCase
         ])->assertRedirect()->assertSessionHasNoErrors();
         $this->actingAs($student)->post(route('attempts.start', $assessment))->assertRedirect();
         $attempt = Attempt::sole();
-        $this->assertSame('2026-08-11 17:45', $attempt->expiresAt()->format('Y-m-d H:i'));
+        $this->assertSame('2026-08-11 16:30', $attempt->expiresAt()->format('Y-m-d H:i'));
         $this->get(route('attempts.show', $attempt->public_id))->assertInertia(fn (Assert $page) => $page
-            ->where('attempt.remaining_seconds', 9000));
+            ->where('attempt.remaining_seconds', 4500));
     }
 
     public function test_operator_can_book_different_assessments_in_the_same_session_but_not_duplicate_a_booking(): void
@@ -558,7 +597,7 @@ class AssessmentScheduleWorkflowTest extends TestCase
         $this->assertDatabaseCount('attempts', 0);
     }
 
-    public function test_session_and_package_end_only_block_new_starts_while_running_attempt_keeps_full_duration(): void
+    public function test_session_deadline_caps_running_attempt_and_rejects_answer_writes(): void
     {
         [$operator, $assessment, $student] = $this->scenario();
         $this->travelTo(CarbonImmutable::parse('2026-08-11 06:45'));
@@ -567,9 +606,9 @@ class AssessmentScheduleWorkflowTest extends TestCase
         $this->actingAs($student)->post(route('attempts.start', $assessment))->assertRedirect();
         $attempt = Attempt::sole();
         $this->assertSame('2026-08-11 06:45', $attempt->started_at->format('Y-m-d H:i'));
-        $this->assertSame('2026-08-11 09:15', $attempt->expiresAt()->format('Y-m-d H:i'));
+        $this->assertSame('2026-08-11 08:00', $attempt->expiresAt()->format('Y-m-d H:i'));
         $this->get(route('attempts.show', $attempt->public_id))->assertInertia(fn (Assert $page) => $page
-            ->where('attempt.remaining_seconds', 9000));
+            ->where('attempt.remaining_seconds', 4500));
         $this->post(route('attempts.start', $assessment))->assertRedirect();
         $this->assertDatabaseCount('attempts', 1);
 
@@ -578,20 +617,23 @@ class AssessmentScheduleWorkflowTest extends TestCase
         $this->actingAs($newStudent)->post(route('attempts.start', $assessment))->assertForbidden();
         $this->assertDatabaseCount('attempts', 1);
         $assessment->update(['ends_at' => '2026-08-11 07:00']);
-        $this->assertSame('2026-08-11 09:15', $attempt->fresh()->expiresAt()->format('Y-m-d H:i'));
+        $this->assertSame('2026-08-11 08:00', $attempt->fresh()->expiresAt()->format('Y-m-d H:i'));
+        $this->travelTo(CarbonImmutable::parse('2026-08-11 07:45'));
         $this->assertFalse($attempt->fresh()->isExpired());
         $question = $attempt->questions()->firstOrFail();
         $this->actingAs($student)->putJson(route('attempts.answers.update', [$attempt->public_id, $question]), ['option_id' => $question->options()->firstOrFail()->id])
             ->assertOk();
         $this->get(route('attempts.show', $attempt->public_id))->assertInertia(fn (Assert $page) => $page
-            ->where('attempt.remaining_seconds', 4500));
+            ->where('attempt.remaining_seconds', 900));
         $this->artisan('attempts:submit-expired')->assertSuccessful();
         $this->assertSame('in_progress', $attempt->fresh()->status->value);
 
-        $this->travelTo(CarbonImmutable::parse('2026-08-11 09:15'));
+        $this->travelTo(CarbonImmutable::parse('2026-08-11 08:00'));
         $this->assertTrue($attempt->fresh()->isExpired());
         $this->putJson(route('attempts.answers.update', [$attempt->public_id, $question]), ['option_id' => $question->options()->firstOrFail()->id])
             ->assertStatus(409);
+        $this->artisan('attempts:submit-expired')->assertSuccessful();
+        $this->assertNotSame('in_progress', $attempt->fresh()->status->value);
     }
 
     public function test_unpublishing_preserves_school_booking_and_running_attempt_but_prevents_new_starts(): void

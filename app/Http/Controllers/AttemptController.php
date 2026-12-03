@@ -12,6 +12,7 @@ use App\Models\Attempt;
 use App\Models\Question;
 use App\Services\AI\AiManager;
 use App\Services\AssessmentScheduleCapacityService;
+use App\Services\AssessmentStartQueue;
 use App\Services\AttemptGradingService;
 use App\Services\AttemptQuestionSelector;
 use App\Services\GradingWaitEstimate;
@@ -21,6 +22,7 @@ use App\Services\QuestionScorer;
 use App\Services\QuestionSnapshotService;
 use App\Services\StudentChatService;
 use App\Services\StudentQuestionPresenter;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -33,7 +35,7 @@ use Inertia\Response;
 
 class AttemptController extends Controller
 {
-    public function prepare(Request $request, Assessment $assessment): Response|RedirectResponse
+    public function prepare(Request $request, Assessment $assessment, AssessmentStartQueue $startQueue): Response|RedirectResponse
     {
         $user = $request->user();
         abort_unless(
@@ -52,14 +54,17 @@ class AttemptController extends Controller
         abort_if($assessment->starts_at?->isFuture(), 403, 'Try out belum dimulai.');
         abort_if($assessment->ends_at?->lte(now()), 403, 'Try out telah ditutup.');
         $startDeadline = $assessment->ends_at;
-        if ($assessment->requiresSchoolSchedule()) {
+        $queuedUntil = null;
+        $scheduled = $assessment->requiresSchoolSchedule();
+        if ($scheduled) {
             $schedule = $assessment->schedules()
                 ->where('school_npsn', $user->school()->value('npsn'))
                 ->where('starts_at', '<=', now())
                 ->where('ends_at', '>', now())
                 ->first();
             abort_if($schedule === null, 403, 'Sekolah Anda belum memiliki jadwal aktif untuk try out ini.');
-            $sessionStartDeadline = $schedule->ends_at->copy()->subHour();
+            $queuedUntil = $startQueue->readyAt($schedule, $user->id);
+            $sessionStartDeadline = $schedule->ends_at;
             if (! $startDeadline || $sessionStartDeadline->lt($startDeadline)) {
                 $startDeadline = $sessionStartDeadline;
             }
@@ -73,6 +78,8 @@ class AttemptController extends Controller
                 'duration_minutes' => $assessment->duration_minutes,
                 'question_count' => $assessment->questions()->count(),
                 'start_deadline' => $startDeadline?->toISOString(),
+                'queued_until' => $queuedUntil?->toISOString(),
+                'session_limited' => $scheduled,
             ],
         ]);
     }
@@ -83,6 +90,7 @@ class AttemptController extends Controller
         AttemptQuestionSelector $questionSelector,
         QuestionSnapshotService $snapshotService,
         AssessmentScheduleCapacityService $capacityService,
+        AssessmentStartQueue $startQueue,
     ): RedirectResponse {
         $user = $request->user();
         abort_unless(
@@ -95,6 +103,7 @@ class AttemptController extends Controller
         abort_if($assessment->ends_at?->lte(now()), 403, 'Try out telah ditutup.');
         $attemptStartedAt = now();
         $scheduleId = null;
+        $deadline = null;
 
         if ($assessment->requiresSchoolSchedule()) {
             $schoolNpsn = $user->school()->value('npsn');
@@ -105,11 +114,6 @@ class AttemptController extends Controller
                 ->first();
 
             abort_if($schedule === null, 403, 'Sekolah Anda belum memiliki jadwal aktif untuk try out ini. Hubungi operator sekolah untuk mengambil jadwal terlebih dahulu.');
-            if ($schedule->ends_at->copy()->subHour()->lte(now())) {
-                throw ValidationException::withMessages([
-                    'start' => 'Batas mulai sudah lewat. Try out harus dimulai sebelum satu jam terakhir sesi sekolah.',
-                ]);
-            }
             abort_if(
                 $assessment->scheduleUnavailableReason($schedule->starts_at, $schedule->ends_at) !== null,
                 403,
@@ -120,12 +124,35 @@ class AttemptController extends Controller
                 403,
                 'Jadwal tidak tersedia pada hari libur atau sesi salat Jumat. Hubungi operator sekolah untuk pemindahan jadwal.',
             );
+            $existing = $assessment->attempts()->where('user_id', $user->id)->first();
+            if ($existing) {
+                return to_route(
+                    $existing->status === AttemptStatus::InProgress ? 'attempts.show' : 'attempts.result',
+                    $existing->public_id,
+                );
+            }
+
+            try {
+                $readyAt = $startQueue->readyAt($schedule, $user->id);
+                if ($readyAt === null && $schedule->usesStartQueue()) {
+                    $readyAt = $startQueue->join($schedule, $user->id);
+                }
+            } catch (LockTimeoutException) {
+                throw ValidationException::withMessages(['start' => 'Antrean mulai sedang sibuk. Tekan Mulai untuk mencoba lagi.']);
+            }
+
+            $attemptStartedAt = now();
+            abort_if($attemptStartedAt->gte($schedule->ends_at), 403, 'Sesi sekolah sudah berakhir.');
+            if ($readyAt?->gt($attemptStartedAt)) {
+                return to_route('attempts.prepare', $assessment);
+            }
+            $deadline = $attemptStartedAt->copy()->addMinutes($assessment->duration_minutes)->min($schedule->ends_at);
             $scheduleId = $schedule->id;
         }
 
         $snapshotService->snapshotAssessment($assessment);
 
-        $attempt = DB::transaction(function () use ($assessment, $user, $questionSelector, $snapshotService, $attemptStartedAt, $scheduleId): Attempt {
+        $attempt = DB::transaction(function () use ($assessment, $user, $questionSelector, $snapshotService, $attemptStartedAt, $scheduleId, $deadline): Attempt {
             $attempt = Attempt::query()
                 ->where('assessment_id', $assessment->id)
                 ->where('user_id', $user->id)
@@ -153,6 +180,7 @@ class AttemptController extends Controller
                     'user_id' => $user->id,
                     'status' => AttemptStatus::InProgress,
                     'started_at' => $attemptStartedAt,
+                    'deadline_at' => $deadline,
                 ]);
             }
 
@@ -212,6 +240,7 @@ class AttemptController extends Controller
             'attempt' => [
                 'public_id' => $attempt->public_id,
                 'started_at' => $attempt->started_at,
+                'scheduled' => $attempt->assessment_schedule_id !== null,
                 'remaining_seconds' => (int) ceil(max(
                     0,
                     now()->diffInSeconds($attempt->expiresAt(), false),
@@ -271,25 +300,28 @@ class AttemptController extends Controller
             $questions = $locked->questions()->whereKey(array_column($data['answers'], 'question_id'))->get()->keyBy('id');
             abort_unless($questions->count() === count($data['answers']), 404);
             $existing = $locked->answers()->whereIn('question_id', $questions->keys())->get()->keyBy('question_id');
-            $prepared = [];
+            $versions = [];
+            $changed = [];
             foreach ($data['answers'] as $entry) {
                 $id = $entry['question_id'];
                 $fields = $this->prepareAnswer($questions[$id], $entry['response'], $scorer, $snapshotService);
                 $previous = $existing->get($id);
+                $version = (int) ($previous?->version ?? 0);
                 $same = ($previous?->response ?? null) == $fields['response'];
-                if ((int) ($previous?->version ?? 0) !== (int) $entry['expected_version'] && ! $same) {
+                if ($version !== (int) $entry['expected_version'] && ! $same) {
                     return response()->json(['code' => 'conflict', 'message' => 'Jawaban sudah berubah dari tab atau perangkat lain. Cadangan browser tetap disimpan.'], 409);
                 }
-                $prepared[$id] = ['fields' => $fields, 'same' => $same, 'version' => (int) ($previous?->version ?? 0)];
-            }
-            $versions = [];
-            foreach ($prepared as $id => $entry) {
-                $version = $entry['version'];
-                if (! $entry['same']) {
+                if (! $same) {
                     $version++;
-                    $locked->answers()->updateOrCreate(['question_id' => $id], $entry['fields'] + ['version' => $version]);
+                    $fields['response'] = $fields['response'] === null ? null : json_encode($fields['response'], JSON_THROW_ON_ERROR);
+                    $changed[] = $fields + ['attempt_id' => $locked->id, 'question_id' => $id, 'version' => $version];
                 }
                 $versions[$id] = $version;
+            }
+            if ($changed !== []) {
+                $locked->answers()->upsert($changed, ['attempt_id', 'question_id'], [
+                    'response', 'is_correct', 'points_awarded', 'duration_seconds', 'answered_at', 'version',
+                ]);
             }
 
             return response()->json(['saved_at' => now()->toIso8601String(), 'versions' => (object) $versions]);

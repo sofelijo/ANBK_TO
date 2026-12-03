@@ -12,7 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
-    'public_id', 'assessment_id', 'assessment_schedule_id', 'user_id', 'status', 'started_at',
+    'public_id', 'assessment_id', 'assessment_schedule_id', 'user_id', 'status', 'started_at', 'deadline_at',
     'submitted_at', 'grading_queued_at', 'grading_failed_at', 'duration_seconds', 'score', 'max_score', 'summary',
 ])]
 class Attempt extends Model
@@ -24,6 +24,7 @@ class Attempt extends Model
         return [
             'status' => AttemptStatus::class,
             'started_at' => 'datetime',
+            'deadline_at' => 'datetime',
             'submitted_at' => 'datetime',
             'grading_queued_at' => 'datetime',
             'grading_failed_at' => 'datetime',
@@ -76,7 +77,7 @@ class Attempt extends Model
 
     public function expiresAt(): CarbonInterface
     {
-        return $this->started_at->copy()->addMinutes($this->assessment->duration_minutes);
+        return $this->deadline_at ?? $this->started_at->copy()->addMinutes($this->assessment->duration_minutes);
     }
 
     public function isExpired(): bool

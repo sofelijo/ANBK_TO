@@ -1,0 +1,136 @@
+{
+  "date": "2026-12-03",
+  "timezone": "Asia/Jakarta",
+  "conclusion": "The tested configuration did not sustain the attempted 1200-participant workloads. Both valid load runs aborted on HTTP error rate above 1%; no safe capacity is established.",
+  "host": {
+    "vcpus": 4,
+    "mem_total_kb": 8131964,
+    "application_commit": "c4e297b",
+    "application_image": "sha256:af1926c395982633ab0b30239a38ddb5039e94778f7e2c448b267c34318a7cda"
+  },
+  "environment": {
+    "same_vps_as_production": true,
+    "separate_application_database_redis_and_storage": true,
+    "production_data_modified": false,
+    "http_workers": 32,
+    "test_app_memory_limit_gib": 4,
+    "test_postgres_memory_limit_gib": 1,
+    "test_grading_worker_cpu_limit": 0.5,
+    "synthetic_students": 1200,
+    "schools": 10,
+    "candidate_questions": 50,
+    "questions_per_attempt": 40,
+    "question_type": "single_choice",
+    "load_generator": "k6 2.4.0 on MacBook over SSH tunnels"
+  },
+  "full_workflow": {
+    "target_vus": 1200,
+    "login_ramp_seconds": 180,
+    "planned_hold_seconds": 180,
+    "think_seconds": [
+      20,
+      60
+    ],
+    "aborted_early": true,
+    "elapsed_seconds": 141.86,
+    "client_confirmed_exam_starts": 462,
+    "final_database_attempts": 578,
+    "requests": 4254,
+    "http_error_rate": 0.010108133521391631,
+    "p95_ms": {
+      "login": 15581.448,
+      "start": 16131.859199999999,
+      "autosave": 17178.03775,
+      "submit": null
+    },
+    "reload_integrity": null,
+    "submission_and_grading_tested": false
+  },
+  "preauthenticated_answering": {
+    "target_vus": 1200,
+    "prepared_in_progress_attempts": 1200,
+    "login_and_start_excluded": true,
+    "first_autosaves_spread_seconds": 20,
+    "later_think_seconds": [
+      20,
+      60
+    ],
+    "planned_hold_seconds": 180,
+    "elapsed_seconds": 32.15,
+    "aborted_early": true,
+    "four_ssh_tunnels": true,
+    "client_confirmed_participants_with_save": 940,
+    "requests_with_response": 967,
+    "successful_autosave_responses": 940,
+    "failed_autosave_responses": 27,
+    "requests": 967,
+    "http_error_rate": 0.027921406411582212,
+    "p95_ms": {
+      "login": null,
+      "start": null,
+      "autosave": 15295.245799999999,
+      "submit": null
+    },
+    "reload_integrity": null,
+    "submission_and_grading_tested": false
+  },
+  "final_database_audit": {
+    "audit": {
+      "2": {
+        "statuses": [
+          {
+            "status": "in_progress",
+            "count": 578
+          }
+        ],
+        "saved_answers": 571,
+        "participants_with_saved_answers": 349,
+        "unexpected_saved_values_or_versions": 0,
+        "grading_failed": 0
+      },
+      "3": {
+        "statuses": [
+          {
+            "status": "in_progress",
+            "count": 1200
+          }
+        ],
+        "saved_answers": 1222,
+        "participants_with_saved_answers": 1173,
+        "unexpected_saved_values_or_versions": 0,
+        "grading_failed": 0
+      }
+    },
+    "failed_jobs": 0
+  },
+  "proxy_errors_all_runs": {
+    "proxy_errors": [
+      {
+        "status": 502,
+        "message": "dial tcp 172.19.0.5:80: i/o timeout",
+        "count": 70
+      }
+    ]
+  },
+  "production_monitoring": {
+    "samples": 47,
+    "all_health_http_200": true,
+    "max_health_seconds": 0.147,
+    "minimum_available_memory_mb": 6522,
+    "guard_triggered": false
+  },
+  "cleanup": {
+    "test_containers_removed": true,
+    "test_database_volume_retained_for_audit": true,
+    "production_health_http": 200
+  },
+  "limitations": [
+    "Short runs aborted early; neither establishes sustained 1200-user capacity or a two-hour exam result.",
+    "Prepared sessions and attempts in the answering test bypass login and start. First saves within 20 seconds deliberately create a save burst; this is not a measured average classroom traffic distribution.",
+    "Clients wait for each autosave response; browser UI rendering, asset downloads, retry and offline behavior are not simulated.",
+    "Submitted and grading integrity metrics with zero observations are unmeasured, not successful.",
+    "A preliminary answering run affected by SSH tunnel failure and an Inertia version issue was discarded; its data was reset before the valid answering run.",
+    "Extra test services share VPS CPU with idle production; test limits and the test data differ from production.",
+    "No external AI provider workload was tested."
+  ]
+}

@@ -18,6 +18,7 @@ AI hanya digunakan untuk pembuatan konten, review, chatbot belajar, dan ringkasa
 - [Deploy production dengan Docker](#deploy-production-dengan-docker)
 - [Konfigurasi environment](#konfigurasi-environment)
 - [Operasional production](#operasional-production)
+- [PC sebagai server aplikasi kedua](docs/SERVER_KEDUA_TOA.md)
 - [Backup dan restore](#backup-dan-restore)
 - [Deploy tanpa Docker](#deploy-tanpa-docker)
 - [Keamanan](#keamanan)
@@ -49,7 +50,7 @@ AI hanya digunakan untuk pembuatan konten, review, chatbot belajar, dan ringkasa
 - AI untuk variasi soal, soal cerita, review, chatbot privat siswa, dan ringkasan hasil.
 - Paket manual, acak, komposisi per kompetensi, dan blueprint berdasarkan kompetensi, bentuk soal, serta kesulitan.
 - Set soal personal per siswa untuk mode otomatis: soal dipilih saat siswa memulai ujian dan memprioritaskan soal yang paling jarang dikerjakan siswa tersebut.
-- Jadwal sesi dan periode paket membatasi waktu siswa boleh mulai. Siswa harus mulai sebelum satu jam terakhir sesi sekolah. Durasi pengerjaan dihitung penuh sejak siswa menekan Mulai; siswa yang sudah mulai tetap dapat melanjutkan setelah sesi atau periode paket berakhir sampai durasinya habis.
+- Pada Try Out Bersama, siswa dapat mulai selama sesi dan periode paket masih aktif. Waktu pengerjaan dihitung sejak siswa menekan Mulai dan berhenti saat durasi paket habis atau sesi berakhir, mana yang lebih dulu. Jika total kuota slot mencapai 1.200 peserta, siswa menekan Mulai sekali untuk masuk antrean. Ujian terbuka otomatis, dengan dua giliran mulai dijadwalkan per detik untuk slot yang sama. Minta sekolah masuk bergiliran sebelum sesi untuk menyebarkan beban login. Try Out Reguler tetap memakai durasi paket.
 - Timer, autosave server, cadangan jawaban di `localStorage`, sinkronisasi ulang, navigasi nomor, dan opsi wajib menjawab semua soal.
 - Scoring deterministik, peta kompetensi, rekomendasi latihan, event integritas, laporan, dan ekspor CSV.
 - Analisis tingkat kesukaran, daya pembeda kelompok atas–bawah 27%, efektivitas pengecoh, dan reliabilitas KR-20.

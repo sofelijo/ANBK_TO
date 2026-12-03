@@ -66,7 +66,7 @@ export default function Index({ schoolQuotas, assessments, schedules, scheduleSu
         school_npsn: schoolNpsn,
         scheduled_date: nextWeekday(holidays, calendarYears),
         session_number: slots[0]?.number || 1,
-        student_count: defaultStudentCount,
+        student_count: canChooseNpsn ? defaultStudentCount : 0,
     });
     const [currentTime, setCurrentTime] = useState(Date.now);
     useEffect(() => {
@@ -80,6 +80,9 @@ export default function Index({ schoolQuotas, assessments, schedules, scheduleSu
     const modalSessionEnded = modalEndsAt <= currentTime;
     const selectedAssessment = assessments.find((assessment) => assessment.id === data.assessment_id);
     const selectedQuota = schoolQuotas.find(quota => quota.assessment_id === data.assessment_id);
+    const sharedSessionRemaining = Math.max(0, capacity.studentsPerSession - (sessionUsage[data.scheduled_date]?.[data.session_number] ?? 0));
+    const exceedsSchoolQuota = !canChooseNpsn && !!selectedQuota && (selectedQuota.remaining === 0 || data.student_count > selectedQuota.remaining);
+    const exceedsSessionCapacity = sharedSessionRemaining === 0 || data.student_count > sharedSessionRemaining;
     const [bookingModalOpen, setBookingModalOpen] = useState(false);
     const [configurationOpen, setConfigurationOpen] = useState(false);
     const infoAssessments = Array.from(new Map(schedules.map((schedule) => [schedule.assessment.id, schedule.assessment])).values()).sort((a, b) => a.title.localeCompare(b.title, 'id'));
@@ -247,6 +250,7 @@ export default function Index({ schoolQuotas, assessments, schedules, scheduleSu
             ...current,
             scheduled_date: scheduleListDate,
             session_number: sessionNumber,
+            student_count: canChooseNpsn ? current.student_count : 0,
         }));
         setAddScheduleModalOpen(true);
     };
@@ -526,14 +530,14 @@ export default function Index({ schoolQuotas, assessments, schedules, scheduleSu
                 <form onSubmit={submit}>
                     <div className="border-b border-slate-200 px-6 py-5">
                         <div className="flex items-start justify-between gap-4">
-                            <div><DialogTitle className="text-lg font-bold text-slate-900">3. Tentukan jumlah peserta</DialogTitle><p className="mt-1 text-sm text-slate-500">Pilih paket dan tentukan jumlah siswa untuk sesi ini.</p></div>
+                            <div><DialogTitle className="text-lg font-bold text-slate-900">3. Tentukan jumlah peserta</DialogTitle><p className="mt-1 text-sm text-slate-500">Tentukan jumlah siswa yang akan mengerjakan bersamaan pada sesi ini.</p></div>
                             <button type="button" onClick={() => { setBookingModalOpen(false); setAddScheduleModalOpen(false); }} disabled={processing} className="rounded-lg p-1 text-xl leading-none text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Tutup popup">×</button>
                         </div>
                     </div>
                     <div className="space-y-4 px-6 py-5">
                         <div className="grid grid-cols-2 gap-3 rounded-xl bg-orange-50 p-4 text-sm">
                             <div><p className="text-xs text-slate-500">Tanggal</p><p className="mt-1 font-semibold text-slate-900">{new Date(`${data.scheduled_date}T00:00:00`).toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p></div>
-                            <div><p className="text-xs text-slate-500">Sesi</p><p className="mt-1 font-semibold text-slate-900">Sesi {data.session_number} · {slots.find((slot) => slot.number === data.session_number)?.label}</p></div>
+                            <div><p className="text-xs text-slate-500">Sesi</p><p className="mt-1 font-semibold text-slate-900">Sesi {data.session_number} · {modalSlot?.label} WIB</p></div>
                         </div>
                         {modalSessionStarted && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Sesi sudah berlangsung. Waktu pengerjaan mengikuti sisa sesi, maksimal {Math.ceil((modalEndsAt - currentTime) / 60000)} menit dan berakhir pukul {modalSlot?.label.split('–')[1]} WIB.</p>}
                         {modalSessionEnded && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">Sesi sudah berakhir. Tutup formulir dan pilih sesi lain.</p>}
@@ -542,15 +546,22 @@ export default function Index({ schoolQuotas, assessments, schedules, scheduleSu
                         {canChooseNpsn && <label className="block text-sm font-medium text-slate-700">NPSN tujuan<input type="text" inputMode="numeric" maxLength={8} list="registered-school-npsn-modal" value={data.school_npsn} onChange={(event) => setData('school_npsn', event.target.value.replace(/\D/g, '').slice(0, 8))} placeholder="8 digit NPSN" className="mt-1 block w-full rounded-lg border-slate-300 font-mono" /><datalist id="registered-school-npsn-modal">{schools.map((school) => <option key={school.npsn} value={school.npsn}>{school.name}</option>)}</datalist><InputError message={errors.school_npsn} className="mt-1" /></label>}
                         {!canChooseNpsn && <div className="rounded-lg bg-indigo-50 px-4 py-3 text-sm text-indigo-800">NPSN sekolah: <strong className="font-mono">{schoolNpsn}</strong></div>}
                         {!canChooseNpsn && selectedQuota && <div className="space-y-2 rounded-lg bg-indigo-50 p-4 text-sm text-indigo-900">
-                            <p>Kuota paket: <strong>{selectedQuota.remaining} peserta tersisa</strong> dari {selectedQuota.limit}. Sudah diambil: {selectedQuota.reserved} · Murid aktif kelas {selectedAssessment?.grade_level}: {selectedQuota.active_students}.</p>
+                            <p>Sisa alokasi sekolah untuk paket ini: <strong>{selectedQuota.remaining.toLocaleString('id-ID')} siswa</strong> dari {selectedQuota.limit.toLocaleString('id-ID')}.</p>
+                            <p>Sudah dialokasikan ke sesi: {selectedQuota.reserved.toLocaleString('id-ID')} siswa · Murid aktif kelas {selectedAssessment?.grade_level}: {selectedQuota.active_students.toLocaleString('id-ID')}.</p>
                             {selectedQuota.active_students === 0 && <><p>Belum ada murid aktif sesuai kelas paket. Tambahkan murid terlebih dahulu.</p><Link href={route('school.students.index')} className="inline-block rounded-lg bg-indigo-600 px-4 py-2 font-semibold text-white">Tambah murid</Link></>}
-                            {(data.student_count > selectedQuota.remaining || selectedQuota.remaining === 0) && <><p>Kuota tidak cukup untuk menambah sesi ini. Ajukan tambahan kuota peserta kepada admin.</p><Link href={route('schedules.quota.index', { assessment_id: data.assessment_id })} className="font-semibold underline">Ajukan tambahan kuota</Link></>}
+                            {exceedsSchoolQuota && <><p>Kuota tidak cukup untuk menambah sesi ini. Ajukan tambahan kuota peserta kepada admin.</p><Link href={route('schedules.quota.index', { assessment_id: data.assessment_id })} className="font-semibold underline">Ajukan tambahan kuota</Link></>}
                         </div>}
-                        <label className="block text-sm font-medium text-slate-700">Siswa / sesi<input autoFocus type="text" inputMode="numeric" pattern="[0-9]*" maxLength={6} value={data.student_count || ''} onChange={(event) => setData('student_count', Number(event.target.value.replace(/\D/g, '').slice(0, 6)))} placeholder="Contoh: 20" className="mt-1 block w-full rounded-lg border-slate-300" /><InputError message={errors.student_count} className="mt-1" /></label>
+                        <p className="text-sm text-slate-700">Sisa kapasitas sesi untuk semua sekolah: <strong>{sharedSessionRemaining.toLocaleString('id-ID')} siswa</strong>.</p>
+                        <div>
+                            <label htmlFor="booking-student-count" className="block text-sm font-medium text-slate-700">Jumlah peserta pada sesi ini</label>
+                            <p id="booking-student-count-hint" className="mt-1 text-sm text-slate-600">Sesuaikan dengan perangkat siap pakai di sekolah. Jika tersedia 30 perangkat, isi paling banyak 30 siswa. Jadwalkan siswa lainnya pada sesi berikutnya.</p>
+                            <input id="booking-student-count" aria-describedby="booking-student-count-hint" autoFocus required type="text" inputMode="numeric" pattern="[0-9]*" maxLength={6} value={data.student_count || ''} onChange={(event) => setData('student_count', Number(event.target.value.replace(/\D/g, '').slice(0, 6)))} placeholder="Contoh: 30" className="mt-2 block w-full rounded-lg border-slate-300" />
+                            <InputError message={errors.student_count || (exceedsSessionCapacity ? 'Kurangi jumlah peserta atau pilih sesi lain yang masih memiliki kapasitas.' : undefined)} className="mt-1" />
+                        </div>
                     </div>
                     <div className="flex justify-end gap-3 border-t border-slate-200 bg-slate-50 px-6 py-4">
                         <button type="button" onClick={() => setAddScheduleModalOpen(false)} disabled={processing} className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">Kembali pilih sesi</button>
-                        <button disabled={processing || modalSessionEnded || (!canChooseNpsn && !!selectedQuota && data.student_count > selectedQuota.remaining)} className="rounded-lg bg-orange-500 px-5 py-2.5 text-sm font-semibold text-white hover:bg-orange-600 disabled:opacity-50">{processing ? 'Menyimpan...' : 'Tambah sesi'}</button>
+                        <button disabled={processing || modalSessionEnded || data.student_count < 1 || exceedsSchoolQuota || exceedsSessionCapacity} className="rounded-lg bg-orange-500 px-5 py-2.5 text-sm font-semibold text-white hover:bg-orange-600 disabled:opacity-50">{processing ? 'Menyimpan...' : 'Tambah sesi'}</button>
                     </div>
                 </form>
                 )}

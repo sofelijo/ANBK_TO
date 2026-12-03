@@ -1,0 +1,128 @@
+{
+  "date": "2026-12-03",
+  "timezone": "Asia/Jakarta",
+  "conclusion": "All 1200 students authenticated and concurrently entered the exam, but the full workflow did not pass. The run aborted during the submission burst above the 1 percent HTTP error threshold.",
+  "candidate_commit": "3ad8d3f3f05b6403fc8a2b3a3407c388799233ba",
+  "production_deployed": false,
+  "environment": {
+    "host_vcpus": 4,
+    "effective_ram_gib": 7.8,
+    "isolated_compose_test_stack_on_production_vps": true,
+    "http_workers": 32,
+    "grading_cpu_limit": 0.5,
+    "load_generator": "k6 on separate computer across four SSH tunnels",
+    "synthetic_schools": 10,
+    "synthetic_students": 1200,
+    "questions_per_attempt": 40,
+    "exam_configured_duration_minutes": 90,
+    "actual_login_ramp_seconds": 180,
+    "click_start_ramp_seconds": 150,
+    "queue_starts_per_second": 2,
+    "answer_think_seconds": [
+      30,
+      70
+    ],
+    "submission_pattern": "Common end window, with a final randomized think interval and up to 19.5 seconds of extra delay after reload."
+  },
+  "results": {
+    "authenticated": 1200,
+    "waited_in_queue": 1198,
+    "started": 1200,
+    "peak_in_progress": 1200,
+    "sampled_1200_concurrent_seconds": 93.47208738327026,
+    "observed_queue_ms": {
+      "med": 225734.5,
+      "p(95)": 428165.44999999984,
+      "max": 450586
+    },
+    "endpoint_p95_ms": {
+      "login": 462.0711499999999,
+      "start": 685.55925,
+      "autosave": 3014.7789000000002,
+      "submit": 15168.04155
+    },
+    "autosave_checks": {
+      "succeeded": 9230,
+      "failed": 89
+    },
+    "http_requests": 19699,
+    "failed_http_requests": 202,
+    "http_error_rate": 0.010254327630844206,
+    "confirmed_receipts": 26,
+    "reload_checks": {
+      "matched": 223,
+      "unverified": 19
+    },
+    "aborted_early": true,
+    "exit_code": 99
+  },
+  "database_after_drain": {
+    "assessment": 5,
+    "status": {
+      "in_progress": 1057,
+      "submitted": 143
+    },
+    "copies_in_db": 9497,
+    "participants_with_saved_answers": 1200,
+    "invalid_saved_answers": 0,
+    "grading_failed": 0,
+    "failed_jobs": 0,
+    "grading_queue": 0,
+    "actual_grading_seconds": {
+      "p95": 3,
+      "max": "3.000000"
+    }
+  },
+  "proxy_errors_including_in_flight_after_stop": [
+    {
+      "status": 502,
+      "method": "PUT",
+      "route": "/attempts/{attempt}/answers",
+      "cause": "upstream dial timeout",
+      "count": 118
+    },
+    {
+      "status": 502,
+      "method": "POST",
+      "route": "/attempts/{attempt}/events",
+      "cause": "upstream dial timeout",
+      "count": 82
+    },
+    {
+      "status": 502,
+      "method": "POST",
+      "route": "/attempts/{attempt}/submit",
+      "cause": "upstream dial timeout",
+      "count": 30
+    },
+    {
+      "status": 502,
+      "method": "GET",
+      "route": "/attempts/{attempt}",
+      "cause": "upstream dial timeout",
+      "count": 19
+    },
+    {
+      "status": 502,
+      "method": "GET",
+      "route": "/attempts/{attempt}/result",
+      "cause": "upstream dial timeout",
+      "count": 13
+    }
+  ],
+  "production_monitoring": {
+    "samples": 90,
+    "all_health_http_200": true,
+    "max_health_seconds": 0.154,
+    "minimum_available_memory_mb": 6357,
+    "guard_triggered": false
+  },
+  "limitations": [
+    "A short synthetic exam tested an overlap of all 1200 users, not a full 90-minute run or real classroom clients.",
+    "Login and start clicks were spread; a single-second surge was not modeled.",
+    "The run stopped in the submission phase. The number of receipts observed by clients and final submitted count in the server differ because requests already in flight could finish after the generator stopped.",
+    "Recorded answers match the synthetic choice in the final audit. This does not verify receipt of requests that failed or that never got to the server.",
+    "The k6 client did not reproduce all browser autosave retries, CSS/image downloads, or local fallback behavior.",
+    "The historical 15.3-second autosave p95 was measured with a different arrival/burst pattern and is not a controlled before-and-after comparison."
+  ]
+}

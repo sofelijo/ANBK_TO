@@ -13,7 +13,7 @@ type Options = {
     persist: (backup: AnswerBackup) => void;
     changed: (state: QueueState) => void;
     online?: () => boolean;
-    delay?: number;
+    delay?: number | (() => number);
     retryDelay?: (attempt: number) => number;
 };
 const same = (a: AnswerResponse | undefined, b: AnswerResponse | undefined) => JSON.stringify(a ?? {}) === JSON.stringify(b ?? {});
@@ -87,7 +87,7 @@ export class AnswerQueue {
         if (this.disposed || this.blocked || this.active || this.timer !== null || !this.hasPending()) return;
         const delay = retry
             ? (this.options.retryDelay?.(this.failures) ?? Math.min(30000, 1000 * 2 ** Math.min(this.failures, 5)) + Math.random() * 1000)
-            : (this.options.delay ?? 1200 + Math.random() * 500);
+            : (typeof this.options.delay === 'function' ? this.options.delay() : this.options.delay ?? 1200 + Math.random() * 500);
         this.timer = setTimeout(() => { this.timer = null; void this.flush(); }, delay);
     }
     async flush(): Promise<boolean> {
