@@ -1,0 +1,218 @@
+{
+  "date": "2026-12-03",
+  "timezone": "Asia/Jakarta",
+  "target_participants": 1200,
+  "application_commit": "a8eda8f319f023fcc4f7edda38b30ef6505934a3",
+  "image_digest_both_backends": "sha256:86e999e70430ed461639f32c3e614d80a52ca5a38837eb85fcbc22dfddaded6e",
+  "load_script_sha256": "da8221cade1623dd5c43b6f94eee57f1408bb9a11d7939e57432329f78638678",
+  "settings": {
+    "TARGET_VUS": "1200",
+    "RAMP_SECONDS": "180",
+    "HOLD_SECONDS": "600",
+    "MIN_ANSWERING_SECONDS": "120",
+    "THINK_MIN_SECONDS": "30",
+    "THINK_MAX_SECONDS": "70",
+    "MAX_START_QUEUE_WAIT_SECONDS": "900",
+    "MAX_DURATION": "22m",
+    "GRADING_WAIT_SECONDS": "300",
+    "RANDOM_SEED": "20261203",
+    "ASSESSMENT_ID": "3",
+    "BASE_URL": "http://<private-vps>:18082"
+  },
+  "primary_comparison_runs": [
+    "vps-only",
+    "vps-plus-pc-capacity"
+  ],
+  "additional_configuration_diagnostic_run": "vps-plus-pc",
+  "traffic_split_vps_pc": [
+    4,
+    1
+  ],
+  "test_data": {
+    "isolated_database": "toa_pc_test",
+    "schools": 10,
+    "synthetic_users": 1200,
+    "questions_per_exam": 40,
+    "configured_exam_minutes": 90
+  },
+  "environment": {
+    "vps_vcpus": 4,
+    "vps_ram_gib": 7.8,
+    "pc_cpu": "Intel Core i5-10400F",
+    "pc_ram_gib": 63.9,
+    "pc_os": "Windows 11 Pro with Docker Desktop WSL2",
+    "http_workers_each_backend": 32,
+    "test_postgres_memory_limit_gib": 1,
+    "vps_test_app_memory_limit_gib": 2,
+    "grading_cpu_limit": 0.5,
+    "generator": "k6 2.4.0 on the PC; no simultaneous build, dependency install or PHP suite",
+    "load_network": "Direct Tailscale to private Caddy test listener, restricted to PC; no SSH forwarding"
+  },
+  "runs": [
+    {
+      "name": "vps-only",
+      "exit_code": 99,
+      "guard_abort": false,
+      "started_utc": "2026-12-03T15:56:05.934774+00:00",
+      "finished_utc": "2026-12-03T16:10:15.778216+00:00",
+      "elapsed_seconds": 849.8,
+      "peak_in_progress": 1200,
+      "samples_at_1200_in_progress": 7,
+      "audit": {
+        "attempts": {
+          "in_progress": 1018,
+          "submitted": 182
+        },
+        "saved_answers": 11433,
+        "participants_with_answers": 1200,
+        "mismatched_answers": 0,
+        "failed_grading": 0,
+        "grading_queue": 0
+      },
+      "peak_sampled_in_progress": 1200,
+      "proxy_health_policy": "no active or passive health exclusion during controlled capacity comparison",
+      "participants_authenticated": 1200,
+      "participants_started_client": 1200,
+      "participants_submitted_client": 70,
+      "participants_queued": 1193,
+      "queue_wait_p95_seconds": 360.98,
+      "workflow_success_rate": 0.6862745098039216,
+      "client_answer_integrity_rate": 0.7918367346938775,
+      "client_grading_success_rate": 0.6862745098039216,
+      "http_requests": 21791,
+      "http_failure_rate": 0.012665779450231746,
+      "failed_http_requests": 276,
+      "latency_p95_ms": {
+        "login": 10275.97,
+        "start": 10280.82,
+        "autosave": 8294.6,
+        "submit": 14236.62
+      },
+      "observed_1200_in_progress_span_seconds": 163.4,
+      "minimum_vps_available_mib": 6388,
+      "production_health_checks_failed": 0,
+      "maximum_grading_queue_sampled": 12
+    },
+    {
+      "name": "vps-plus-pc",
+      "exit_code": 99,
+      "guard_abort": false,
+      "started_utc": "2026-12-03T16:10:20.058355+00:00",
+      "finished_utc": "2026-12-03T16:12:53.855304+00:00",
+      "elapsed_seconds": 153.8,
+      "peak_in_progress": 248,
+      "samples_at_1200_in_progress": 0,
+      "audit": {
+        "attempts": {
+          "in_progress": 248
+        },
+        "saved_answers": 188,
+        "participants_with_answers": 140,
+        "mismatched_answers": 0,
+        "failed_grading": 0,
+        "grading_queue": 0
+      },
+      "peak_sampled_in_progress": 240,
+      "proxy_health_policy": "normal active 2-second probes",
+      "participants_authenticated": 793,
+      "participants_started_client": 238,
+      "participants_submitted_client": 0,
+      "participants_queued": 706,
+      "queue_wait_p95_seconds": 81.35,
+      "workflow_success_rate": 0,
+      "client_answer_integrity_rate": null,
+      "client_grading_success_rate": null,
+      "http_requests": 5376,
+      "http_failure_rate": 0.011532738095238096,
+      "failed_http_requests": 62,
+      "latency_p95_ms": {
+        "login": 3861.02,
+        "start": 3586.85,
+        "autosave": 3710.39,
+        "submit": null
+      },
+      "observed_1200_in_progress_span_seconds": 0,
+      "minimum_vps_available_mib": 6315,
+      "production_health_checks_failed": 0,
+      "maximum_grading_queue_sampled": 0
+    },
+    {
+      "name": "vps-plus-pc-capacity",
+      "exit_code": 99,
+      "guard_abort": false,
+      "started_utc": "2026-12-03T16:15:21.260738+00:00",
+      "finished_utc": "2026-12-03T16:29:47.141801+00:00",
+      "elapsed_seconds": 865.9,
+      "peak_in_progress": 1200,
+      "samples_at_1200_in_progress": 7,
+      "audit": {
+        "attempts": {
+          "in_progress": 932,
+          "submitted": 268
+        },
+        "saved_answers": 11531,
+        "participants_with_answers": 1200,
+        "mismatched_answers": 0,
+        "failed_grading": 0,
+        "grading_queue": 0
+      },
+      "peak_sampled_in_progress": 1200,
+      "proxy_health_policy": "no active or passive health exclusion during controlled capacity comparison",
+      "participants_authenticated": 1200,
+      "participants_started_client": 1200,
+      "participants_submitted_client": 101,
+      "participants_queued": 1194,
+      "queue_wait_p95_seconds": 361.46,
+      "workflow_success_rate": 0.6578947368421053,
+      "client_answer_integrity_rate": 0.8136094674556213,
+      "client_grading_success_rate": 0.5677966101694916,
+      "http_requests": 22152,
+      "http_failure_rate": 0.011737089201877934,
+      "failed_http_requests": 260,
+      "latency_p95_ms": {
+        "login": 10099.42,
+        "start": 10073.68,
+        "autosave": 7327.18,
+        "submit": 15602.78
+      },
+      "observed_1200_in_progress_span_seconds": 163.7,
+      "minimum_vps_available_mib": 6305,
+      "production_health_checks_failed": 0,
+      "maximum_grading_queue_sampled": 39
+    }
+  ],
+  "production_routing_changed": false,
+  "normal_health_configuration_restored_after_tests": true,
+  "synthetic_attempts_removed_after_audit_to_avoid_later_timer_jobs": true,
+  "conclusion": "Both capacity configurations reached 1200 simultaneous synthetic exams but aborted during submission after the HTTP failure rate exceeded 1 percent. Adding the PC at a VPS:PC weight of 4:1 modestly reduced autosave p95 while increasing submit p95; it did not validate the full 1200-user workflow. Normal two-backend active health checks also need adjustment before production use.",
+  "proxy_diagnostics": {
+    "vps-only": {
+      "status": 502,
+      "log_records": 318,
+      "reason": "Dial timeout connecting to VPS test app"
+    },
+    "vps-plus-pc": {
+      "status": 503,
+      "log_records": 62,
+      "reason": "No upstreams available after active health exclusions"
+    },
+    "vps-plus-pc-capacity": {
+      "status": 502,
+      "log_records": 287,
+      "reason": "Dial timeout connecting to VPS test app"
+    },
+    "note": "Proxy log records can include pending requests after the client aborts and therefore differ from k6 failure counts."
+  },
+  "limitations": [
+    "A short protocol-level test; not a 90-minute exam soak or actual browser rendering/offline retry simulation.",
+    "HTTP errors above 1 percent abort the run. An aborted run does not validate the full 1200-user workflow.",
+    "VPS-only ran first and both runs reused the same warm database service; attempts, login timestamps and test cache were reset between runs.",
+    "The load generator shares the PC with its app backend. The comparison covers this deployed PC/VPS arrangement, not arbitrary two-server architectures.",
+    "Earlier SSH-forwarded attempts hit the Windows SSH open-file limit and were excluded; their artifacts are in ssh-tunnel-invalid.",
+    "The normal two-backend proxy health policy returned no-upstreams-available errors before 1200 users entered. A separate two-backend capacity rerun disables active and passive health exclusion to match the VPS-only run. Normal proxy health configuration is restored afterwards.",
+    "Database audits verify saved synthetic choices; they cannot establish the content of requests that never reached the server.",
+    "Concurrency is sampled approximately every 25-35 seconds, including monitoring overhead.",
+    "One primary run per configuration; small latency differences are not a statistical capacity guarantee."
+  ],
+  "raw_results_local_directory": "outputs/server-pc/1200-20261203"
+}

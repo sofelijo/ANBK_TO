@@ -1,5 +1,5 @@
 import http from 'k6/http';
-import { check, sleep } from 'k6';
+import { check, randomSeed, sleep } from 'k6';
 import { Rate, Counter, Trend } from 'k6/metrics';
 
 // Run only against a disposable test app with synthetic accounts and its own database.
@@ -11,6 +11,9 @@ const startedParticipants = new Counter('participants_started');
 const submittedParticipants = new Counter('participants_submitted');
 const gradingSuccess = new Rate('grading_success');
 const gradingWait = new Trend('grading_wait_ms', true);
+const authenticatedParticipants = new Counter('participants_authenticated');
+const queuedParticipants = new Counter('participants_queued');
+const queueWait = new Trend('start_queue_wait_ms', true);
 export const options = {
     scenarios: { exam: { executor: 'per-vu-iterations', vus: target, iterations: 1, maxDuration: __ENV.MAX_DURATION || '8m' } },
     thresholds: {
@@ -42,6 +45,7 @@ function valid(response, component) {
     return ok ? data : null;
 }
 export default function () {
+    randomSeed(Number(__ENV.RANDOM_SEED || 20261203) + __VU);
     const finishAt = Date.now() + (Number(__ENV.RAMP_SECONDS || 30) + Number(__ENV.HOLD_SECONDS || 60)) * 1000;
     sleep((__VU - 1) * Number(__ENV.RAMP_SECONDS || 30) / target);
     let ok = true;
@@ -58,14 +62,18 @@ export default function () {
         : { npsn: String(Number(__ENV.SCHOOL_BASE_NPSN || 69999990) + ((__VU - 1) % Number(__ENV.SCHOOL_COUNT || 10))), nisn: String(Number(__ENV.NISN_BASE || 9000000000) + __VU) };
     const login = http.post(`${base}/${emailLogin ? 'login' : 'student-login'}`, JSON.stringify(loginBody), { headers: navigation, tags: { step: 'login' } });
     if (!valid(login, 'Dashboard')) { correctness.add(false); return; }
+    authenticatedParticipants.add(1);
     // Laravel regenerates the CSRF token when the session is regenerated.
     const refreshed = http.cookieJar().cookiesForURL(base)['XSRF-TOKEN']?.[0];
     if (refreshed) { headers['X-XSRF-TOKEN'] = decodeURIComponent(refreshed); navigation['X-XSRF-TOKEN'] = decodeURIComponent(refreshed); }
     ok = !!valid(http.get(`${base}/assessments`, { headers: navigation, tags: { step: 'list' } }), 'Assessments/Index') && ok;
     const startUrl = `${base}/assessments/${__ENV.ASSESSMENT_ID}/start`;
     const queueDeadline = Date.now() + Number(__ENV.MAX_START_QUEUE_WAIT_SECONDS || 660) * 1000;
+    const requestedStartAt = Date.now();
+    let waitedInQueue = false;
     let started = http.post(startUrl, null, { headers: navigation, tags: { step: 'start' } });
     for (let queued = page(started); queued?.component === 'Attempts/Prepare'; queued = page(started)) {
+        if (!waitedInQueue) { queuedParticipants.add(1); waitedInQueue = true; }
         const readyAt = Date.parse(queued.props?.assessment?.queued_until || '');
         const waitSeconds = Math.max(0.15, (readyAt - Date.now()) / 1000 + 0.15);
         if (!Number.isFinite(waitSeconds) || Date.now() + waitSeconds * 1000 >= queueDeadline) break;
@@ -74,6 +82,7 @@ export default function () {
     }
     const data = valid(started, 'Attempts/Show');
     if (!data?.props?.attempt?.questions?.length) { correctness.add(false); return; }
+    queueWait.add(Date.now() - requestedStartAt);
     startedParticipants.add(1);
     const expected = {};
     const attempt = data.props.attempt;
