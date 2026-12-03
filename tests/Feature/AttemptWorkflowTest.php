@@ -484,6 +484,55 @@ class AttemptWorkflowTest extends TestCase
         $this->getJson(route('attempts.grading-status', $attempt->public_id))->assertJsonPath('status', 'submitted');
     }
 
+    public function test_json_submit_returns_a_durable_receipt_without_a_result_redirect_and_is_safe_to_repeat(): void
+    {
+        Queue::fake([GradeAttempt::class, GenerateAttemptSummary::class]);
+        [$student, $assessment] = $this->scenario();
+        $this->actingAs($student)->post(route('attempts.start', $assessment));
+        $attempt = Attempt::firstOrFail();
+        $url = route('attempts.submit', $attempt->public_id);
+        $first = $this->postJson($url, ['answer_versions' => []])->assertAccepted()
+            ->assertJsonPath('accepted', true)->assertJsonPath('public_id', $attempt->public_id)
+            ->assertJsonPath('status', 'processing')->assertJsonPath('result_url', route('attempts.result', $attempt->public_id));
+        $this->assertFalse($first->headers->has('Location'));
+        $receivedAt = $first->json('received_at');
+        $this->assertNotNull($receivedAt);
+        $this->travel(20)->seconds();
+        $this->postJson($url, ['answer_versions' => []])->assertAccepted()->assertJsonPath('received_at', $receivedAt);
+        Queue::assertPushed(GradeAttempt::class, 1);
+        (new GradeAttempt($attempt->id))->handle(app(AttemptSubmissionService::class));
+        $this->postJson($url, ['answer_versions' => []])->assertOk()
+            ->assertJsonPath('status', 'submitted')->assertJsonPath('received_at', $receivedAt);
+        Queue::assertPushed(GradeAttempt::class, 1);
+    }
+
+    public function test_json_submit_does_not_acknowledge_unconfirmed_answer_versions(): void
+    {
+        Queue::fake();
+        [$student, $assessment, $question] = $this->scenario();
+        $this->actingAs($student)->post(route('attempts.start', $assessment));
+        $attempt = Attempt::firstOrFail();
+        $response = $this->postJson(route('attempts.submit', $attempt->public_id), ['answer_versions' => [$question->id => 1]]);
+        $response->assertUnprocessable();
+        $this->assertArrayHasKey('attempt', $response->json('errors'));
+        $this->assertNull($response->json('accepted'));
+        $this->assertSame(AttemptStatus::InProgress, $attempt->fresh()->status);
+        $this->assertNull($attempt->fresh()->submitted_at);
+        Queue::assertNothingPushed();
+    }
+
+    public function test_json_submit_keeps_receipt_when_queue_delivery_fails(): void
+    {
+        [$student, $assessment] = $this->scenario();
+        $this->actingAs($student)->post(route('attempts.start', $assessment));
+        $attempt = Attempt::firstOrFail();
+        Bus::shouldReceive('dispatch')->once()->andThrow(new \RuntimeException('Queue unavailable'));
+        $this->postJson(route('attempts.submit', $attempt->public_id))->assertAccepted()
+            ->assertJsonPath('accepted', true)->assertJsonPath('received_at', $attempt->fresh()->submitted_at?->toIso8601String());
+        $this->assertSame(AttemptStatus::Processing, $attempt->fresh()->status);
+        $this->assertNull($attempt->fresh()->grading_queued_at);
+    }
+
     public function test_durable_receipt_survives_unavailable_queue_and_scheduler_can_recover(): void
     {
         [$student, $assessment] = $this->scenario();

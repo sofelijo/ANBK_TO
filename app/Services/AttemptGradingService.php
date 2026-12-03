@@ -5,19 +5,21 @@ namespace App\Services;
 use App\Enums\AttemptStatus;
 use App\Jobs\GradeAttempt;
 use App\Models\Attempt;
+use Closure;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
 class AttemptGradingService
 {
-    public function request(Attempt $attempt): Attempt
+    public function request(Attempt $attempt, ?Closure $validate = null): Attempt
     {
-        return DB::transaction(function () use ($attempt): Attempt {
+        return DB::transaction(function () use ($attempt, $validate): Attempt {
             $attempt = Attempt::query()->lockForUpdate()->findOrFail($attempt->id);
             if ($attempt->status !== AttemptStatus::InProgress) {
                 return $attempt;
             }
+            $validate?->__invoke($attempt);
             $receivedAt = now();
             $attempt->update([
                 'status' => AttemptStatus::Processing,

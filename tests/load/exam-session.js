@@ -1,5 +1,5 @@
 import http from 'k6/http';
-import { check, sleep } from 'k6';
+import { check, randomSeed, sleep } from 'k6';
 import { Rate, Counter, Trend } from 'k6/metrics';
 
 // Run only against a disposable test app with synthetic accounts and its own database.
@@ -11,6 +11,10 @@ const startedParticipants = new Counter('participants_started');
 const submittedParticipants = new Counter('participants_submitted');
 const gradingSuccess = new Rate('grading_success');
 const gradingWait = new Trend('grading_wait_ms', true);
+const authenticatedParticipants = new Counter('participants_authenticated');
+const queuedParticipants = new Counter('participants_queued');
+const queueWait = new Trend('start_queue_wait_ms', true);
+const submitRetries = new Counter('submit_retries');
 export const options = {
     scenarios: { exam: { executor: 'per-vu-iterations', vus: target, iterations: 1, maxDuration: __ENV.MAX_DURATION || '8m' } },
     thresholds: {
@@ -42,6 +46,7 @@ function valid(response, component) {
     return ok ? data : null;
 }
 export default function () {
+    randomSeed(Number(__ENV.RANDOM_SEED || 20261203) + __VU);
     const finishAt = Date.now() + (Number(__ENV.RAMP_SECONDS || 30) + Number(__ENV.HOLD_SECONDS || 60)) * 1000;
     sleep((__VU - 1) * Number(__ENV.RAMP_SECONDS || 30) / target);
     let ok = true;
@@ -58,14 +63,18 @@ export default function () {
         : { npsn: String(Number(__ENV.SCHOOL_BASE_NPSN || 69999990) + ((__VU - 1) % Number(__ENV.SCHOOL_COUNT || 10))), nisn: String(Number(__ENV.NISN_BASE || 9000000000) + __VU) };
     const login = http.post(`${base}/${emailLogin ? 'login' : 'student-login'}`, JSON.stringify(loginBody), { headers: navigation, tags: { step: 'login' } });
     if (!valid(login, 'Dashboard')) { correctness.add(false); return; }
+    authenticatedParticipants.add(1);
     // Laravel regenerates the CSRF token when the session is regenerated.
     const refreshed = http.cookieJar().cookiesForURL(base)['XSRF-TOKEN']?.[0];
     if (refreshed) { headers['X-XSRF-TOKEN'] = decodeURIComponent(refreshed); navigation['X-XSRF-TOKEN'] = decodeURIComponent(refreshed); }
     ok = !!valid(http.get(`${base}/assessments`, { headers: navigation, tags: { step: 'list' } }), 'Assessments/Index') && ok;
     const startUrl = `${base}/assessments/${__ENV.ASSESSMENT_ID}/start`;
     const queueDeadline = Date.now() + Number(__ENV.MAX_START_QUEUE_WAIT_SECONDS || 660) * 1000;
+    const requestedStartAt = Date.now();
+    let waitedInQueue = false;
     let started = http.post(startUrl, null, { headers: navigation, tags: { step: 'start' } });
     for (let queued = page(started); queued?.component === 'Attempts/Prepare'; queued = page(started)) {
+        if (!waitedInQueue) { queuedParticipants.add(1); waitedInQueue = true; }
         const readyAt = Date.parse(queued.props?.assessment?.queued_until || '');
         const waitSeconds = Math.max(0.15, (readyAt - Date.now()) / 1000 + 0.15);
         if (!Number.isFinite(waitSeconds) || Date.now() + waitSeconds * 1000 >= queueDeadline) break;
@@ -74,6 +83,7 @@ export default function () {
     }
     const data = valid(started, 'Attempts/Show');
     if (!data?.props?.attempt?.questions?.length) { correctness.add(false); return; }
+    queueWait.add(Date.now() - requestedStartAt);
     startedParticipants.add(1);
     const expected = {};
     const attempt = data.props.attempt;
@@ -107,9 +117,24 @@ export default function () {
     check(resumed, { 'saved answers match after reload': () => answersMatch });
     ok = answersMatch && ok;
     sleep((__VU % 10) / 2);
-    const submitted = http.post(`${base}/attempts/${attempt.public_id}/submit`, batchAutosave ? JSON.stringify({ answer_versions: versions }) : null, { headers: navigation, tags: { step: 'submit' } });
-    const result = page(submitted);
-    const received = result && ['Attempts/Result', 'Attempts/Processing'].includes(result.component);
+    const jsonReceipt = __ENV.SUBMIT_PROTOCOL !== 'legacy';
+    const submitPayload = batchAutosave ? JSON.stringify({ answer_versions: versions }) : null;
+    let submitted;
+    for (let retry = 0; ; retry++) {
+        submitted = http.post(`${base}/attempts/${attempt.public_id}/submit`, submitPayload, {
+            headers: jsonReceipt ? { ...headers, Accept: 'application/json' } : navigation,
+            timeout: jsonReceipt ? '45s' : '60s', tags: { step: 'submit' },
+        });
+        if (!jsonReceipt || retry >= 5 || !(submitted.status === 0 || submitted.status === 408 || submitted.status === 429 || submitted.status >= 500)) break;
+        submitRetries.add(1);
+        sleep(Math.min(20, 2 ** retry) + Math.random() * 3);
+    }
+    let receipt = null;
+    if (jsonReceipt && [200, 202].includes(submitted.status)) { try { receipt = submitted.json(); } catch (_) { /* Invalid responses never acknowledge submission. */ } }
+    const result = jsonReceipt ? null : page(submitted);
+    const received = jsonReceipt
+        ? receipt?.accepted === true && receipt.public_id === attempt.public_id && !!receipt.received_at
+        : result && ['Attempts/Result', 'Attempts/Processing'].includes(result.component);
     check(submitted, { 'durable submission receipt received': () => !!received });
     if (received) submittedParticipants.add(1);
     ok = !!received && ok;
@@ -117,15 +142,15 @@ export default function () {
     if (!received) { gradingSuccess.add(false); return; }
     const acceptedAt = Date.now();
     const deadline = acceptedAt + Number(__ENV.GRADING_WAIT_SECONDS || 180) * 1000;
-    let graded = result.component === 'Attempts/Result';
+    let graded = jsonReceipt ? receipt.status === 'submitted' : result.component === 'Attempts/Result';
     for (let poll = 0; !graded && Date.now() < deadline; poll++) {
-        sleep(Math.min(60, 10 + poll * 2) + Math.random() * 10);
+        sleep(jsonReceipt ? Math.min(60, 10 + Math.floor(poll / 3) * 5) + Math.random() * 5 : Math.min(60, 10 + poll * 2) + Math.random() * 10);
         const status = http.get(`${base}/attempts/${attempt.public_id}/grading-status`, { headers, tags: { step: 'grading-status' } });
         graded = status.status === 200 && status.json('status') === 'submitted';
     }
     gradingSuccess.add(graded);
     if (graded) {
         gradingWait.add(Date.now() - acceptedAt);
-        if (result.component !== 'Attempts/Result') valid(http.get(`${base}/attempts/${attempt.public_id}/result`, { headers: navigation, tags: { step: 'result' } }), 'Attempts/Result');
+        if (jsonReceipt || result.component !== 'Attempts/Result') valid(http.get(`${base}/attempts/${attempt.public_id}/result`, { headers: navigation, tags: { step: 'result' } }), 'Attempts/Result');
     }
 }

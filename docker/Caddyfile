@@ -1,6 +1,28 @@
 {$APP_DOMAIN:localhost} {
     encode zstd gzip
-    reverse_proxy app:80
+    @submission {
+        method POST
+        path_regexp submission ^/attempts/[0-9a-fA-F-]+/submit$
+    }
+    route {
+        # Keep receipt requests separate from question pages and result polling.
+        reverse_proxy @submission app:80 {
+            transport http {
+                keepalive off
+                max_conns_per_host {$TOA_SUBMIT_HTTP_CONNECTIONS:8}
+                dial_timeout 10s
+                response_header_timeout 60s
+            }
+        }
+        reverse_proxy app:80 {
+            transport http {
+                keepalive off
+                max_conns_per_host {$TOA_WEB_HTTP_CONNECTIONS:24}
+                dial_timeout 10s
+                response_header_timeout 60s
+            }
+        }
+    }
 
     header {
         -Server

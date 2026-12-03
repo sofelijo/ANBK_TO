@@ -635,7 +635,7 @@ k6 run -e BASE_URL=http://127.0.0.1:18081 -e ASSESSMENT_ID=5 \
 
 Siapkan akun sintetis aktif dan jadwal ujian yang sesuai di database pengujian terlebih dahulu. Login siswa menggunakan NPSN `SCHOOL_BASE_NPSN + ((VU - 1) % SCHOOL_COUNT)` dan NISN `NISN_BASE + VU`; default masing-masing `69999990`, `10`, dan `9000000000`. Gunakan `LOGIN_MODE=email` untuk akun `loadtest+0001@toa.invalid` dan seterusnya dari perintah `toa:load-users`. Skenario menggunakan endpoint batch dan versi jawaban; set `BATCH_AUTOSAVE=0` hanya untuk membandingkan endpoint lama. Untuk pola mengerjakan yang menyebar, gunakan `THINK_MIN_SECONDS=20 THINK_MAX_SECONDS=60`; navigasi memakai protokol Inertia seperti aplikasi. Uji lonjakan login/submit secara terpisah. Bukti penerimaan submit belum membuktikan penilaian selesai: periksa antrean sampai kosong dan status database setelah uji. Setiap putaran memerlukan attempt baru; hapus hanya attempt sintetis pada database pengujian, tanpa `TRUNCATE ... CASCADE`. Catat hasil per endpoint dan jangan menganggap keberhasilan HTTP saja sebagai bukti kapasitas aman.
 
-Apache membatasi proses HTTP menjadi 32 worker (`TOA_HTTP_WORKERS`), agar lonjakan permintaan tidak membuka lebih banyak koneksi daripada kapasitas PostgreSQL. Koneksi HTTP backend ditutup setelah respons supaya worker PHP tidak menunggu koneksi idle; Caddy tetap menangani koneksi browser. Worker penilaian dibatasi 0,5 CPU pada Compose untuk menyisakan CPU bagi penyimpanan jawaban. Permintaan yang menunggu tetap dapat mengalami timeout jika beban berlebihan; batas ini bukan jaminan kapasitas peserta.
+Apache membatasi proses HTTP menjadi 32 worker (`TOA_HTTP_WORKERS`), agar lonjakan permintaan tidak membuka lebih banyak koneksi daripada kapasitas PostgreSQL. Caddy membatasi koneksi backend menjadi dua pool: 8 untuk penerimaan submit (`TOA_SUBMIT_HTTP_CONNECTIONS`) dan 24 untuk permintaan lain (`TOA_WEB_HTTP_CONNECTIONS`). Jumlah keduanya tidak boleh melebihi worker Apache. Halaman soal dan pengecekan hasil dengan demikian tidak menghabiskan seluruh jalur penerimaan submit. Backlog Apache 2.048 menjadi penyangga tambahan; koneksi backend ditutup setelah respons supaya worker PHP tidak menunggu koneksi idle. Worker penilaian dibatasi 0,5 CPU pada Compose untuk menyisakan CPU bagi penyimpanan jawaban. Batas ini bukan jaminan kapasitas peserta dan tetap memerlukan load test.
 
 ### Keandalan autosave
 
@@ -647,11 +647,14 @@ Jalankan migration penambahan `attempt_answers.version` dan bukti penerimaan pen
 
 ## Validasi
 
+Klien ujian baru meminta bukti penerimaan JSON (`202` saat diproses atau `200` jika sudah dinilai), tanpa redirect untuk memuat halaman hasil setelah submit. Permintaan submit lama tetap didukung. Bukti mencakup ID ujian dan waktu penerimaan yang sudah tersimpan. Kegagalan jaringan, HTTP 408/429/5xx dicoba ulang maksimal enam kali dengan payload versi jawaban yang sama dan jeda acak meningkat. Cadangan browser baru dihapus setelah bukti valid diterima. Cek status nilai dimulai setelah 10–15 detik dan melambat hingga sekitar satu menit; refresh tidak mengulang penilaian.
+
 Sebelum merge atau deploy:
 
 ```bash
 composer test
 npm run test:autosave
+npm run test:submit
 npm run build
 ./vendor/bin/pint --test
 ```

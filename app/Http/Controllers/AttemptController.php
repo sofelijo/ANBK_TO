@@ -414,14 +414,10 @@ class AttemptController extends Controller
         Attempt $attempt,
         AttemptGradingService $submissionService,
         QuestionSnapshotService $snapshotService,
-    ): RedirectResponse {
+    ): RedirectResponse|JsonResponse {
         $this->authorizeStudent($request, $attempt);
 
-        DB::transaction(function () use ($request, $attempt, $submissionService, $snapshotService): void {
-            $attempt = Attempt::query()->lockForUpdate()->findOrFail($attempt->id);
-            if ($attempt->status !== AttemptStatus::InProgress) {
-                return;
-            }
+        $received = $submissionService->request($attempt, function (Attempt $attempt) use ($request, $snapshotService): void {
             if ($request->has('answer_versions')) {
                 $data = $request->validate(['answer_versions' => ['present', 'array', 'max:1000'], 'answer_versions.*' => ['integer', 'min:0']]);
                 $versions = $attempt->answers()->pluck('version', 'question_id');
@@ -448,9 +444,17 @@ class AttemptController extends Controller
                 }
             }
 
-            $submissionService->request($attempt);
-
         });
+
+        if ($request->expectsJson() && ! $request->header('X-Inertia')) {
+            return response()->json([
+                'accepted' => true,
+                'public_id' => $received->public_id,
+                'received_at' => $received->submitted_at?->toIso8601String(),
+                'status' => $received->status->value,
+                'result_url' => route('attempts.result', $received->public_id),
+            ], $received->status === AttemptStatus::Submitted ? 200 : 202)->header('Cache-Control', 'no-store');
+        }
 
         return to_route('attempts.result', $attempt->public_id);
     }
@@ -524,7 +528,7 @@ class AttemptController extends Controller
             'delayed' => $attempt->grading_failed_at !== null,
             'estimated_total_seconds' => $attempt->status === AttemptStatus::Processing
                 ? app(GradingWaitEstimate::class)->seconds() : null,
-        ]);
+        ])->header('Cache-Control', 'no-store');
     }
 
     public function practiceChat(

@@ -1,5 +1,6 @@
 import { Head, Link, router } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
+import { gradingPollDelay } from '@/Lib/SubmitAttempt';
 
 type Receipt = { public_id: string; title: string; received_at: string; delayed: boolean; estimated_total_seconds?: number | null };
 const duration = (seconds: number) => seconds < 60 ? `${seconds} detik` : `${Math.floor(seconds / 60)} menit ${seconds % 60} detik`;
@@ -23,7 +24,7 @@ export default function Processing({ attempt }: { attempt: Receipt }) {
         let timer: ReturnType<typeof setTimeout>;
         const controller = new AbortController();
         const schedule = () => {
-            const delay = Math.min(30000, 3000 + Math.floor(polls / 5) * 3000) + Math.random() * 500;
+            const delay = gradingPollDelay(polls);
             setNextCheck(Date.now() + delay);
             timer = setTimeout(check, delay);
         };
@@ -50,7 +51,7 @@ export default function Processing({ attempt }: { attempt: Receipt }) {
             polls++;
             if (!stopped) schedule();
         };
-        void check();
+        schedule();
         return () => { stopped = true; clearTimeout(timer); controller.abort(); };
     }, [attempt.public_id]);
     return <main className="min-h-screen bg-slate-50 px-4 py-16"><Head title="Jawaban diterima" /><section className="mx-auto max-w-xl rounded-2xl border border-emerald-200 bg-white p-8 shadow-sm">

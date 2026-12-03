@@ -35,6 +35,8 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(
-            fn (Request $request) => $request->is('api/*') || $request->routeIs('attempts.answers.batch', 'school.students.login-cards'),
+            fn (Request $request) => $request->is('api/*')
+                || $request->routeIs('attempts.answers.batch', 'school.students.login-cards')
+                || ($request->routeIs('attempts.submit') && $request->expectsJson() && ! $request->header('X-Inertia')),
         );
     })->create();

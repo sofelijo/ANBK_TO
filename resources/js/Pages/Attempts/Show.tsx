@@ -1,4 +1,6 @@
 import { AnswerQueue, AnswerSaveError, type AnswerResponse } from '@/Lib/AnswerQueue';
+import { submitWithRetry, type SubmissionReceipt } from '@/Lib/SubmitAttempt';
+import Processing from './Processing';
 import ExamHeader from '@/Components/ExamHeader';
 import StimulusVisual, { StimulusVisualData } from '@/Components/StimulusVisual';
 import PositionedImage from '@/Components/PositionedImage';
@@ -111,6 +113,9 @@ export default function Show({ attempt, preview = false, timedPreview = false, p
     const [highContrast, setHighContrast] = useState(storedHighContrast);
     const [selectedLeft, setSelectedLeft] = useState<Record<number, string | undefined>>({});
     const submitted = useRef(false);
+    const submissionAbort = useRef<AbortController | null>(null);
+    const [submissionReceipt, setSubmissionReceipt] = useState<SubmissionReceipt | null>(null);
+    useEffect(() => () => submissionAbort.current?.abort(), []);
     const [canEdit, setCanEdit] = useState(!persistentAnswers);
     const editorReady = useRef(!persistentAnswers);
     const [backupAvailable, setBackupAvailable] = useState(true);
@@ -405,23 +410,29 @@ export default function Show({ attempt, preview = false, timedPreview = false, p
         }
 
         setSaveStatus('Jawaban tersimpan; mengirim…');
-        let submissionSucceeded = false;
-        router.post(route('attempts.submit', attempt.public_id), { answer_versions: queue.getVersions() }, {
-            onSuccess: (page) => {
-                if (!['Attempts/Result', 'Attempts/Processing'].includes(page.component) || queue.hasPending()) return;
-                submissionSucceeded = true;
-                queue.dispose();
-                try { window.localStorage.removeItem(storageKey); window.localStorage.removeItem(legacyStorageKey); } catch { /* A retained backup is safe. */ }
-            },
-            onError: (errors) => {
-                setSyncWarning(Object.values(errors)[0] || 'Pengiriman gagal; cadangan browser dipertahankan.');
-                setSaveStatus('Pengiriman gagal; cadangan dipertahankan');
-            },
-            onFinish: () => {
-                if (!submissionSucceeded) submitted.current = false;
-                setIsSubmitting(false);
-            },
-        });
+        const controller = new AbortController();
+        submissionAbort.current = controller;
+        // Retry this exact version set if the server stored the receipt but its reply was lost.
+        const versions = queue.getVersions();
+        try {
+            const receipt = await submitWithRetry(attempt.public_id, {
+                signal: controller.signal,
+                send: async () => (await window.axios.post(route('attempts.submit', attempt.public_id), { answer_versions: versions }, {
+                    timeout: 45000, signal: controller.signal, headers: { Accept: 'application/json' },
+                })).data,
+                waiting: (_retry, delay) => setSaveStatus(`Pengiriman belum terkonfirmasi; mencoba lagi dalam ${Math.ceil(delay / 1000)} detik…`),
+            });
+            queue.dispose();
+            try { window.localStorage.removeItem(storageKey); window.localStorage.removeItem(legacyStorageKey); } catch { /* The server receipt is durable. */ }
+            setSubmissionReceipt(receipt);
+        } catch (error) {
+            if (controller.signal.aborted) return;
+            submitted.current = false;
+            setSyncWarning(error instanceof Error ? error.message : 'Pengiriman gagal; cadangan jawaban dipertahankan.');
+            setSaveStatus('Pengiriman belum terkonfirmasi; cadangan dipertahankan');
+        } finally {
+            if (!controller.signal.aborted) setIsSubmitting(false);
+        }
     };
 
     submitLatest.current = submitAttempt;
@@ -435,6 +446,11 @@ export default function Show({ attempt, preview = false, timedPreview = false, p
     };
 
     const hasStimulus = Boolean(current.stimulus?.trim() || current.illustration_url || current.secondary_illustration_url || current.additional_illustration_urls?.length || current.stimulus_visual || current.stimulus_visuals?.length);
+
+    if (submissionReceipt) return <Processing attempt={{
+        public_id: submissionReceipt.public_id, title: attempt.assessment.title,
+        received_at: submissionReceipt.received_at, delayed: false,
+    }} />;
 
     return (
         <div className="flex min-h-[100dvh] flex-col bg-slate-100 lg:h-[100dvh] lg:min-h-0 lg:overflow-hidden">
