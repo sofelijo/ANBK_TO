@@ -38,8 +38,8 @@ class SchoolStudentController extends Controller
         $filteredQuery = (clone $baseQuery)
             ->when($filters['search'] ?? null, function ($query, string $search): void {
                 $query->where(fn ($student) => $student
-                    ->where('name', 'like', "%{$search}%")
-                    ->orWhere('student_identifier', 'like', "%{$search}%"));
+                    ->whereLike('name', "%{$search}%")
+                    ->orWhereLike('student_identifier', "%{$search}%"));
             })
             ->when($filters['grade'] ?? null, fn ($query, int $grade) => $query->where('grade_level', $grade))
             ->when($filters['status'] ?? null, function ($query, string $status): void {

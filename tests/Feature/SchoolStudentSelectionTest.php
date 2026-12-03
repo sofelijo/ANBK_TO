@@ -59,9 +59,28 @@ class SchoolStudentSelectionTest extends TestCase
         foreach ([['name' => 'Siswa Lain'], ['grade_level' => 9], ['is_active' => false]] as $override) {
             User::factory()->create([...$matching->only(['role', 'school_id', 'name', 'grade_level', 'is_active']), ...$override]);
         }
-        $this->selection($operator, ['search' => 'Pilihan', 'grade' => 6, 'status' => 'active'])
+        $this->selection($operator, ['search' => 'pilihan', 'grade' => 6, 'status' => 'active'])
             ->assertOk()->assertJsonCount(1, 'props.selectionStudents')
             ->assertJsonPath('props.selectionStudents.0.id', $matching->id);
+    }
+
+    public function test_table_search_finds_names_and_nisn_beyond_the_first_page_within_the_operator_school(): void
+    {
+        $school = School::create(['name' => 'Sekolah TOA', 'npsn' => '12345678']);
+        $other = School::create(['name' => 'Sekolah TOA Lain', 'npsn' => '87654321']);
+        $operator = User::factory()->create(['role' => UserRole::Operator, 'school_id' => $school->id]);
+        User::factory()->count(26)->create(['role' => UserRole::Student, 'school_id' => $school->id,
+            'name' => 'Awal', 'grade_level' => 6]);
+        $matching = User::factory()->create(['role' => UserRole::Student, 'school_id' => $school->id,
+            'name' => 'ZAHRA PUTRI', 'student_identifier' => '0012345678', 'grade_level' => 6]);
+        User::factory()->create(['role' => UserRole::Student, 'school_id' => $other->id,
+            'name' => 'ZAHRA PUTRI', 'student_identifier' => '0012345679', 'grade_level' => 6]);
+        foreach (['zahra', '0012345678'] as $search) {
+            $this->actingAs($operator)->get(route('school.students.index', ['search' => $search]))
+                ->assertOk()->assertInertia(fn (Assert $page) => $page
+                ->where('students.total', 1)->where('students.data.0.id', $matching->id)
+                ->where('filters.search', $search));
+        }
     }
 
     public function test_admin_selection_respects_chosen_school_and_other_roles_cannot_use_it(): void
