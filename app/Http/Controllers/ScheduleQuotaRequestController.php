@@ -11,16 +11,50 @@ use App\Notifications\ActionNotification;
 use App\Services\AssessmentScheduleCapacityService;
 use App\Services\AuditLogger;
 use App\Services\NotificationAudience;
+use App\Services\SchoolAssessmentQuotaService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
+use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ScheduleQuotaRequestController extends Controller
 {
+    public function index(Request $request, SchoolAssessmentQuotaService $quotaService): Response
+    {
+        $isAdmin = $request->user()->hasRole(UserRole::Admin);
+        $school = $isAdmin ? null : $request->user()->school;
+        $assessments = Assessment::query()
+            ->where('status', AssessmentStatus::Published)
+            ->where('settings->type', Assessment::TYPE_TOGETHER)
+            ->orderBy('title')->get(['id', 'title', 'grade_level']);
+        $quotaRequests = ScheduleQuotaRequest::query()
+            ->when(! $isAdmin, fn ($query) => $query->where('school_id', $school?->id))
+            ->with(['school:id,name,npsn', 'assessment:id,title,grade_level', 'requester:id,name', 'reviewer:id,name'])
+            ->orderByRaw("CASE WHEN status = 'pending' THEN 0 ELSE 1 END")->latest('id')->get()
+            ->map(fn (ScheduleQuotaRequest $submission): array => [
+                'id' => $submission->id, 'assessment' => $submission->assessment, 'school' => $submission->school,
+                'requester' => $submission->requester, 'reviewer' => $submission->reviewer,
+                'requested_count' => $submission->requested_count, 'approved_count' => $submission->approved_count,
+                'status' => $submission->status, 'reason' => $submission->reason, 'review_note' => $submission->review_note,
+                'created_at' => $submission->created_at->toISOString(), 'reviewed_at' => $submission->reviewed_at?->toISOString(),
+                'evidence_url' => $submission->evidence_path ? route('schedules.quota.evidence', $submission, absolute: false) : null,
+                'quota' => $quotaService->summary($submission->school, $submission->assessment),
+            ]);
+
+        return Inertia::render('Schedules/QuotaRequests', [
+            'assessments' => $assessments,
+            'schoolQuotas' => $school ? $assessments->map(fn (Assessment $assessment): array => $quotaService->summary($school, $assessment)) : [],
+            'quotaRequests' => $quotaRequests,
+            'isAdmin' => $isAdmin,
+            'selectedAssessmentId' => $request->integer('assessment_id'),
+        ]);
+    }
+
     public function store(Request $request, AssessmentScheduleCapacityService $capacity, NotificationAudience $audience, AuditLogger $audit): RedirectResponse
     {
         abort_unless($request->user()->hasRole(UserRole::Operator), 403);
@@ -61,7 +95,7 @@ class ScheduleQuotaRequestController extends Controller
         }
         $audience->send($audience->administrators(), new ActionNotification(
             'Pengajuan tambahan kuota sesi', "{$school->name} mengajukan tambahan {$submission->requested_count} peserta untuk {$assessment->title}.",
-            route('schedules.index', absolute: false), 'info',
+            route('schedules.quota.index', absolute: false), 'info',
         ));
 
         return back()->with('success', 'Pengajuan tambahan kuota dikirim kepada admin.');
@@ -95,7 +129,7 @@ class ScheduleQuotaRequestController extends Controller
             $quotaRequest->status === 'approved'
                 ? "Tambahan {$quotaRequest->approved_count} peserta untuk {$quotaRequest->assessment->title} disetujui. Sekolah dapat mengambil sesi tambahan."
                 : "Pengajuan tambahan kuota untuk {$quotaRequest->assessment->title} ditolak: {$quotaRequest->review_note}",
-            route('schedules.index', absolute: false), 'info',
+            route('schedules.quota.index', absolute: false), 'info',
         ));
 
         return back()->with('success', 'Keputusan pengajuan kuota disimpan.');

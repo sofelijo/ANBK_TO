@@ -142,6 +142,27 @@ class SchoolAssessmentQuotaTest extends TestCase
         $this->assertDatabaseCount('schedule_quota_requests', 2);
     }
 
+    public function test_quota_requests_have_a_separate_page_with_school_quota_and_role_access(): void
+    {
+        [$operator, $admin, $assessment] = $this->scenario();
+        $submission = $this->submit($operator, $assessment);
+        $this->actingAs($operator)->get(route('schedules.quota.index', ['assessment_id' => $assessment->id]))
+            ->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->component('Schedules/QuotaRequests')
+            ->where('isAdmin', false)
+            ->where('selectedAssessmentId', $assessment->id)
+            ->where('schoolQuotas.0.active_students', 3)
+            ->where('quotaRequests.0.id', $submission->id));
+        $this->get(route('schedules.index'))->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->missing('quotaRequests'));
+        $this->actingAs($admin)->get(route('schedules.quota.index'))
+            ->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->component('Schedules/QuotaRequests')->where('isAdmin', true)
+            ->has('schoolQuotas', 0)->has('quotaRequests', 1));
+        $student = User::where('role', UserRole::Student)->firstOrFail();
+        $this->actingAs($student)->get(route('schedules.quota.index'))->assertForbidden();
+    }
+
     public function test_evidence_is_optional_private_and_accessible_only_to_own_school_and_admin(): void
     {
         Storage::fake('local');
@@ -157,8 +178,8 @@ class SchoolAssessmentQuotaTest extends TestCase
         $otherSchool = School::create(['name' => 'Sekolah Lain', 'npsn' => '33333333']);
         $otherOperator = User::factory()->create(['school_id' => $otherSchool->id, 'role' => UserRole::Operator, 'is_active' => true]);
         $this->actingAs($otherOperator)->get(route('schedules.quota.evidence', $submission))->assertForbidden();
-        $this->get(route('schedules.index'))->assertInertia(fn (Assert $page) => $page->has('quotaRequests', 0));
-        $this->actingAs($admin)->get(route('schedules.index'))->assertInertia(fn (Assert $page) => $page->has('quotaRequests', 1)->missing('quotaRequests.0.evidence_path'));
+        $this->get(route('schedules.quota.index'))->assertInertia(fn (Assert $page) => $page->component('Schedules/QuotaRequests')->has('quotaRequests', 0));
+        $this->actingAs($admin)->get(route('schedules.quota.index'))->assertInertia(fn (Assert $page) => $page->component('Schedules/QuotaRequests')->has('quotaRequests', 1)->missing('quotaRequests.0.evidence_path'));
     }
 
     public function test_operators_cannot_review_and_admins_and_students_cannot_submit_school_requests(): void

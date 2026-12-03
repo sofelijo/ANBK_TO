@@ -7,7 +7,6 @@ use App\Enums\UserRole;
 use App\Models\ApplicationSetting;
 use App\Models\Assessment;
 use App\Models\AssessmentSchedule;
-use App\Models\ScheduleQuotaRequest;
 use App\Models\School;
 use App\Models\User;
 use App\Notifications\ActionNotification;
@@ -96,23 +95,9 @@ class AssessmentScheduleController extends Controller
         $school = $isAdmin ? null : $request->user()->school;
         $quotaAssessments = Assessment::query()->where('status', AssessmentStatus::Published)
             ->where('settings->type', Assessment::TYPE_TOGETHER)->get();
-        $quotaRequests = ScheduleQuotaRequest::query()
-            ->when(! $isAdmin, fn ($query) => $query->where('school_id', $school?->id))
-            ->with(['school:id,name,npsn', 'assessment:id,title,grade_level', 'requester:id,name', 'reviewer:id,name'])
-            ->orderByRaw("CASE WHEN status = 'pending' THEN 0 ELSE 1 END")->latest('id')->get()
-            ->map(fn (ScheduleQuotaRequest $submission): array => [
-                'id' => $submission->id, 'assessment' => $submission->assessment, 'school' => $submission->school,
-                'requester' => $submission->requester, 'reviewer' => $submission->reviewer,
-                'requested_count' => $submission->requested_count, 'approved_count' => $submission->approved_count,
-                'status' => $submission->status, 'reason' => $submission->reason, 'review_note' => $submission->review_note,
-                'created_at' => $submission->created_at->toISOString(), 'reviewed_at' => $submission->reviewed_at?->toISOString(),
-                'evidence_url' => $submission->evidence_path ? route('schedules.quota.evidence', $submission, absolute: false) : null,
-                'quota' => $quotaService->summary($submission->school, $submission->assessment),
-            ]);
 
         return Inertia::render('Schedules/Index', [
             'schoolQuotas' => $school ? $quotaAssessments->map(fn (Assessment $assessment): array => $quotaService->summary($school, $assessment)) : [],
-            'quotaRequests' => $quotaRequests,
             'assessments' => Assessment::query()
                 ->where('status', AssessmentStatus::Published)
                 ->where('settings->type', Assessment::TYPE_TOGETHER)

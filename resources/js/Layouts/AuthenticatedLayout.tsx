@@ -31,7 +31,8 @@ export default function AuthenticatedLayout({
                 { label: 'Paket Ujian', href: route('assessments.index'), active: 'assessments.*' },
                 ...(auth.user.role === 'admin'
                     ? [
-                          { label: 'Jadwal Sekolah', href: route('schedules.index'), active: 'schedules.*' },
+                          { label: 'Jadwal Sekolah', href: route('schedules.index'), active: 'schedules.index' },
+                          { label: 'Pengajuan Kuota', href: route('schedules.quota.index'), active: 'schedules.quota.*' },
                           { label: 'Monitoring TO', href: route('monitoring.index'), active: 'monitoring.*' },
                       ]
                     : []),
@@ -74,7 +75,8 @@ export default function AuthenticatedLayout({
         {
             label: 'Pelaksanaan',
             items: [
-                { label: 'Jadwal Sekolah', href: route('schedules.index'), active: 'schedules.*' },
+                { label: 'Jadwal Sekolah', href: route('schedules.index'), active: 'schedules.index' },
+                { label: 'Pengajuan Kuota', href: route('schedules.quota.index'), active: 'schedules.quota.*' },
                 { label: 'Monitoring TO', href: route('monitoring.index'), active: 'monitoring.*' },
             ],
         },

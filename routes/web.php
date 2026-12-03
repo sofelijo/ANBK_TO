@@ -148,6 +148,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/monitoring/{assessment}/ai-analysis', [MonitoringAiAnalysisController::class, 'store'])
             ->middleware('throttle:5,1')
             ->name('monitoring.ai-analysis.store');
+        Route::get('/schedules/quota-requests', [ScheduleQuotaRequestController::class, 'index'])->name('schedules.quota.index');
         Route::post('/schedules/quota-requests', [ScheduleQuotaRequestController::class, 'store'])->name('schedules.quota.store');
         Route::get('/schedules/quota-requests/{quotaRequest}/evidence', [ScheduleQuotaRequestController::class, 'evidence'])->name('schedules.quota.evidence');
         Route::get('/schedules', [AssessmentScheduleController::class, 'index'])->name('schedules.index');
