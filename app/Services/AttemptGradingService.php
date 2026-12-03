@@ -22,7 +22,7 @@ class AttemptGradingService
             $attempt->update([
                 'status' => AttemptStatus::Processing,
                 'submitted_at' => $receivedAt,
-                'duration_seconds' => (int) max(0, min($attempt->started_at->diffInSeconds($receivedAt), $attempt->assessment->duration_minutes * 60)),
+                'duration_seconds' => (int) max(0, min($attempt->started_at->diffInSeconds($receivedAt), $attempt->started_at->diffInSeconds($attempt->expiresAt()))),
                 'grading_queued_at' => $receivedAt,
                 'grading_failed_at' => null,
             ]);

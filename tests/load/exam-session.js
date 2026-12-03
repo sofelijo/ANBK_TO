@@ -62,7 +62,16 @@ export default function () {
     const refreshed = http.cookieJar().cookiesForURL(base)['XSRF-TOKEN']?.[0];
     if (refreshed) { headers['X-XSRF-TOKEN'] = decodeURIComponent(refreshed); navigation['X-XSRF-TOKEN'] = decodeURIComponent(refreshed); }
     ok = !!valid(http.get(`${base}/assessments`, { headers: navigation, tags: { step: 'list' } }), 'Assessments/Index') && ok;
-    const started = http.post(`${base}/assessments/${__ENV.ASSESSMENT_ID}/start`, null, { headers: navigation, tags: { step: 'start' } });
+    const startUrl = `${base}/assessments/${__ENV.ASSESSMENT_ID}/start`;
+    const queueDeadline = Date.now() + Number(__ENV.MAX_START_QUEUE_WAIT_SECONDS || 660) * 1000;
+    let started = http.post(startUrl, null, { headers: navigation, tags: { step: 'start' } });
+    for (let queued = page(started); queued?.component === 'Attempts/Prepare'; queued = page(started)) {
+        const readyAt = Date.parse(queued.props?.assessment?.queued_until || '');
+        const waitSeconds = Math.max(0.15, (readyAt - Date.now()) / 1000 + 0.15);
+        if (!Number.isFinite(waitSeconds) || Date.now() + waitSeconds * 1000 >= queueDeadline) break;
+        sleep(waitSeconds);
+        started = http.post(startUrl, null, { headers: navigation, tags: { step: 'start' } });
+    }
     const data = valid(started, 'Attempts/Show');
     if (!data?.props?.attempt?.questions?.length) { correctness.add(false); return; }
     startedParticipants.add(1);
@@ -72,7 +81,8 @@ export default function () {
     const versions = Object.fromEntries(questions.map((question) => [question.id, attempt.answer_versions?.[question.id] ?? 0]));
     const batchAutosave = __ENV.BATCH_AUTOSAVE !== '0';
     const rounds = __ENV.ANSWER_ROUNDS ? Number(__ENV.ANSWER_ROUNDS) : Infinity;
-    for (let i = 0; i < rounds && (__ENV.ANSWER_ROUNDS || Date.now() < finishAt); i++) {
+    const answeringUntil = Math.max(finishAt, Date.now() + Number(__ENV.MIN_ANSWERING_SECONDS || 30) * 1000);
+    for (let i = 0; i < rounds && (__ENV.ANSWER_ROUNDS || Date.now() < answeringUntil); i++) {
         const minimumThink = Number(__ENV.THINK_MIN_SECONDS || __ENV.ANSWER_INTERVAL || 15);
         const maximumThink = Number(__ENV.THINK_MAX_SECONDS || minimumThink);
         sleep(minimumThink + Math.random() * Math.max(0, maximumThink - minimumThink));

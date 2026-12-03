@@ -35,6 +35,7 @@ export type ExamQuestion = {
 export type Attempt = {
     public_id: string;
     remaining_seconds: number;
+    scheduled?: boolean;
     assessment: {
         title: string;
         duration_minutes: number;
@@ -101,7 +102,7 @@ export default function Show({ attempt, preview = false, timedPreview = false, p
         } catch { return 0; }
     });
     const [remaining, setRemaining] = useState(() => Math.max(0, Math.ceil(attempt.remaining_seconds)));
-    const previewDeadline = useRef(Date.now() + Math.max(0, attempt.remaining_seconds) * 1000);
+    const countdownDeadline = useRef(performance.now() + Math.max(0, attempt.remaining_seconds) * 1000);
     const previewExpired = preview && timedPreview && remaining === 0;
     const [saveStatus, setSaveStatus] = useState(preview ? timedPreview ? 'Mode coba paket' : 'Mode pratinjau · jawaban tidak disimpan' : 'Menyiapkan penyimpanan…');
     const [pendingSaveCounts, setPendingSaveCounts] = useState<Record<number, number>>({});
@@ -122,6 +123,8 @@ export default function Show({ attempt, preview = false, timedPreview = false, p
         try { stored = !persistentAnswers ? null : window.localStorage.getItem(storageKey) ?? window.localStorage.getItem(legacyStorageKey); } catch { /* Server answers remain available. */ }
         return new AnswerQueue(initialResponses, attempt.answer_versions ?? {}, {
             online: () => window.navigator.onLine,
+            delay: attempt.scheduled ? () => remainingRef.current > 45 ? 6000 + Math.random() * 10000 : 1200 : undefined,
+            retryDelay: attempt.scheduled ? (failures) => Math.min(20000, 1000 * 2 ** Math.min(failures, 5)) + Math.random() * 4000 : undefined,
             send: async (answers) => {
                 try {
                     const result = await window.axios.put(previewSaveUrl ?? route('attempts.answers.batch', attempt.public_id), { answers }, { timeout: 20000 });
@@ -149,7 +152,7 @@ export default function Show({ attempt, preview = false, timedPreview = false, p
                     editorReady.current = false;
                     setCanEdit(false);
                 }
-                if (!submitted.current) setSaveStatus(state.status === 'saved' ? 'Tersimpan di server' : state.status === 'saving' ? 'Menyimpan…' : state.status === 'queued' ? 'Menunggu penyimpanan…' : state.message ?? 'Belum tersimpan ke server; mencoba lagi');
+                if (!submitted.current) setSaveStatus(state.status === 'saved' ? 'Tersimpan di server' : state.status === 'saving' ? 'Menyimpan…' : state.status === 'queued' ? 'Menunggu sinkronisasi…' : state.message ?? 'Belum tersimpan ke server; mencoba lagi');
             },
         }, stored);
     });
@@ -166,9 +169,10 @@ export default function Show({ attempt, preview = false, timedPreview = false, p
     useEffect(() => {
         if (preview && !timedPreview) return;
 
-        const timer = window.setInterval(() => setRemaining((value) => timedPreview && preview
-            ? Math.max(0, Math.ceil((previewDeadline.current - Date.now()) / 1000))
-            : Math.max(0, value - 1)), 1000);
+        const timer = window.setInterval(() => setRemaining((value) => Math.min(
+            value,
+            Math.max(0, Math.ceil((countdownDeadline.current - performance.now()) / 1000)),
+        )), 1000);
         return () => window.clearInterval(timer);
     }, [preview, timedPreview]);
 
@@ -279,7 +283,7 @@ export default function Show({ attempt, preview = false, timedPreview = false, p
     };
 
     const updateResponse = (question: ExamQuestion, response: ResponseValue) => {
-        if (preview && (submitted.current || (timedPreview && Date.now() >= previewDeadline.current))) return;
+        if (preview && (submitted.current || (timedPreview && performance.now() >= countdownDeadline.current))) return;
         if (persistentAnswers && (!editorReady.current || remainingRef.current === 0 || submitted.current)) return;
         if (persistentAnswers) queue.update(question.id, response);
         setResponses((values) => ({ ...values, [question.id]: response }));

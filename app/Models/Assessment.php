@@ -85,13 +85,12 @@ class Assessment extends Model
         if (! $release) {
             return null;
         }
-        // Participants retain their full duration, even beyond the booked window.
-        $latestStart = $this->attempts()->max('started_at');
+        $latestStart = $this->attempts()->whereNull('deadline_at')->max('started_at');
         $latestDeadline = $latestStart
             ? CarbonImmutable::parse($latestStart)->addMinutes($this->duration_minutes)
             : null;
         // Extending a package or retaining a later booking must not expose its keys.
-        foreach ([$this->ends_at, $this->schedules()->max('ends_at'), $latestDeadline] as $end) {
+        foreach ([$this->ends_at, $this->schedules()->max('ends_at'), $this->attempts()->max('deadline_at'), $latestDeadline] as $end) {
             if (! $end) {
                 continue;
             }

@@ -29,6 +29,14 @@ class AssessmentSchedule extends Model
         ];
     }
 
+    public function usesStartQueue(): bool
+    {
+        return self::query()
+            ->where('scheduled_date', $this->scheduled_date->toDateString())
+            ->where('session_number', $this->session_number)
+            ->sum('student_count') >= 1200;
+    }
+
     protected function sessionLabel(): Attribute
     {
         return Attribute::get(fn (): string => $this->starts_at && $this->ends_at
