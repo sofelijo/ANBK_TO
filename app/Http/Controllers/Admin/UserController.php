@@ -80,9 +80,9 @@ class UserController extends Controller
             $data = $request->validate([
                 'name' => ['required', 'string', 'max:255'],
                 'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
-                'school_id' => [$isAdmin ? 'nullable' : 'required', 'integer', Rule::exists('schools', 'id')],
+                'school_id' => [$isAdmin || $request->input('role') === UserRole::SubAdmin->value ? 'nullable' : 'required', 'integer', Rule::exists('schools', 'id')],
                 'role' => ['required', Rule::in($isAdmin ? [UserRole::Admin->value] : [
-                    UserRole::Teacher->value, UserRole::Operator->value, UserRole::Student->value,
+                    UserRole::SubAdmin->value, UserRole::Teacher->value, UserRole::Operator->value, UserRole::Student->value,
                 ])],
                 'parent_email' => [Rule::excludeIf(! $isStudent), 'nullable', 'email', 'max:255'],
                 'student_identifier' => [
@@ -202,8 +202,9 @@ class UserController extends Controller
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')],
             'password' => ['required', 'string', 'min:8'],
-            'school_id' => ['required', 'integer', Rule::exists('schools', 'id')],
+            'school_id' => [$request->input('role') === UserRole::SubAdmin->value ? 'nullable' : 'required', 'integer', Rule::exists('schools', 'id')],
             'role' => ['required', Rule::in([
+                UserRole::SubAdmin->value,
                 UserRole::Operator->value,
                 UserRole::Teacher->value,
                 UserRole::Student->value,
@@ -224,7 +225,7 @@ class UserController extends Controller
         ]);
 
         $user = User::create([
-            'school_id' => $data['school_id'],
+            'school_id' => $data['school_id'] ?? null,
             'name' => $data['name'],
             'email' => $data['email'],
             'password' => $data['password'],

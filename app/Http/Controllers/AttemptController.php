@@ -218,7 +218,7 @@ class AttemptController extends Controller
             return to_route('attempts.result', $attempt->public_id);
         }
 
-        if ($attempt->isExpired() && ! ($request->isMethodSafe() && $request->user()->hasRole(UserRole::Admin))) {
+        if ($attempt->isExpired() && ! ($request->isMethodSafe() && $request->user()->canReadAdminData())) {
             $submissionService->request($attempt);
 
             return to_route('attempts.result', $attempt->public_id);
@@ -236,7 +236,7 @@ class AttemptController extends Controller
         }
 
         return Inertia::render('Attempts/Show', [
-            'preview' => $request->user()->hasRole(UserRole::Admin) && $attempt->user_id !== $request->user()->id,
+            'preview' => $request->user()->canReadAdminData() && $attempt->user_id !== $request->user()->id,
             'attempt' => [
                 'public_id' => $attempt->public_id,
                 'started_at' => $attempt->started_at,
@@ -548,7 +548,7 @@ class AttemptController extends Controller
 
     private function authorizeStudent(Request $request, Attempt $attempt): void
     {
-        abort_unless($attempt->user_id === $request->user()->id || ($request->user()->hasRole(UserRole::Admin) && $request->isMethodSafe()), 404);
+        abort_unless($attempt->user_id === $request->user()->id || ($request->user()->canReadAdminData() && $request->isMethodSafe()), 404);
     }
 
     private function hasCompleteResponse(array $snapshot, ?array $response): bool

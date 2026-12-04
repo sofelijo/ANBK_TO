@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Enums\AttemptStatus;
-use App\Enums\UserRole;
 use App\Models\Assessment;
 use App\Models\Attempt;
 use App\Models\CompetencyResult;
@@ -39,7 +38,7 @@ class ReportController extends Controller
         $attempts = Attempt::query()
             ->where('assessment_id', $assessment->id)
             ->when(
-                ! $request->user()->hasRole(UserRole::Admin),
+                ! $request->user()->canReadAdminData(),
                 fn ($query) => $query->whereHas('student', fn ($students) => $students->where('school_id', $request->user()->school_id)),
             )
             ->where('status', AttemptStatus::Submitted)
@@ -85,7 +84,7 @@ class ReportController extends Controller
         $attempts = Attempt::query()
             ->where('assessment_id', $assessment->id)
             ->when(
-                ! $request->user()->hasRole(UserRole::Admin),
+                ! $request->user()->canReadAdminData(),
                 fn ($query) => $query->whereHas('student', fn ($students) => $students->where('school_id', $request->user()->school_id)),
             )
             ->where('status', AttemptStatus::Submitted)

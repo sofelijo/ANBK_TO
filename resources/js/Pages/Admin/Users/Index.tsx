@@ -12,7 +12,7 @@ type User = {
     email: string;
     parent_email?: string | null;
     school_id?: number | null;
-    role: 'admin' | 'operator' | 'teacher' | 'student';
+    role: 'admin' | 'sub_admin' | 'operator' | 'teacher' | 'student';
     student_identifier?: string;
     grade_level?: number;
     is_active: boolean;
@@ -35,11 +35,12 @@ type Props = {
 };
 
 export default function Index({ users, filters, schools, pendingCount }: Props) {
-    const roleLabels = { admin: 'Admin', operator: 'Operator', teacher: 'Guru', student: 'Murid' };
+    const roleLabels = { admin: 'Admin', sub_admin: 'Sub Admin', operator: 'Operator', teacher: 'Guru', student: 'Murid' };
     const [search, setSearch] = useState(filters.search || '');
     const [roleFilter, setRoleFilter] = useState(filters.role || '');
     const [statusFilter, setStatusFilter] = useState(filters.status || '');
     const { auth } = usePage<PageProps>().props;
+    const canManage = auth.user.role === 'admin';
     const [editUser, setEditUser] = useState<User | null>(null);
     const editForm = useForm({
         name: '', email: '', parent_email: '', school_id: '', role: 'student', student_identifier: '', grade_level: '6',
@@ -112,7 +113,7 @@ export default function Index({ users, filters, schools, pendingCount }: Props) 
         name: '',
         email: '',
         password: '',
-        school_id: schools[0]?.id || 0,
+        school_id: schools[0]?.id ? String(schools[0].id) : '',
         role: 'student',
         student_identifier: '',
         grade_level: 6,
@@ -132,26 +133,26 @@ export default function Index({ users, filters, schools, pendingCount }: Props) 
     };
 
     return (
-                <AuthenticatedLayout header={<div><div className="flex flex-wrap items-center gap-3"><div><p className="text-sm font-medium text-emerald-600">Administrasi Global</p><h1 className="mt-1 text-2xl font-bold text-slate-900">Semua Pengguna</h1><p className="mt-1 text-sm text-slate-500">Admin dapat mengelola pengguna dari seluruh sekolah.</p></div>{pendingCount > 0 && <span className="rounded-full bg-amber-100 px-3 py-1 text-sm font-semibold text-amber-800">{pendingCount} guru/operator menunggu persetujuan</span>}</div></div>}>
+                <AuthenticatedLayout header={<div><div className="flex flex-wrap items-center gap-3"><div><p className="text-sm font-medium text-emerald-600">Administrasi Global</p><h1 className="mt-1 text-2xl font-bold text-slate-900">Semua Pengguna</h1><p className="mt-1 text-sm text-slate-500">{canManage ? 'Admin dapat mengelola pengguna dari seluruh sekolah.' : 'Data pengguna dari seluruh sekolah.'}</p></div>{pendingCount > 0 && <span className="rounded-full bg-amber-100 px-3 py-1 text-sm font-semibold text-amber-800">{pendingCount} guru/operator menunggu persetujuan</span>}</div></div>}>
             <Head title="Pengguna" />
-            <div className="mx-auto grid max-w-7xl gap-6 px-4 py-8 sm:px-6 lg:grid-cols-[320px_minmax(0,1fr)] lg:px-8">
-                <form onSubmit={submit} className="h-fit rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+            <div className={`mx-auto grid max-w-7xl gap-6 px-4 py-8 sm:px-6 ${canManage ? 'lg:grid-cols-[320px_minmax(0,1fr)]' : ''} lg:px-8`}>
+                {canManage && <form onSubmit={submit} className="h-fit rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
                     <h2 className="font-semibold text-slate-900">Tambah pengguna</h2>
                     <div className="mt-4 space-y-4">
                         <label className="block text-sm font-medium text-slate-700">Nama<input value={data.name} onChange={(event) => setData('name', event.target.value)} className="mt-1 block w-full rounded-lg border-slate-300" /><InputError message={errors.name} /></label>
                         <label className="block text-sm font-medium text-slate-700">Email<input type="email" value={data.email} onChange={(event) => setData('email', event.target.value)} className="mt-1 block w-full rounded-lg border-slate-300" /><InputError message={errors.email} /></label>
                         <label className="block text-sm font-medium text-slate-700">Kata sandi awal<input type="password" value={data.password} onChange={(event) => setData('password', event.target.value)} className="mt-1 block w-full rounded-lg border-slate-300" /><InputError message={errors.password} /></label>
-                        <label className="block text-sm font-medium text-slate-700">Sekolah<select value={data.school_id} onChange={(event) => setData('school_id', Number(event.target.value))} className="mt-1 block w-full rounded-lg border-slate-300">{schools.map((school) => <option key={school.id} value={school.id}>{school.name} ({school.npsn})</option>)}</select><InputError message={errors.school_id} /></label>
-                        <label className="block text-sm font-medium text-slate-700">Peran<select value={data.role} onChange={(event) => setData('role', event.target.value)} className="mt-1 block w-full rounded-lg border-slate-300"><option value="student">Murid</option><option value="teacher">Guru</option><option value="operator">Operator Sekolah</option></select></label>
+                        <label className="block text-sm font-medium text-slate-700">Sekolah<select value={data.school_id} onChange={(event) => setData('school_id', event.target.value)} className="mt-1 block w-full rounded-lg border-slate-300"><option value="">Tanpa sekolah (Sub Admin)</option>{schools.map((school) => <option key={school.id} value={school.id}>{school.name} ({school.npsn})</option>)}</select><InputError message={errors.school_id} /></label>
+                        <label className="block text-sm font-medium text-slate-700">Peran<select value={data.role} onChange={(event) => setData('role', event.target.value)} className="mt-1 block w-full rounded-lg border-slate-300"><option value="student">Murid</option><option value="teacher">Guru</option><option value="operator">Operator Sekolah</option><option value="sub_admin">Sub Admin</option></select><InputError message={errors.role} /></label>
                         {data.role === 'student' && <><label className="block text-sm font-medium text-slate-700">Nomor peserta / NIS<input value={data.student_identifier} onChange={(event) => setData('student_identifier', event.target.value)} className="mt-1 block w-full rounded-lg border-slate-300" /><InputError message={errors.student_identifier} /></label><label className="block text-sm font-medium text-slate-700">Kelas<select value={data.grade_level} onChange={(event) => setData('grade_level', Number(event.target.value))} className="mt-1 block w-full rounded-lg border-slate-300"><option value={6}>Kelas 6</option><option value={9}>Kelas 9</option><option value={12}>Kelas 12</option></select></label></>}
                     </div>
                     <button disabled={processing} className="mt-5 w-full rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Tambah pengguna</button>
-                </form>
+                </form>}
 
                 <div>
                     <form onSubmit={applyFilter} className="mb-4 flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:flex-wrap">
                         <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Cari nama, email, atau NIS" className="min-w-0 flex-1 rounded-lg border-slate-300 text-sm" />
-                        <select value={roleFilter} onChange={(event) => setRoleFilter(event.target.value)} className="rounded-lg border-slate-300 text-sm"><option value="">Semua peran</option><option value="admin">Admin</option><option value="operator">Operator</option><option value="teacher">Guru</option><option value="student">Murid</option></select>
+                        <select value={roleFilter} onChange={(event) => setRoleFilter(event.target.value)} className="rounded-lg border-slate-300 text-sm"><option value="">Semua peran</option><option value="admin">Admin</option><option value="sub_admin">Sub Admin</option><option value="operator">Operator</option><option value="teacher">Guru</option><option value="student">Murid</option></select>
                         <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="rounded-lg border-slate-300 text-sm"><option value="">Semua status</option><option value="pending">Menunggu persetujuan</option><option value="active">Aktif</option><option value="inactive">Nonaktif</option></select>
                         <button className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white">Cari</button>
                     </form>
@@ -169,7 +170,7 @@ export default function Index({ users, filters, schools, pendingCount }: Props) 
                                             </div>
                                             <p className="mt-1 break-words text-sm text-slate-500">{user.email} · {roleLabels[user.role]}{user.grade_level ? ` · kelas ${user.grade_level}` : ''}{user.school ? ` · ${user.school.name} (${user.school.npsn})` : ''}</p>
                                         </div>
-                                        <div className="flex shrink-0 flex-wrap items-center gap-2 xl:max-w-xs xl:justify-end">
+                                        {canManage && <div className="flex shrink-0 flex-wrap items-center gap-2 xl:max-w-xs xl:justify-end">
                                             <button type="button" onClick={() => openEdit(user)} className="rounded-lg border border-blue-300 px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50">Edit</button>
                                             {user.id !== auth.user.id && <button type="button" onClick={() => { passwordForm.reset(); passwordForm.clearErrors(); setResetUser(user); }} className="rounded-lg border border-amber-300 px-3 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-50">Reset Password</button>}
                                             {pending
@@ -179,7 +180,7 @@ export default function Index({ users, filters, schools, pendingCount }: Props) 
                                                 {pending && <button type="button" onClick={() => { removalForm.clearErrors(); setRemoval({ user, action: 'reject' }); }} className="rounded-lg border border-rose-300 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50">Tolak</button>}
                                                 <button type="button" onClick={() => { removalForm.clearErrors(); setRemoval({ user, action: 'destroy' }); }} className="rounded-lg bg-rose-600 px-3 py-2 text-xs font-semibold text-white hover:bg-rose-500">Hapus</button>
                                             </>}
-                                        </div>
+                                        </div>}
                                     </div>
                                 );
                             })}
@@ -202,15 +203,15 @@ export default function Index({ users, filters, schools, pendingCount }: Props) 
                             <InputError message={editForm.errors.email} />
                         </label>
                         <label className="block text-sm font-medium text-slate-700">Sekolah
-                            <select required={editUser?.role !== 'admin'} value={editForm.data.school_id} onChange={(event) => editForm.setData('school_id', event.target.value)} className="mt-1 block w-full rounded-lg border-slate-300">
-                                <option value="">{editUser?.role === 'admin' ? 'Tanpa sekolah' : 'Pilih sekolah'}</option>
+                            <select required={!['admin', 'sub_admin'].includes(editForm.data.role)} value={editForm.data.school_id} onChange={(event) => editForm.setData('school_id', event.target.value)} className="mt-1 block w-full rounded-lg border-slate-300">
+                                <option value="">{['admin', 'sub_admin'].includes(editForm.data.role) ? 'Tanpa sekolah' : 'Pilih sekolah'}</option>
                                 {schools.map((school) => <option key={school.id} value={school.id}>{school.name} ({school.npsn})</option>)}
                             </select>
                             <InputError message={editForm.errors.school_id} />
                         </label>
                         <label className="block text-sm font-medium text-slate-700">Peran
                             <select disabled={editUser?.role === 'admin'} value={editForm.data.role} onChange={(event) => editForm.setData('role', event.target.value)} className="mt-1 block w-full rounded-lg border-slate-300 disabled:bg-slate-100">
-                                {editUser?.role === 'admin' ? <option value="admin">Admin</option> : <><option value="student">Murid</option><option value="teacher">Guru</option><option value="operator">Operator Sekolah</option></>}
+                                {editUser?.role === 'admin' ? <option value="admin">Admin</option> : <><option value="student">Murid</option><option value="teacher">Guru</option><option value="operator">Operator Sekolah</option><option value="sub_admin">Sub Admin</option></>}
                             </select>
                             <InputError message={editForm.errors.role} />
                         </label>

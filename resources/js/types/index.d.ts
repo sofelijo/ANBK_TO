@@ -3,7 +3,7 @@ export interface User {
     name: string;
     email: string;
     email_verified_at?: string;
-    role: 'admin' | 'operator' | 'teacher' | 'student';
+    role: 'admin' | 'sub_admin' | 'operator' | 'teacher' | 'student';
     school_id?: number;
     grade_level?: number;
 }
@@ -13,6 +13,7 @@ export type PageProps<
 > = T & {
     auth: {
         user: User;
+        writePaths: string[];
     };
     schoolSubdistrictRequirement: {
         name: string;

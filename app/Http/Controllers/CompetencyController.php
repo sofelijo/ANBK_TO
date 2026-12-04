@@ -24,7 +24,7 @@ class CompetencyController extends Controller
         $schoolId = $request->user()->school_id;
         $competencies = Competency::query()
             ->when(
-                ! $request->user()->hasRole(UserRole::Admin),
+                ! $request->user()->canReadAdminData(),
                 fn ($query) => $query->where(fn ($scope) => $scope
                     ->whereNull('school_id')
                     ->orWhere('school_id', $schoolId)),
@@ -67,7 +67,7 @@ class CompetencyController extends Controller
                     ? $competency->subcompetency_questions_count
                     : $competency->questions_count,
                 'children_count' => $competency->children_count,
-                'can_manage' => $request->user()->hasRole(UserRole::Admin) || $competency->school_id === $schoolId,
+                'can_manage' => ! $request->user()->hasRole(UserRole::SubAdmin) && ($request->user()->hasRole(UserRole::Admin) || $competency->school_id === $schoolId),
             ]),
             'subjects' => $this->subjects($request),
             'filters' => $request->only(['search', 'grade_level', 'subject_id']),
@@ -279,7 +279,7 @@ class CompetencyController extends Controller
     {
         return QuestionBlueprint::query()
             ->when(
-                ! $request->user()->hasRole(UserRole::Admin),
+                ! $request->user()->canReadAdminData(),
                 fn ($query) => $query->where(fn ($scope) => $scope
                     ->whereNull('school_id')
                     ->orWhere('school_id', $request->user()->school_id)),
@@ -336,7 +336,7 @@ class CompetencyController extends Controller
 
         return Competency::query()
             ->when(
-                ! $request->user()->hasRole(UserRole::Admin),
+                ! $request->user()->canReadAdminData(),
                 fn ($query) => $query->where(fn ($scope) => $scope
                     ->whereNull('school_id')
                     ->orWhere('school_id', $request->user()->school_id)),
@@ -375,7 +375,7 @@ class CompetencyController extends Controller
     {
         return Subject::query()
             ->when(
-                ! $request->user()->hasRole(UserRole::Admin),
+                ! $request->user()->canReadAdminData(),
                 fn ($query) => $query->where(fn ($scope) => $scope
                     ->whereNull('school_id')
                     ->orWhere('school_id', $request->user()->school_id)),

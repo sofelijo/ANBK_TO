@@ -19,7 +19,7 @@ class SubjectController extends Controller
         $schoolId = $request->user()->school_id;
         $subjects = Subject::query()
             ->when(
-                ! $request->user()->hasRole(UserRole::Admin),
+                ! $request->user()->canReadAdminData(),
                 fn ($query) => $query->where(fn ($scope) => $scope->whereNull('school_id')->orWhere('school_id', $schoolId)),
             )
             ->when($request->string('search')->toString(), function ($query, string $search): void {
@@ -39,7 +39,7 @@ class SubjectController extends Controller
                 'ai_question_format' => $subject->ai_question_format,
                 'competencies_count' => $subject->competencies_count,
                 'questions_count' => $subject->questions_count,
-                'can_manage' => $request->user()->hasRole(UserRole::Admin) || $subject->school_id === $schoolId,
+                'can_manage' => ! $request->user()->hasRole(UserRole::SubAdmin) && ($request->user()->hasRole(UserRole::Admin) || $subject->school_id === $schoolId),
             ]);
 
         return Inertia::render('Subjects/Index', [

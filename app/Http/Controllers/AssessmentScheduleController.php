@@ -28,7 +28,7 @@ class AssessmentScheduleController extends Controller
 {
     public function index(Request $request, AssessmentScheduleCapacityService $capacityService, SchoolAssessmentQuotaService $quotaService): Response
     {
-        $isAdmin = $request->user()->hasRole(UserRole::Admin);
+        $isAdmin = $request->user()->canReadAdminData();
         $schoolNpsn = $isAdmin ? '' : (string) $request->user()->school()->value('npsn');
         $schedules = AssessmentSchedule::query()
             ->when(! $isAdmin, fn ($query) => $query->where('school_npsn', $schoolNpsn))

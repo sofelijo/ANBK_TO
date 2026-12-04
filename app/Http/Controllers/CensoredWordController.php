@@ -19,7 +19,7 @@ class CensoredWordController extends Controller
         $schoolId = $user->school_id;
 
         $words = CensoredWord::query()
-            ->when(! $user->hasRole(UserRole::Admin), function ($query) use ($schoolId) {
+            ->when(! $user->canReadAdminData(), function ($query) use ($schoolId) {
                 $query->where(fn ($scope) => $scope->whereNull('school_id')->orWhere('school_id', $schoolId));
             })
             ->orderBy('word')
@@ -33,7 +33,7 @@ class CensoredWordController extends Controller
             ]);
 
         $responses = CensoredResponse::query()
-            ->when(! $user->hasRole(UserRole::Admin), function ($query) use ($schoolId) {
+            ->when(! $user->canReadAdminData(), function ($query) use ($schoolId) {
                 $query->where(fn ($scope) => $scope->whereNull('school_id')->orWhere('school_id', $schoolId));
             })
             ->latest('id')

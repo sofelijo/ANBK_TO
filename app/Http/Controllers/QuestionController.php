@@ -52,7 +52,7 @@ class QuestionController extends Controller
         $showArchived = $request->string('status')->toString() === QuestionStatus::Archived->value;
 
         $questions = Question::query()
-            ->when(! $request->user()->hasRole(UserRole::Admin), function ($query) use ($request) {
+            ->when(! $request->user()->canReadAdminData(), function ($query) use ($request) {
                 $query->where(function ($visibility) use ($request) {
                     $visibility
                         // Draft hanya terlihat oleh pembuatnya
@@ -141,7 +141,7 @@ class QuestionController extends Controller
                             ->whereHas('bundleQuestions', fn ($bundleQuestion) => $bundleQuestion
                                 ->where('id', $questionId)
                                 ->where('status', $showArchived ? '=' : '!=', QuestionStatus::Archived)
-                                ->when(! $request->user()->hasRole(UserRole::Admin), fn ($visible) => $visible
+                                ->when(! $request->user()->canReadAdminData(), fn ($visible) => $visible
                                     ->where(fn ($visibility) => $visibility
                                         ->where('author_id', $request->user()->id)
                                         ->orWhereNotIn('status', [QuestionStatus::Draft, QuestionStatus::Archived]))))));
@@ -167,7 +167,7 @@ class QuestionController extends Controller
                                     ->orWhereNull('request_payload->format')))
                             ->whereHas('bundleQuestions', fn ($bundleQuestion) => $bundleQuestion
                                 ->where('status', $showArchived ? '=' : '!=', QuestionStatus::Archived)
-                                ->when(! $request->user()->hasRole(UserRole::Admin), fn ($visible) => $visible
+                                ->when(! $request->user()->canReadAdminData(), fn ($visible) => $visible
                                     ->where(fn ($visibility) => $visibility
                                         ->where('author_id', $request->user()->id)
                                         ->orWhereNotIn('status', [QuestionStatus::Draft, QuestionStatus::Archived])))
@@ -259,7 +259,7 @@ class QuestionController extends Controller
             'competencies' => $this->competencies($request),
             'questionBlueprints' => $this->questionBlueprints($request),
             'assessments' => $this->assessmentsForQuestion($request),
-            'questionTypes' => $request->user()->hasRole(UserRole::Admin)
+            'questionTypes' => $request->user()->canReadAdminData()
                 ? $this->questionTypeConfiguration->allOptions()
                 : $this->questionTypeConfiguration->options($request->user()->school),
             'selectedSubjectId' => $selectedSubjectId,
@@ -414,7 +414,7 @@ class QuestionController extends Controller
             'canDelete' => $question->author_id === $request->user()->id,
             'deletionBlockedReason' => $question->author_id === $request->user()->id ? $deletionService->blockedReason($question) : null,
             'availablePackages' => $availablePackages,
-            'canAddToPackage' => $question->superseded_by_id === null && ($question->status === QuestionStatus::Published || ($request->user()->hasRole(UserRole::Admin) && $question->status === QuestionStatus::Review)),
+            'canAddToPackage' => ! $request->user()->hasRole(UserRole::SubAdmin) && $question->superseded_by_id === null && ($question->status === QuestionStatus::Published || ($request->user()->canReadAdminData() && $question->status === QuestionStatus::Review)),
             'stimulusSvgTemplates' => $this->stimulusSvgTemplates(),
             'verification' => $this->verificationSummary($question, $request->user()),
             'latestGeneration' => ($latestGeneration = AiGeneration::query()
@@ -1472,7 +1472,7 @@ class QuestionController extends Controller
     {
         return Competency::query()
             ->when(
-                ! $request->user()->hasRole(UserRole::Admin),
+                ! $request->user()->canReadAdminData(),
                 fn ($query) => $query->where(fn ($scope) => $scope
                     ->whereNull('school_id')
                     ->orWhere('school_id', $request->user()->school_id)
@@ -1488,7 +1488,7 @@ class QuestionController extends Controller
     {
         return Subject::query()
             ->when(
-                ! $request->user()->hasRole(UserRole::Admin),
+                ! $request->user()->canReadAdminData(),
                 fn ($query) => $query->where(fn ($scope) => $scope
                     ->whereNull('school_id')
                     ->orWhere('school_id', $request->user()->school_id)
@@ -1502,7 +1502,7 @@ class QuestionController extends Controller
     {
         return QuestionBlueprint::query()
             ->when(
-                ! $request->user()->hasRole(UserRole::Admin),
+                ! $request->user()->canReadAdminData(),
                 fn ($query) => $query->where(fn ($scope) => $scope
                     ->whereNull('school_id')
                     ->orWhere('school_id', $request->user()->school_id)
@@ -1573,7 +1573,7 @@ class QuestionController extends Controller
         abort_unless(
             ! $isPrivateDraft
             || $question->author_id === $request->user()->id
-            || $request->user()->hasRole(UserRole::Admin),
+            || $request->user()->canReadAdminData(),
             404,
         );
     }

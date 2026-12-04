@@ -30,7 +30,7 @@ AI hanya digunakan untuk pembuatan konten, review, chatbot belajar, dan ringkasa
 - Multi-sekolah berdasarkan NPSN. Nama sementara dan kecamatan yang belum terisi dilengkapi dari direktori Admin Sudin saat pendaftaran dan setiap jam. Admin dapat mencoba ulang dari halaman Kecamatan Sekolah. Pencocokan memakai NPSN persis; data yang sudah diisi tidak ditimpa, dan gangguan sumber tidak menghapus data. Jalankan `php artisan schools:sync-admin-directory` untuk melengkapi data lama tanpa menunggu operator login SSO.
 - Login siswa menggunakan NISN; akun baru dari operator memakai password yang ditentukan saat pembuatan akun. Akun siswa lama tetap kompatibel.
 - Registrasi guru dengan persetujuan admin sekolah.
-- Empat peran terpisah: admin, operator sekolah, guru, dan siswa. Operator mengelola data sekolah, melihat data siswa sesuai NPSN, serta mengklaim jadwal try out.
+- Lima peran terpisah: admin, sub admin, operator sekolah, guru, dan siswa. Sub Admin dapat membaca data admin lintas sekolah; perubahan data ditolak secara bawaan. Operator mengelola data sekolah, melihat data siswa sesuai NPSN, serta mengklaim jadwal try out.
 - CRUD mata pelajaran dengan alur klasifikasi `Mata Pelajaran → Kompetensi → Soal`.
 - CRUD kompetensi sekolah dengan kompetensi global read-only.
 - Bank soal pilihan tunggal, pilihan kompleks, isian singkat, menjodohkan, dan tabel kategori.
@@ -131,7 +131,7 @@ Akun staff hasil seeder:
 - Operator: `operator@example.com` / `password`
 - Guru: `guru@example.com` / `password`
 
-Login siswa dilakukan dari pilihan **Siswa** menggunakan NISN 10 digit dan password yang diberikan operator. Sekolah dikenali dari akun siswa. Operator dapat membuat akun secara manual atau melalui template Excel pada halaman Siswa Sekolah; siswa juga dapat mendaftar lalu menunggu persetujuan operator. NISN tidak boleh didaftarkan pada lebih dari satu akun. Login admin TOA memakai pilihan **Guru**; operator memakai pilihan **Operator** melalui SSO Admin Sudin.
+Login siswa dilakukan dari pilihan **Siswa** menggunakan NISN 10 digit dan password yang diberikan operator. Sekolah dikenali dari akun siswa. Operator dapat membuat akun secara manual atau melalui template Excel pada halaman Siswa Sekolah; siswa juga dapat mendaftar lalu menunggu persetujuan operator. NISN tidak boleh didaftarkan pada lebih dari satu akun. Login admin dan Sub Admin TOA memakai pilihan **Guru**; operator memakai pilihan **Operator** melalui SSO Admin Sudin.
 
 > Jangan menjalankan `php artisan migrate:fresh --seed` pada production karena seluruh data akan dihapus dan akun demo berpassword lemah akan dibuat ulang.
 
@@ -275,6 +275,10 @@ App\Models\User::updateOrCreate(
 ```
 
 Ketik `exit` untuk keluar. Admin kemudian dapat menyetujui akun guru melalui menu **Pengguna**.
+
+Role **Sub Admin** (`sub_admin`) dapat dibuat atau ditetapkan oleh Admin melalui menu **Pengguna**, dengan sekolah opsional. Sub Admin melihat data lintas sekolah dan tidak dapat menambah, mengubah, menghapus, menyetujui, atau menjalankan proses AI. Akun tetap dapat memperbarui profil/password sendiri, membaca notifikasi, dan keluar. Halaman baca tidak membuat ruang chat siswa atau memperbarui status proses AI untuk Sub Admin.
+
+Izin perubahan tambahan dapat diberikan di `config/permissions.php` melalui `sub_admin_write_routes`, menggunakan nama route persis; daftar awal kosong. Tinjau otorisasi controller dan cakupan data sebelum membuka suatu route. Middleware membatasi semua request perubahan, termasuk endpoint tanpa middleware role; pengecekan role asli tetap terpisah dari akses baca admin (`canReadAdminData()`). Sesuaikan kontrol halaman jika suatu fitur mendapat izin baru.
 
 Tombol **Edit** pada menu **Pengguna** dapat mengubah nama, email, sekolah, dan peran; untuk murid tersedia NIS, kelas, dan email orang tua. Peran akun admin tetap dilindungi. Edit tidak mengubah password atau status persetujuan. Perubahan peran/sekolah memutus kaitan SSO lama; nama dan email operator dapat tersinkron ulang saat login Admin Sudin.
 

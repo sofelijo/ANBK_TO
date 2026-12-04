@@ -152,7 +152,7 @@ class AssessmentController extends Controller
 
         // Build sub-competency coverage per assessment for the manage view
         $subCompetencies = [];
-        if ($user->hasRole(UserRole::Admin, UserRole::Teacher)) {
+        if ($user->hasRole(UserRole::Admin, UserRole::SubAdmin, UserRole::Teacher)) {
             $subCompetencies = Competency::query()
                 ->where(fn ($query) => $query->whereNotNull('parent_id')->orWhereDoesntHave('children'))
                 ->get(['id', 'parent_id', 'code', 'name', 'grade_level', 'subject_id'])
@@ -182,7 +182,7 @@ class AssessmentController extends Controller
                         : ($subjectsById->get((int) $a->subject_id)
                             ? 'subject:'.mb_strtolower(trim($subjectsById->get((int) $a->subject_id)->name))
                             : 'unassigned')),
-                'competency_coverage' => $user->hasRole(UserRole::Admin, UserRole::Teacher)
+                'competency_coverage' => $user->hasRole(UserRole::Admin, UserRole::SubAdmin, UserRole::Teacher)
                     ? $a->questions
                         ->pluck('competency')
                         ->filter()
@@ -192,7 +192,7 @@ class AssessmentController extends Controller
                 'can_manage' => $user->hasRole(UserRole::Admin, UserRole::Teacher),
             ]),
             'canManage' => $user->hasRole(UserRole::Admin, UserRole::Teacher),
-            'subCompetencies' => $user->hasRole(UserRole::Admin, UserRole::Teacher)
+            'subCompetencies' => $user->hasRole(UserRole::Admin, UserRole::SubAdmin, UserRole::Teacher)
                 ? $subCompetencies->values()
                 : [],
             'subjects' => $subjectOptions,
@@ -1187,7 +1187,7 @@ class AssessmentController extends Controller
 
     private function ensureDraftsAccessible(Request $request, Assessment $assessment): void
     {
-        if ($request->user()->hasRole(UserRole::Admin)) {
+        if ($request->user()->canReadAdminData()) {
             return;
         }
 

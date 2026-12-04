@@ -1,7 +1,8 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import Modal from '@/Components/Modal';
 import { DialogDescription, DialogTitle } from '@headlessui/react';
-import { Head, Link, router } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
+import { PageProps } from '@/types';
 import { useMemo, useState } from 'react';
 
 type SubCompetency = {
@@ -51,6 +52,8 @@ export default function Index({
     subjects: { value: string; code: string; name: string }[];
     filters: { subject?: string; type?: '' | 'regular' | 'together' };
 }) {
+    const isSubAdmin = usePage<PageProps>().props.auth.user.role === 'sub_admin';
+    const canViewManagement = canManage || isSubAdmin;
     const [difficultySort, setDifficultySort] = useState<'default' | 'easiest' | 'hardest'>('default');
     const [quotaError, setQuotaError] = useState<string | null>(null);
     const displayedAssessments = useMemo(() => {
@@ -81,7 +84,7 @@ export default function Index({
                     <div>
                         <p className="text-sm font-medium text-emerald-600">Pelaksanaan</p>
                         <h1 className="mt-1 text-2xl font-bold text-slate-900">
-                            {canManage ? 'Paket Ujian' : 'Try Out Tersedia'}
+                            {canViewManagement ? 'Paket Ujian' : 'Try Out Tersedia'}
                         </h1>
                     </div>
                     {canManage && (
@@ -95,7 +98,7 @@ export default function Index({
                 </div>
             }
         >
-            <Head title={canManage ? 'Paket Ujian' : 'Try Out'} />
+            <Head title={canViewManagement ? 'Paket Ujian' : 'Try Out'} />
             <Modal show={quotaError !== null} maxWidth="md" onClose={() => setQuotaError(null)}>
                 <div className="p-6 sm:p-8">
                     <div className="mb-5 flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-100 text-amber-800">
@@ -135,7 +138,7 @@ export default function Index({
                             </select>
                         </label>
                     </div>
-                    {!canManage && assessments.length > 1 && (
+                    {!canViewManagement && assessments.length > 1 && (
                         <label className="text-sm font-semibold text-slate-700">
                             Urutkan berdasarkan level
                             <select value={difficultySort} onChange={(event) => setDifficultySort(event.target.value as typeof difficultySort)} className="mt-1 block rounded-lg border-slate-300 text-sm focus:border-emerald-500 focus:ring-emerald-500 sm:mt-2">
@@ -199,7 +202,7 @@ export default function Index({
                                         {assessment.description || 'Paket Try Out Adaptif.'}
                                     </p>
 
-                                    {!canManage && isTogether && (
+                                    {!canViewManagement && isTogether && (
                                         <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
                                             Try Out Bersama dikerjakan sesuai periode paket dan sesi yang diambil operator sekolah.
                                         </div>
@@ -275,7 +278,7 @@ export default function Index({
                                         </p>
                                     )}
 
-                                    {canManage && isTogether && (
+                                    {canViewManagement && isTogether && (
                                         <div className="mt-3 rounded-lg bg-indigo-50 px-3 py-2 text-xs text-indigo-800">
                                             <p>Periode: {assessment.starts_at ? new Date(assessment.starts_at).toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta' }) : 'Tanpa batas mulai'} — {assessment.ends_at ? new Date(assessment.ends_at).toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta' }) : 'Tanpa batas akhir'}</p>
                                             <p className="mt-1">{assessment.settings?.allowed_schedule_dates?.length ? `Tanggal sesi: ${new Date(`${assessment.settings.allowed_schedule_dates[0]}T00:00:00`).toLocaleDateString('id-ID')} – ${new Date(`${assessment.settings.allowed_schedule_dates.at(-1)}T00:00:00`).toLocaleDateString('id-ID')}` : 'Semua hari operasional dalam periode paket'} · 1 kali per siswa</p>
@@ -311,12 +314,12 @@ export default function Index({
                                                 </button>
                                             )}
                                         </div>
-                                    ) : canManage ? (
+                                    ) : canViewManagement ? (
                                         <Link
                                             href={route('assessments.show', assessment.id)}
                                             className="mt-4 rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-2 text-center text-sm font-semibold text-indigo-700 hover:bg-indigo-100"
                                         >
-                                            Lihat paket bersama
+                                            {isSubAdmin ? 'Lihat Detail & Soal' : 'Lihat paket bersama'}
                                         </Link>
                                     ) : attempt && ['submitted', 'processing'].includes(attempt.status) ? (
                                         <Link

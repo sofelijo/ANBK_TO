@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Enums\UserRole;
 use App\Models\School;
+use App\Services\SubAdminAccess;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -38,6 +39,11 @@ class HandleInertiaRequests extends Middleware
             ...parent::share($request),
             'auth' => [
                 'user' => $user,
+                'writePaths' => $user?->hasRole(UserRole::SubAdmin)
+                    ? collect(app(SubAdminAccess::class)->writeRoutes())
+                        ->map(fn (string $name) => app('router')->getRoutes()->getByName($name)?->uri())
+                        ->filter()->values()->all()
+                    : [],
             ],
             'schoolSubdistrictRequirement' => $school && ! in_array($school->subdistrict, School::SUBDISTRICTS, true) ? [
                 'name' => $school->name,

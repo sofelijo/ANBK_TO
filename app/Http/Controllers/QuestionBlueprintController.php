@@ -22,7 +22,7 @@ class QuestionBlueprintController extends Controller
         $schoolId = $request->user()->school_id;
         $allBlueprints = QuestionBlueprint::query()
             ->when(
-                ! $request->user()->hasRole(UserRole::Admin),
+                ! $request->user()->canReadAdminData(),
                 fn ($query) => $query->where(fn ($scope) => $scope->whereNull('school_id')->orWhere('school_id', $schoolId)),
             )
             ->whereHas('subject', fn ($query) => $query->where('code', 'BIND'))
@@ -31,7 +31,7 @@ class QuestionBlueprintController extends Controller
             ->orderBy('name')
             ->get();
 
-        $schoolCodes = $request->user()->hasRole(UserRole::Admin)
+        $schoolCodes = $request->user()->canReadAdminData()
             ? []
             : $allBlueprints->where('school_id', $schoolId)->pluck('code')->all();
 
@@ -43,7 +43,7 @@ class QuestionBlueprintController extends Controller
                 'subject' => $blueprint->subject,
                 'competencies' => $blueprint->competencies,
                 'questions_count' => $blueprint->questions_count,
-                'can_manage' => $request->user()->hasRole(UserRole::Admin) || $blueprint->school_id === $schoolId,
+                'can_manage' => ! $request->user()->hasRole(UserRole::SubAdmin) && ($request->user()->hasRole(UserRole::Admin) || $blueprint->school_id === $schoolId),
                 'is_global' => $blueprint->school_id === null,
             ]);
 
@@ -147,7 +147,7 @@ class QuestionBlueprintController extends Controller
                 ->whereIn('subject_id', $subjectIds)
                 ->whereNull('parent_id')
                 ->when(
-                    ! $request->user()->hasRole(UserRole::Admin),
+                    ! $request->user()->canReadAdminData(),
                     fn ($query) => $query->where(fn ($scope) => $scope->whereNull('school_id')->orWhere('school_id', $request->user()->school_id)),
                 )
                 ->orderBy('grade_level')
@@ -226,7 +226,7 @@ class QuestionBlueprintController extends Controller
         return Subject::query()
             ->where('code', 'BIND')
             ->when(
-                ! $request->user()->hasRole(UserRole::Admin),
+                ! $request->user()->canReadAdminData(),
                 fn ($query) => $query->where(fn ($scope) => $scope->whereNull('school_id')->orWhere('school_id', $request->user()->school_id)),
             )
             ->orderByDesc('school_id')
@@ -236,7 +236,7 @@ class QuestionBlueprintController extends Controller
     private function ensureAccess(Request $request, QuestionBlueprint $blueprint): void
     {
         abort_unless(
-            $request->user()->hasRole(UserRole::Admin)
+            $request->user()->canReadAdminData()
             || $blueprint->school_id === null
             || $blueprint->school_id === $request->user()->school_id,
             404,

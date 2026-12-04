@@ -584,10 +584,12 @@ class AiStoryQuestionController extends Controller
         QuestionDeletionService $deletionService,
     ): Response {
         $this->ensureAccessible($request, $generation);
-        $this->markStaleGenerationAsFailed($generation);
+        if (! $request->user()->hasRole(UserRole::SubAdmin)) {
+            $this->markStaleGenerationAsFailed($generation);
+        }
 
         $illustration = $generation->storyIllustration;
-        if ($illustration?->status === AiGenerationStatus::Processing
+        if (! $request->user()->hasRole(UserRole::SubAdmin) && $illustration?->status === AiGenerationStatus::Processing
             && $illustration->updated_at->lt(now()->subMinutes(5))) {
             $illustration->update([
                 'status' => AiGenerationStatus::Failed,
@@ -595,7 +597,7 @@ class AiStoryQuestionController extends Controller
             ]);
         }
 
-        if ($illustration?->status === AiGenerationStatus::Processing
+        if (! $request->user()->hasRole(UserRole::SubAdmin) && $illustration?->status === AiGenerationStatus::Processing
             && $illustrationService->shouldRefresh($illustration)) {
             $illustrationService->refresh($illustration);
             $illustration->refresh();
@@ -668,7 +670,7 @@ class AiStoryQuestionController extends Controller
             && $questions->every(fn (Question $q): bool => $q->author_id === $request->user()->id && $deletionService->blockedReason($q) === null);
 
         $school = $request->user()->school;
-        $questionTypes = $request->user()->hasRole(UserRole::Admin)
+        $questionTypes = $request->user()->canReadAdminData()
             ? $questionTypeConfiguration->allOptions()
             : ($school
             ? $questionTypeConfiguration->options($school)
@@ -685,7 +687,7 @@ class AiStoryQuestionController extends Controller
             && $request->user()->hasRole(UserRole::Admin, UserRole::Teacher)
             && $questions->every(fn (Question $question): bool => $question->superseded_by_id === null
                 && ($question->status === QuestionStatus::Published
-                    || ($request->user()->hasRole(UserRole::Admin)
+                    || ($request->user()->canReadAdminData()
                         && $question->status === QuestionStatus::Review)));
 
         $packageUsage = $questions->isEmpty() ? collect() : Assessment::query()
@@ -702,7 +704,7 @@ class AiStoryQuestionController extends Controller
 
         $availablePackages = ! $canAddToPackage ? collect() : Assessment::query()
             ->whereIn('status', [AssessmentStatus::Draft, AssessmentStatus::Published])
-            ->when(! $request->user()->hasRole(UserRole::Admin), fn ($query) => $query
+            ->when(! $request->user()->canReadAdminData(), fn ($query) => $query
                 ->whereDoesntHave('questions', fn ($questions) => $questions
                     ->where('questions.status', QuestionStatus::Draft)
                     ->where('questions.author_id', '!=', $request->user()->id)))
@@ -1767,7 +1769,7 @@ PROMPT;
 
         abort_unless(
             $generation->type === AiGenerationType::StoryQuestions
-            && (! $isPrivateDraft || $generation->requested_by === $request->user()->id || $request->user()->hasRole(UserRole::Admin)),
+            && (! $isPrivateDraft || $generation->requested_by === $request->user()->id || $request->user()->canReadAdminData()),
             404,
         );
     }

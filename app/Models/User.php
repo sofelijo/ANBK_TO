@@ -78,6 +78,11 @@ class User extends Authenticatable
         return $this->belongsTo(self::class, 'approved_by');
     }
 
+    public function canReadAdminData(): bool
+    {
+        return $this->hasRole(UserRole::Admin, UserRole::SubAdmin);
+    }
+
     public function hasRole(UserRole ...$roles): bool
     {
         return in_array($this->role, $roles, true);

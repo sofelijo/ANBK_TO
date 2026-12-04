@@ -27,7 +27,7 @@ class SchoolStudentController extends Controller
             'status' => ['nullable', Rule::in(['active', 'inactive', 'pending'])],
             'school_id' => ['nullable', 'integer', Rule::exists('schools', 'id')],
         ]);
-        $isAdmin = $request->user()->hasRole(UserRole::Admin);
+        $isAdmin = $request->user()->canReadAdminData();
         $school = $isAdmin
             ? ($request->integer('school_id') ? School::query()->findOrFail($request->integer('school_id')) : null)
             : $request->user()->school()->firstOrFail();

@@ -1,0 +1,139 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Enums\AttemptStatus;
+use App\Enums\UserRole;
+use App\Models\Assessment;
+use App\Models\Attempt;
+use App\Models\Competency;
+use App\Models\Question;
+use App\Models\School;
+use App\Models\Subject;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Str;
+use Inertia\Testing\AssertableInertia as Assert;
+use Tests\TestCase;
+
+class SubAdminAccessTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function subAdmin(): User
+    {
+        return User::factory()->create(['role' => UserRole::SubAdmin, 'school_id' => null, 'is_active' => true, 'approved_at' => now()]);
+    }
+
+    public function test_admin_can_create_sub_admin_without_school_and_assign_role_to_existing_user(): void
+    {
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $this->actingAs($admin)->post(route('admin.users.store'), [
+            'name' => 'Sub Admin TOA', 'email' => 'subadmin@example.com', 'password' => 'password123',
+            'role' => 'sub_admin', 'school_id' => null,
+        ])->assertSessionHasNoErrors();
+        $subAdmin = User::where('email', 'subadmin@example.com')->firstOrFail();
+        $this->assertSame(UserRole::SubAdmin, $subAdmin->role);
+        $this->assertNull($subAdmin->school_id);
+        $this->assertTrue($subAdmin->is_active);
+        $teacher = User::factory()->create(['role' => UserRole::Teacher]);
+        $this->patch(route('admin.users.update', $teacher), [
+            'name' => $teacher->name, 'email' => $teacher->email, 'school_id' => null, 'role' => 'sub_admin',
+        ])->assertSessionHasNoErrors();
+        $this->assertSame(UserRole::SubAdmin, $teacher->fresh()->role);
+    }
+
+    public function test_sub_admin_can_read_admin_pages_and_data_across_schools(): void
+    {
+        $subAdmin = $this->subAdmin();
+        $schools = collect([School::create(['name' => 'Sekolah Satu', 'npsn' => '10000101']), School::create(['name' => 'Sekolah Dua', 'npsn' => '10000102'])]);
+        foreach ($schools as $school) {
+            User::factory()->create(['school_id' => $school->id, 'role' => UserRole::Student]);
+        }
+        $this->actingAs($subAdmin)->get(route('admin.users.index'))->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->has('users.data', 3)->where('auth.user.role', 'sub_admin'));
+        $this->get(route('school.students.index'))->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->has('students.data', 2));
+        foreach (['dashboard', 'admin.school-subdistricts.index', 'admin.ai-quotas.edit', 'admin.question-types.edit',
+            'admin.indonesian-bundles.edit', 'admin.verification-setting.edit', 'admin.teacher-questions.index',
+            'admin.teacher-verifications.index', 'school.edit', 'schedules.index', 'schedules.quota.index',
+            'monitoring.index', 'subjects.index', 'competencies.index', 'question-types.index', 'questions.index',
+            'assessments.index', 'questions.create', 'reports.index', 'teacher-chat.index', 'censored-words.index'] as $name) {
+            $this->get(route($name))->assertOk();
+        }
+    }
+
+    public function test_every_role_protected_mutation_is_denied_even_with_direct_requests(): void
+    {
+        $this->actingAs($this->subAdmin());
+        $checked = 0;
+        foreach (Route::getRoutes() as $route) {
+            if (! collect($route->gatherMiddleware())->contains(fn ($middleware) => str_starts_with($middleware, 'role:'))) {
+                continue;
+            }
+            foreach (array_diff($route->methods(), ['GET', 'HEAD', 'OPTIONS']) as $method) {
+                $uri = preg_replace('/\{[^}]+\}/', '999999', $route->uri());
+                $this->call($method, '/'.$uri)->assertForbidden();
+                $checked++;
+            }
+        }
+        $this->assertGreaterThan(50, $checked);
+        $this->assertDatabaseCount('audit_logs', 0);
+    }
+
+    public function test_reading_student_chat_does_not_create_room(): void
+    {
+        $student = User::factory()->create(['role' => UserRole::Student]);
+        $this->actingAs($this->subAdmin())->get(route('teacher-chat.show', $student))->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->where('room.id', null)->has('messages', 0));
+        $this->assertDatabaseCount('chat_rooms', 0);
+        $this->get(route('student-chat.show'))->assertForbidden();
+    }
+
+    public function test_sub_admin_can_read_private_drafts_and_expired_attempt_without_changing_them(): void
+    {
+        $school = School::create(['name' => 'Sekolah TOA', 'npsn' => '10000103']);
+        $teacher = User::factory()->create(['role' => UserRole::Teacher, 'school_id' => $school->id]);
+        $student = User::factory()->create(['role' => UserRole::Student, 'school_id' => $school->id]);
+        $subject = Subject::create(['code' => 'BIND', 'name' => 'Bahasa Indonesia', 'school_id' => $school->id]);
+        $competency = Competency::create(['subject_id' => $subject->id, 'code' => 'BIND-TOA', 'name' => 'Memahami bacaan', 'domain' => 'Informasi', 'grade_level' => 6]);
+        $question = Question::create([
+            'author_id' => $teacher->id, 'competency_id' => $competency->id, 'type' => 'single_choice',
+            'status' => 'draft', 'prompt' => 'Pilih informasi yang benar.', 'difficulty' => 1, 'grade_level' => 6,
+        ]);
+        $assessment = Assessment::create(['created_by' => $teacher->id, 'title' => 'Paket TOA', 'grade_level' => 6, 'duration_minutes' => 60, 'status' => 'draft']);
+        $attempt = Attempt::create([
+            'public_id' => (string) Str::uuid(), 'assessment_id' => $assessment->id,
+            'user_id' => $student->id, 'status' => AttemptStatus::InProgress, 'started_at' => now()->subDay(),
+        ]);
+        $this->actingAs($this->subAdmin())->get(route('questions.show', $question))->assertOk();
+        $this->get(route('assessments.show', $assessment))->assertOk();
+        $this->get(route('subjects.index'))->assertInertia(fn (Assert $page) => $page->has('subjects', 1));
+        $this->get(route('attempts.show', $attempt->public_id))->assertInertia(fn (Assert $page) => $page->where('preview', true));
+        $this->assertSame(AttemptStatus::InProgress, $attempt->fresh()->status);
+        $this->patch(route('admin.users.update', $teacher), ['role' => 'admin'])->assertForbidden();
+        $this->assertSame(UserRole::Teacher, $teacher->fresh()->role);
+    }
+
+    public function test_sub_admin_can_log_in_change_own_password_and_log_out_but_cannot_delete_account(): void
+    {
+        $subAdmin = $this->subAdmin();
+        $this->post(route('login'), ['email' => $subAdmin->email, 'password' => 'password'])->assertRedirect(route('dashboard', absolute: false));
+        $this->put(route('password.update'), ['current_password' => 'password', 'password' => 'newpassword123', 'password_confirmation' => 'newpassword123'])->assertSessionHasNoErrors();
+        $this->assertTrue(Hash::check('newpassword123', $subAdmin->fresh()->password));
+        $this->delete(route('profile.destroy'), ['password' => 'newpassword123'])->assertForbidden();
+        $this->post(route('logout'))->assertRedirect('/');
+        $this->assertGuest();
+    }
+
+    public function test_explicit_future_permission_only_unlocks_named_route(): void
+    {
+        $this->actingAs($this->subAdmin());
+        config(['permissions.sub_admin_write_routes' => ['admin.verification-setting.update']]);
+        $this->patch(route('admin.verification-setting.update'), ['required_verifications' => 3])->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('application_settings', ['value' => '3']);
+        $this->patch(route('admin.ai-quotas.update'), [])->assertForbidden();
+    }
+}

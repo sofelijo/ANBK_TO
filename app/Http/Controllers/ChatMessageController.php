@@ -15,7 +15,7 @@ class ChatMessageController extends Controller
         $user = $request->user();
         abort_unless(
             ($user->role === UserRole::Student && $room->student_id === $user->id)
-            || $user->role === UserRole::Admin
+            || $user->canReadAdminData()
             || ($user->role === UserRole::Teacher && $room->school_id === $user->school_id),
             404,
         );

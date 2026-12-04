@@ -16,7 +16,7 @@ class TeacherChatController extends Controller
     {
         $students = User::query()
             ->when(
-                ! $request->user()->hasRole(UserRole::Admin),
+                ! $request->user()->canReadAdminData(),
                 fn ($query) => $query->where('school_id', $request->user()->school_id),
             )
             ->where('role', UserRole::Student)
@@ -46,18 +46,18 @@ class TeacherChatController extends Controller
     {
         abort_unless(
             $student->role === UserRole::Student
-            && ($request->user()->hasRole(UserRole::Admin) || $student->school_id === $request->user()->school_id),
+            && ($request->user()->canReadAdminData() || $student->school_id === $request->user()->school_id),
             404,
         );
-        $room = $chatService->roomFor($student);
-        $messages = $room->messages()->latest('id')->limit(100)->get()->reverse()->values();
+        $room = $request->user()->hasRole(UserRole::SubAdmin) ? $student->chatRoom : $chatService->roomFor($student);
+        $messages = $room?->messages()->latest('id')->limit(100)->get()->reverse()->values() ?? collect();
 
         return Inertia::render('Chat/TeacherShow', [
             'student' => [
                 ...$student->only(['id', 'name', 'student_identifier', 'grade_level']),
                 'school' => $student->school?->only(['id', 'name', 'npsn']),
             ],
-            'room' => ['id' => $room->id],
+            'room' => ['id' => $room?->id],
             'messages' => $messages->map(fn (ChatMessage $message): array => [
                 'id' => $message->id,
                 'sender_type' => $message->sender_type,

@@ -4,8 +4,8 @@ import Dropdown from '@/Components/Dropdown';
 import NavLink from '@/Components/NavLink';
 import ResponsiveNavLink from '@/Components/ResponsiveNavLink';
 import ThemeToggle from '@/Components/ThemeToggle';
-import { Link, usePage } from '@inertiajs/react';
-import { PropsWithChildren, ReactNode, useState } from 'react';
+import { Link, router, usePage } from '@inertiajs/react';
+import { PropsWithChildren, ReactNode, useEffect, useState } from 'react';
 
 type NavigationItem = { label: string; href: string; active: string };
 type NavigationGroup = { label: string; items: NavigationItem[] };
@@ -18,6 +18,25 @@ export default function AuthenticatedLayout({
     const [showingNavigationDropdown, setShowingNavigationDropdown] =
         useState(false);
     const isStudent = auth.user.role === 'student';
+    const [writeBlocked, setWriteBlocked] = useState(false);
+
+    useEffect(() => {
+        if (auth.user.role !== 'sub_admin') return;
+        return router.on('before', (event) => {
+            if (event.detail.visit.method.toLowerCase() === 'get') return;
+            const pathname = event.detail.visit.url.pathname.replace(/^\//, '');
+            const allowed = auth.writePaths.some((path) => {
+                const pattern = path.split(/(\{[^}]+\})/).map((part) =>
+                    part.startsWith('{') ? '[^/]+' : part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+                ).join('');
+                return new RegExp(`^${pattern}$`).test(pathname);
+            });
+            if (!allowed) {
+                event.preventDefault();
+                setWriteBlocked(true);
+            }
+        });
+    }, [auth.user.role, auth.writePaths]);
 
     const dashboard: NavigationItem = { label: 'Dashboard', href: route('dashboard'), active: 'dashboard' };
     const studentNavigation: NavigationItem[] = [
@@ -30,7 +49,7 @@ export default function AuthenticatedLayout({
             label: 'Pelaksanaan',
             items: [
                 { label: 'Paket Ujian', href: route('assessments.index'), active: 'assessments.*' },
-                ...(auth.user.role === 'admin'
+                ...(['admin', 'sub_admin'].includes(auth.user.role)
                     ? [
                           { label: 'Jadwal Sekolah', href: route('schedules.index'), active: 'schedules.index' },
                           { label: 'Pengajuan Kuota', href: route('schedules.quota.index'), active: 'schedules.quota.*' },
@@ -56,7 +75,7 @@ export default function AuthenticatedLayout({
                 { label: 'Laporan', href: route('reports.index'), active: 'reports.*' },
             ],
         },
-        ...(auth.user.role === 'admin'
+        ...(['admin', 'sub_admin'].includes(auth.user.role)
             ? [{
                   label: 'Administrasi',
                   items: [
@@ -91,7 +110,7 @@ export default function AuthenticatedLayout({
         },
     ];
     const managementGroups = auth.user.role === 'operator' ? operatorGroups : academicGroups;
-    const roleLabels = { admin: 'Admin', operator: 'Operator', teacher: 'Guru', student: 'Siswa' };
+    const roleLabels = { admin: 'Admin', sub_admin: 'Sub Admin', operator: 'Operator', teacher: 'Guru', student: 'Siswa' };
     const isItemActive = (item: NavigationItem) => Boolean(route().current(item.active));
     const isGroupActive = (group: NavigationGroup) => group.items.some(isItemActive);
 
@@ -253,6 +272,8 @@ export default function AuthenticatedLayout({
                 </div>
             )}
 
+            {auth.user.role === 'sub_admin' && <div role="status" className="mx-auto mt-6 max-w-7xl px-4 sm:px-6 lg:px-8"><p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">Sub Admin · Akses baca. Perubahan data hanya tersedia jika diberikan izin oleh Admin.</p></div>}
+            {writeBlocked && <p role="alert" className="mx-auto mt-3 max-w-7xl px-4 text-sm font-semibold text-rose-700 sm:px-6 lg:px-8">Tindakan tidak diizinkan. Sub Admin hanya dapat membaca data pada bagian ini.</p>}
             <main>{children}</main>
             {schoolSubdistrictRequirement && <RequiredSchoolSubdistrict requirement={schoolSubdistrictRequirement} />}
         </div>

@@ -25,7 +25,7 @@ class SchoolProfileController extends Controller
 
     public function edit(Request $request): Response
     {
-        $isAdmin = $request->user()->hasRole(UserRole::Admin);
+        $isAdmin = $request->user()->canReadAdminData();
         $school = $isAdmin
             ? School::query()->findOrFail($request->integer('school_id') ?: School::query()->value('id'))
             : $request->user()->school()->firstOrFail();

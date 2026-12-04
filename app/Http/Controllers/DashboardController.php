@@ -90,7 +90,7 @@ class DashboardController extends Controller
             ]);
         }
 
-        if ($user->hasRole(UserRole::Admin)) {
+        if ($user->canReadAdminData()) {
             return $this->adminDashboard($ranking->preview());
         }
 

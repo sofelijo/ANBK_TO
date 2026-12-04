@@ -26,7 +26,7 @@ class ScheduleQuotaRequestController extends Controller
 {
     public function index(Request $request, SchoolAssessmentQuotaService $quotaService): Response
     {
-        $isAdmin = $request->user()->hasRole(UserRole::Admin);
+        $isAdmin = $request->user()->canReadAdminData();
         $school = $isAdmin ? null : $request->user()->school;
         $assessments = Assessment::query()
             ->where('status', AssessmentStatus::Published)
@@ -137,7 +137,7 @@ class ScheduleQuotaRequestController extends Controller
 
     public function evidence(Request $request, ScheduleQuotaRequest $quotaRequest): StreamedResponse
     {
-        abort_unless($request->user()->hasRole(UserRole::Admin)
+        abort_unless($request->user()->canReadAdminData()
             || ($request->user()->hasRole(UserRole::Operator) && $request->user()->school_id === $quotaRequest->school_id), 403);
         abort_unless($quotaRequest->evidence_path && Storage::disk('local')->exists($quotaRequest->evidence_path), 404);
 

@@ -5,7 +5,6 @@ namespace App\Http\Controllers;
 use App\Enums\AiGenerationStatus;
 use App\Enums\AiGenerationType;
 use App\Enums\AttemptStatus;
-use App\Enums\UserRole;
 use App\Models\AiGeneration;
 use App\Models\Assessment;
 use App\Models\Attempt;
@@ -30,7 +29,7 @@ class AssessmentMonitoringController extends Controller
         QuestionSnapshotService $snapshotService,
         AssessmentAiAnalysisData $analysisData,
     ): Response {
-        $isAdmin = $request->user()->hasRole(UserRole::Admin);
+        $isAdmin = $request->user()->canReadAdminData();
         $schools = $isAdmin
             ? School::query()->whereNotNull('npsn')->orderBy('name')->get(['id', 'name', 'npsn'])
             : collect();

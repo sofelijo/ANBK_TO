@@ -3,12 +3,14 @@
 use App\Http\Middleware\EnsureOperatorSso;
 use App\Http\Middleware\EnsureRole;
 use App\Http\Middleware\EnsureStudentSession;
+use App\Http\Middleware\EnsureSubAdminReadOnly;
 use App\Http\Middleware\HandleInertiaRequests;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Middleware\AddLinkHeadersForPreloadedAssets;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Middleware\SubstituteBindings;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -19,6 +21,10 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->trustProxies(at: '*');
         $middleware->trimStrings(except: ['students.*.password']);
+        $middleware->prependToPriorityList(
+            SubstituteBindings::class,
+            EnsureSubAdminReadOnly::class,
+        );
 
         $middleware->alias([
             'role' => EnsureRole::class,
@@ -27,6 +33,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->web(append: [
             EnsureOperatorSso::class,
             EnsureStudentSession::class,
+            EnsureSubAdminReadOnly::class,
             HandleInertiaRequests::class,
             AddLinkHeadersForPreloadedAssets::class,
         ]);
