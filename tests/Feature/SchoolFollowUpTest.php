@@ -20,6 +20,24 @@ class SchoolFollowUpTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_missing_snapshot_does_not_emit_php_deprecations(): void
+    {
+        Storage::fake('local');
+        $deprecations = [];
+        set_error_handler(function (int $severity, string $message) use (&$deprecations): bool {
+            $deprecations[] = $message;
+
+            return true;
+        }, E_DEPRECATED);
+        try {
+            $snapshot = app(AskaSchoolDirectory::class)->snapshot();
+        } finally {
+            restore_error_handler();
+        }
+        $this->assertFalse($snapshot['available']);
+        $this->assertSame([], $deprecations);
+    }
+
     private function saveDirectory(array $schools): void
     {
         Storage::disk('local')->put('school-directory/aska-sd.json', json_encode([

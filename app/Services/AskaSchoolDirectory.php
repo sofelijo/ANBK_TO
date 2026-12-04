@@ -18,7 +18,11 @@ class AskaSchoolDirectory
     public function snapshot(): array
     {
         try {
-            $snapshot = json_decode(Storage::disk('local')->get(self::PATH), true, flags: JSON_THROW_ON_ERROR);
+            $json = Storage::disk('local')->get(self::PATH);
+            if (! is_string($json) || trim($json) === '') {
+                throw new RuntimeException('Snapshot direktori belum tersedia.');
+            }
+            $snapshot = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
             if (! is_array($snapshot) || ($snapshot['source'] ?? null) !== $this->url()
                 || empty($snapshot['schools']) || empty($snapshot['synced_at'])) {
                 throw new RuntimeException('Snapshot direktori tidak valid.');
