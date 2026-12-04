@@ -120,7 +120,7 @@ export default function Index({
         >
             <Head title="Ranking Try Out Bersama" />
 
-            <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
+            <div className="mx-auto max-w-7xl space-y-4 px-4 py-4 sm:space-y-6 sm:py-8 sm:px-6 lg:px-8">
                 <div>
                     <Link href={route('dashboard')} className="text-sm font-semibold text-indigo-600 hover:text-indigo-800">
                         ← Kembali ke dashboard
@@ -129,7 +129,7 @@ export default function Index({
 
                 {assessments.length > 0 ? (
                     <>
-                        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+                        <section className="toa-panel rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
                             <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(200px,1fr)_minmax(200px,1fr)]">
                                 <label className="text-sm font-semibold text-slate-700">
                                     Paket Try Out
@@ -179,7 +179,7 @@ export default function Index({
                             </p>
                         </section>
 
-                        <section className="grid gap-4 sm:grid-cols-3">
+                        <section className="toa-summary-grid grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 [&>article:last-child]:col-span-2 sm:[&>article:last-child]:col-span-1">
                             <SummaryCard label="Sekolah dalam ranking" value={formatNumber(schoolRankings.length)} />
                             <SummaryCard label="Peserta dalam ranking" value={formatNumber(rankings.length)} />
                             <SummaryCard label="Rerata nilai" value={rankings.length > 0 ? formatPercent(average) : '—'} />
@@ -196,38 +196,38 @@ export default function Index({
                                         : 'Setiap paket dihitung reratanya terlebih dahulu, lalu seluruh rerata paket digabung dengan bobot yang sama.'}
                                 </p>
                             </div>
-                            <div className={`overflow-auto ${orderedSchools.length > PAGE_SIZE ? 'h-[46rem]' : ''}`}>
-                                <table className="min-w-full divide-y divide-slate-200 text-sm">
-                                    <thead className="sticky top-0 z-10 bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 shadow-sm">
-                                        <tr>
-                                            <th className="px-5 py-3 text-center">Rank</th>
-                                            <th className="px-5 py-3">Sekolah</th>
-                                            <th className="px-5 py-3">Kecamatan</th>
-                                            <th className="px-5 py-3 text-right">Peserta</th>
-                                            <th className="px-5 py-3 text-right">Paket</th>
-                                            <th className="px-5 py-3 text-right">Rerata nilai</th>
-                                            <th className="px-5 py-3 text-right">Nilai tertinggi</th>
-                                            <th className="px-5 py-3 text-right">Rerata durasi</th>
+                            <div className={`toa-record-region overflow-auto ${orderedSchools.length > PAGE_SIZE ? 'h-[46rem]' : ''}`}>
+                                <table role="table" className="toa-record-table toa-ranked-table min-w-full divide-y divide-slate-200 text-sm">
+                                    <thead role="rowgroup" className="sticky top-0 z-10 bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 shadow-sm">
+                                        <tr role="row">
+                                            <th role="columnheader" className="px-5 py-3 text-center">Rank</th>
+                                            <th role="columnheader" className="px-5 py-3">Sekolah</th>
+                                            <th role="columnheader" className="px-5 py-3">Kecamatan</th>
+                                            <th role="columnheader" className="px-5 py-3 text-right">Peserta</th>
+                                            <th role="columnheader" className="px-5 py-3 text-right">Paket</th>
+                                            <th role="columnheader" className="px-5 py-3 text-right">Rerata nilai</th>
+                                            <th role="columnheader" className="px-5 py-3 text-right">Nilai tertinggi</th>
+                                            <th role="columnheader" className="px-5 py-3 text-right">Rerata durasi</th>
                                         </tr>
                                     </thead>
-                                    <tbody className="divide-y divide-slate-100">
+                                    <tbody role="rowgroup" className="divide-y divide-slate-100">
                                         {orderedSchools.slice(0, schoolLimit).map((row) => (
-                                            <tr key={row.school.npsn ?? row.school.name} className="hover:bg-slate-50/80">
-                                                <td className="px-5 py-4 text-center"><RankBadge rank={row.rank} /></td>
-                                                <td className="px-5 py-4">
+                                            <tr role="row" key={row.school.npsn ?? row.school.name} className="hover:bg-slate-50/80">
+                                                <td role="cell" data-label="Peringkat" className="px-5 py-4 text-center"><RankBadge rank={row.rank} /></td>
+                                                <td role="cell" data-label="Sekolah" data-record-title="true" className="px-5 py-4">
                                                     <p className="font-semibold text-slate-900">{row.school.name}</p>
                                                     <p className="mt-0.5 text-xs text-slate-500">NPSN {row.school.npsn ?? '—'}</p>
                                                 </td>
-                                                <td className="px-5 py-4 text-slate-600">{row.school.subdistrict ?? 'Belum diisi'}</td>
-                                                <td className="px-5 py-4 text-right tabular-nums text-slate-600">{formatNumber(row.participants)}</td>
-                                                <td className="px-5 py-4 text-right tabular-nums text-slate-600">{formatNumber(row.packagesCompleted)}</td>
-                                                <td className="px-5 py-4 text-right text-base font-bold tabular-nums text-indigo-700">{formatPercent(row.averageScore)}</td>
-                                                <td className="px-5 py-4 text-right font-semibold tabular-nums text-slate-800">{formatPercent(row.highestScore)}</td>
-                                                <td className="px-5 py-4 text-right tabular-nums text-slate-600">{formatDuration(row.averageDurationSeconds)}</td>
+                                                <td role="cell" data-label="Kecamatan" className="px-5 py-4 text-slate-600">{row.school.subdistrict ?? 'Belum diisi'}</td>
+                                                <td role="cell" data-label="Peserta" className="px-5 py-4 text-right tabular-nums text-slate-600">{formatNumber(row.participants)}</td>
+                                                <td role="cell" data-label="Paket" className="px-5 py-4 text-right tabular-nums text-slate-600">{formatNumber(row.packagesCompleted)}</td>
+                                                <td role="cell" data-label="Rerata nilai" className="px-5 py-4 text-right text-base font-bold tabular-nums text-indigo-700">{formatPercent(row.averageScore)}</td>
+                                                <td role="cell" data-label="Nilai tertinggi" className="px-5 py-4 text-right font-semibold tabular-nums text-slate-800">{formatPercent(row.highestScore)}</td>
+                                                <td role="cell" data-label="Rerata durasi" className="px-5 py-4 text-right tabular-nums text-slate-600">{formatDuration(row.averageDurationSeconds)}</td>
                                             </tr>
                                         ))}
                                         {schoolRankings.length === 0 && (
-                                            <tr><td colSpan={8} className="px-5 py-14 text-center text-slate-500">Belum ada sekolah pada lingkup ini.</td></tr>
+                                            <tr role="row"><td role="cell" colSpan={8} className="px-5 py-14 text-center text-slate-500">Belum ada sekolah pada lingkup ini.</td></tr>
                                         )}
                                     </tbody>
                                 </table>
@@ -246,41 +246,41 @@ export default function Index({
                                 </h2>
                                 <p className="mt-1 text-sm text-slate-500">{selectedAssessment?.title ?? `Rerata kumulatif ${cumulativeAssessmentCount} paket bersama`}</p>
                             </div>
-                            <div className={`overflow-auto ${orderedStudents.length > PAGE_SIZE ? 'h-[46rem]' : ''}`}>
-                                <table className="min-w-full divide-y divide-slate-200 text-sm">
-                                    <thead className="sticky top-0 z-10 bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 shadow-sm">
-                                        <tr>
-                                            <th className="px-5 py-3 text-center">Rank</th>
-                                            <th className="px-5 py-3">Siswa</th>
-                                            <th className="px-5 py-3">Sekolah</th>
-                                            <th className="px-5 py-3">Kecamatan</th>
-                                            <th className="px-5 py-3 text-right">Paket</th>
-                                            <th className="px-5 py-3 text-right">Rerata nilai</th>
-                                            <th className="px-5 py-3 text-right">Nilai tertinggi</th>
-                                            <th className="px-5 py-3 text-right">Rerata durasi</th>
+                            <div className={`toa-record-region overflow-auto ${orderedStudents.length > PAGE_SIZE ? 'h-[46rem]' : ''}`}>
+                                <table role="table" className="toa-record-table toa-ranked-table min-w-full divide-y divide-slate-200 text-sm">
+                                    <thead role="rowgroup" className="sticky top-0 z-10 bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 shadow-sm">
+                                        <tr role="row">
+                                            <th role="columnheader" className="px-5 py-3 text-center">Rank</th>
+                                            <th role="columnheader" className="px-5 py-3">Siswa</th>
+                                            <th role="columnheader" className="px-5 py-3">Sekolah</th>
+                                            <th role="columnheader" className="px-5 py-3">Kecamatan</th>
+                                            <th role="columnheader" className="px-5 py-3 text-right">Paket</th>
+                                            <th role="columnheader" className="px-5 py-3 text-right">Rerata nilai</th>
+                                            <th role="columnheader" className="px-5 py-3 text-right">Nilai tertinggi</th>
+                                            <th role="columnheader" className="px-5 py-3 text-right">Rerata durasi</th>
                                         </tr>
                                     </thead>
-                                    <tbody className="divide-y divide-slate-100">
+                                    <tbody role="rowgroup" className="divide-y divide-slate-100">
                                         {orderedStudents.slice(0, studentLimit).map((row) => (
-                                            <tr key={row.student.id} className="hover:bg-slate-50/80">
-                                                <td className="px-5 py-4 text-center"><RankBadge rank={row.rank} /></td>
-                                                <td className="px-5 py-4">
+                                            <tr role="row" key={row.student.id} className="hover:bg-slate-50/80">
+                                                <td role="cell" data-label="Peringkat" className="px-5 py-4 text-center"><RankBadge rank={row.rank} /></td>
+                                                <td role="cell" data-label="Siswa" data-record-title="true" className="px-5 py-4">
                                                     <p className="font-semibold text-slate-900">{row.student.name}</p>
                                                     <p className="mt-0.5 text-xs text-slate-500">NISN {row.student.identifier ?? '—'} · Kelas {row.student.gradeLevel ?? '—'}</p>
                                                 </td>
-                                                <td className="px-5 py-4">
+                                                <td role="cell" data-label="Sekolah" data-record-wide="true" className="px-5 py-4">
                                                     <p className="font-medium text-slate-800">{row.school.name}</p>
                                                     <p className="mt-0.5 text-xs text-slate-500">NPSN {row.school.npsn ?? '—'}</p>
                                                 </td>
-                                                <td className="px-5 py-4 text-slate-600">{row.school.subdistrict ?? 'Belum diisi'}</td>
-                                                <td className="px-5 py-4 text-right tabular-nums text-slate-600">{formatNumber(row.packagesCompleted)}</td>
-                                                <td className="px-5 py-4 text-right text-base font-bold tabular-nums text-indigo-700">{formatPercent(row.averageScore)}</td>
-                                                <td className="px-5 py-4 text-right font-semibold tabular-nums text-slate-700">{formatPercent(row.highestScore)}</td>
-                                                <td className="px-5 py-4 text-right tabular-nums text-slate-600">{formatDuration(row.averageDurationSeconds)}</td>
+                                                <td role="cell" data-label="Kecamatan" className="px-5 py-4 text-slate-600">{row.school.subdistrict ?? 'Belum diisi'}</td>
+                                                <td role="cell" data-label="Paket" className="px-5 py-4 text-right tabular-nums text-slate-600">{formatNumber(row.packagesCompleted)}</td>
+                                                <td role="cell" data-label="Rerata nilai" className="px-5 py-4 text-right text-base font-bold tabular-nums text-indigo-700">{formatPercent(row.averageScore)}</td>
+                                                <td role="cell" data-label="Nilai tertinggi" className="px-5 py-4 text-right font-semibold tabular-nums text-slate-700">{formatPercent(row.highestScore)}</td>
+                                                <td role="cell" data-label="Rerata durasi" className="px-5 py-4 text-right tabular-nums text-slate-600">{formatDuration(row.averageDurationSeconds)}</td>
                                             </tr>
                                         ))}
                                         {rankings.length === 0 && (
-                                            <tr><td colSpan={8} className="px-5 py-14 text-center text-slate-500">Belum ada peserta pada lingkup ini.</td></tr>
+                                            <tr role="row"><td role="cell" colSpan={8} className="px-5 py-14 text-center text-slate-500">Belum ada peserta pada lingkup ini.</td></tr>
                                         )}
                                     </tbody>
                                 </table>
@@ -297,29 +297,29 @@ export default function Index({
                                 <h2 className="text-lg font-bold text-slate-900">Ranking per kecamatan</h2>
                                 <p className="mt-1 text-sm text-slate-500">{selectedAssessment ? `Rerata seluruh peserta pada paket ${selectedAssessment.title}.` : 'Rerata kumulatif seluruh paket Try Out Bersama.'}</p>
                             </div>
-                            <div className={`overflow-auto ${orderedDistricts.length > PAGE_SIZE ? 'h-[46rem]' : ''}`}>
-                                <table className="min-w-full divide-y divide-slate-200 text-sm">
-                                    <thead className="sticky top-0 z-10 bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 shadow-sm">
-                                        <tr>
-                                            <th className="px-5 py-3 text-center">Rank</th>
-                                            <th className="px-5 py-3">Kecamatan</th>
-                                            <th className="px-5 py-3 text-right">Sekolah</th>
-                                            <th className="px-5 py-3 text-right">Peserta</th>
-                                            <th className="px-5 py-3 text-right">Paket</th>
-                                            <th className="px-5 py-3 text-right">Rerata nilai</th>
-                                            <th className="px-5 py-3 text-right">Nilai tertinggi</th>
+                            <div className={`toa-record-region overflow-auto ${orderedDistricts.length > PAGE_SIZE ? 'h-[46rem]' : ''}`}>
+                                <table role="table" className="toa-record-table toa-ranked-table min-w-full divide-y divide-slate-200 text-sm">
+                                    <thead role="rowgroup" className="sticky top-0 z-10 bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 shadow-sm">
+                                        <tr role="row">
+                                            <th role="columnheader" className="px-5 py-3 text-center">Rank</th>
+                                            <th role="columnheader" className="px-5 py-3">Kecamatan</th>
+                                            <th role="columnheader" className="px-5 py-3 text-right">Sekolah</th>
+                                            <th role="columnheader" className="px-5 py-3 text-right">Peserta</th>
+                                            <th role="columnheader" className="px-5 py-3 text-right">Paket</th>
+                                            <th role="columnheader" className="px-5 py-3 text-right">Rerata nilai</th>
+                                            <th role="columnheader" className="px-5 py-3 text-right">Nilai tertinggi</th>
                                         </tr>
                                     </thead>
-                                    <tbody className="divide-y divide-slate-100">
+                                    <tbody role="rowgroup" className="divide-y divide-slate-100">
                                         {orderedDistricts.slice(0, districtLimit).map((district) => (
-                                            <tr key={district.name}>
-                                                <td className="px-5 py-4 text-center"><RankBadge rank={district.rank} /></td>
-                                                <td className="px-5 py-4 font-semibold text-slate-900">{district.name}</td>
-                                                <td className="px-5 py-4 text-right tabular-nums text-slate-600">{formatNumber(district.schools)}</td>
-                                                <td className="px-5 py-4 text-right tabular-nums text-slate-600">{formatNumber(district.participants)}</td>
-                                                <td className="px-5 py-4 text-right tabular-nums text-slate-600">{formatNumber(district.packagesCompleted)}</td>
-                                                <td className="px-5 py-4 text-right font-bold tabular-nums text-indigo-700">{district.participants > 0 ? formatPercent(district.averageScore) : '—'}</td>
-                                                <td className="px-5 py-4 text-right font-semibold tabular-nums text-slate-800">{district.participants > 0 ? formatPercent(district.highestScore) : '—'}</td>
+                                            <tr role="row" key={district.name}>
+                                                <td role="cell" data-label="Peringkat" className="px-5 py-4 text-center"><RankBadge rank={district.rank} /></td>
+                                                <td role="cell" data-label="Kecamatan" data-record-title="true" className="px-5 py-4 font-semibold text-slate-900">{district.name}</td>
+                                                <td role="cell" data-label="Sekolah" data-record-wide="true" className="px-5 py-4 text-right tabular-nums text-slate-600">{formatNumber(district.schools)}</td>
+                                                <td role="cell" data-label="Peserta" className="px-5 py-4 text-right tabular-nums text-slate-600">{formatNumber(district.participants)}</td>
+                                                <td role="cell" data-label="Paket" className="px-5 py-4 text-right tabular-nums text-slate-600">{formatNumber(district.packagesCompleted)}</td>
+                                                <td role="cell" data-label="Rerata nilai" className="px-5 py-4 text-right font-bold tabular-nums text-indigo-700">{district.participants > 0 ? formatPercent(district.averageScore) : '—'}</td>
+                                                <td role="cell" data-label="Nilai tertinggi" className="px-5 py-4 text-right font-semibold tabular-nums text-slate-800">{district.participants > 0 ? formatPercent(district.highestScore) : '—'}</td>
                                             </tr>
                                         ))}
                                     </tbody>
@@ -368,7 +368,7 @@ function LoadMore({ shown, total, onLoadMore }: { shown: number; total: number; 
 
 function SummaryCard({ label, value }: { label: string; value: string }) {
     return (
-        <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <article className="toa-panel rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
             <p className="text-sm font-medium text-slate-500">{label}</p>
             <p className="mt-2 text-3xl font-bold tabular-nums text-slate-900">{value}</p>
         </article>

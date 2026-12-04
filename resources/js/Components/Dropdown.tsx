@@ -75,7 +75,8 @@ const Content = ({
     if (width === '48') {
         widthClasses = 'w-48';
     } else if (width === '80') {
-        widthClasses = 'w-80';
+        widthClasses = 'inset-x-4 w-auto sm:inset-x-auto sm:w-80';
+        alignmentClasses = align === 'left' ? 'origin-top-left sm:start-0' : 'origin-top-right sm:end-0';
     }
 
     return (
@@ -90,7 +91,7 @@ const Content = ({
                 leaveTo="opacity-0 scale-95"
             >
                 <div
-                    className={`absolute z-50 mt-2 max-w-[calc(100vw-2rem)] rounded-md shadow-lg ${alignmentClasses} ${widthClasses}`}
+                    className={`${width === '80' ? 'fixed sm:absolute' : 'absolute'} z-50 mt-2 max-w-[calc(100vw-2rem)] rounded-md shadow-lg ${alignmentClasses} ${widthClasses}`}
                     onClick={() => setOpen(false)}
                 >
                     <div

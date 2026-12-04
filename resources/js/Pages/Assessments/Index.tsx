@@ -1,3 +1,4 @@
+import MobileDisclosure from '@/Components/MobileDisclosure';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import Modal from '@/Components/Modal';
 import { DialogDescription, DialogTitle } from '@headlessui/react';
@@ -122,7 +123,7 @@ export default function Index({
             </Modal>
             <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
                 <div className="mb-5 flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-end sm:justify-between">
-                    <div className="flex flex-col gap-3 sm:flex-row">
+                    <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-row sm:gap-3">
                         <label className="text-sm font-semibold text-slate-700">
                             Mata pelajaran
                             <select value={filters.subject || ''} onChange={(event) => router.get(route('assessments.index'), { subject: event.target.value, type: filters.type || '' }, { preserveState: true, preserveScroll: true })} className="mt-1 block w-full min-w-0 sm:w-64 rounded-lg border-slate-300 text-sm focus:border-emerald-500 focus:ring-emerald-500 sm:mt-2">
@@ -152,11 +153,11 @@ export default function Index({
                     )}
                 </div>
                 {assessments.length === 0 ? (
-                    <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center text-slate-500">
+                    <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center sm:p-12 text-slate-500">
                         Belum ada paket yang tersedia.
                     </div>
                 ) : (
-                    <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+                    <div className="grid gap-3 sm:gap-5 md:grid-cols-2 lg:grid-cols-3">
                         {displayedAssessments.map((assessment) => {
                             const attempt = assessment.attempts?.[0];
                             const canManageAssessment = canManage && assessment.can_manage !== false;
@@ -183,7 +184,7 @@ export default function Index({
                             return (
                                 <article
                                     key={assessment.id}
-                                    className="flex flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
+                                    className="toa-panel flex flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
                                 >
                                     <div className="flex flex-wrap items-center justify-between gap-3">
                                         <span
@@ -194,15 +195,13 @@ export default function Index({
                                         <span className="text-xs text-slate-500">Kelas {assessment.grade_level}</span>
                                     </div>
 
-                                    <h2 className="mt-4 text-lg font-semibold text-slate-900">{assessment.title}</h2>
+                                    <h2 className="mt-2 text-base font-semibold leading-6 text-slate-900 sm:mt-4 sm:text-lg">{assessment.title}</h2>
                                     <p className="mt-1 text-xs font-semibold uppercase tracking-wide text-indigo-600">
                                         {assessment.settings?.type_label || 'Try Out Reguler'}
                                     </p>
                                     {!canManageAssessment && assessment.source_school && <p className="mt-1 text-xs text-slate-400">Disediakan oleh {assessment.source_school}</p>}
                                     <span className={`mt-2 w-fit rounded-full px-2.5 py-1 text-xs font-semibold ${assessment.subject_kind === 'mixed' ? 'bg-fuchsia-50 text-fuchsia-700' : 'bg-blue-50 text-blue-700'}`}>{assessment.subject_label}</span>
-                                    <p className="mt-2 flex-1 text-sm leading-6 text-slate-500">
-                                        {assessment.description || 'Paket Try Out Adaptif.'}
-                                    </p>
+                                    {assessment.description && <MobileDisclosure title="Deskripsi paket" className="mt-2 flex-1"><p className="text-sm leading-6 text-slate-500">{assessment.description}</p></MobileDisclosure>}
 
                                     {!canViewManagement && isTogether && (
                                         <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
@@ -257,7 +256,7 @@ export default function Index({
                                         </div>
                                     )}
 
-                                    <div className="mt-5 flex gap-4 border-t border-slate-100 pt-4 text-xs text-slate-500">
+                                    <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 border-t border-slate-100 pt-3 sm:mt-5 sm:gap-4 sm:pt-4 text-xs text-slate-500">
                                         <span>{assessment.questions_count} soal</span>
                                         <span>{assessment.duration_minutes} menit</span>
                                         <span title="Rata-rata level seluruh soal yang terpasang pada paket">

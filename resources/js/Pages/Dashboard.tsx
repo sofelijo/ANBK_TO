@@ -90,20 +90,21 @@ export default function Dashboard({
                     <div>
                         <p className="text-sm font-semibold text-emerald-600">
                             {isRegionalDashboard
-                                ? 'Suku Dinas Pendidikan Jakarta Utara Wilayah II'
+                                ? <><span className="sm:hidden">Sudin Pendidikan · Jakarta Utara II</span><span className="hidden sm:inline">Suku Dinas Pendidikan Jakarta Utara Wilayah II</span></>
                                 : 'Ringkasan platform'}
                         </p>
                         <h1 className="mt-1 text-2xl font-bold text-slate-900">
-                            {isRegionalDashboard ? 'Dashboard Analisis Wilayah' : 'Dashboard TOA'}
+                            {isRegionalDashboard ? 'Analisis Wilayah' : 'Dashboard TOA'}
                         </h1>
                         {isRegionalDashboard && (
                             <p className="mt-1 text-sm text-slate-500">
-                                Membandingkan partisipasi dan capaian Kelapa Gading, Cilincing, serta Koja.
+                                <span className="sm:hidden">Partisipasi dan capaian tiga kecamatan.</span>
+                                <span className="hidden sm:inline">Membandingkan partisipasi dan capaian Kelapa Gading, Cilincing, serta Koja.</span>
                             </p>
                         )}
                     </div>
                     {isRegionalDashboard && (
-                        <div className="w-fit rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700">
+                        <div className="hidden w-fit rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 sm:block">
                             Data hasil try out terkirim
                         </div>
                     )}
@@ -134,6 +135,7 @@ function RegionalDashboard({
     const [subdistrict, setSubdistrict] = useState('all');
     const [search, setSearch] = useState('');
     const [sort, setSort] = useState('attention');
+    const [schoolLimit, setSchoolLimit] = useState(10);
 
     const filteredSchools = useMemo(() => {
         const normalizedSearch = search.trim().toLocaleLowerCase('id-ID');
@@ -166,27 +168,37 @@ function RegionalDashboard({
     const attentionDistrict = [...districtsWithStudents].sort((left, right) => left.participationRate - right.participationRate)[0];
 
     return (
-        <div className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6 lg:px-8">
-            <RankingPreviewCard preview={rankingPreview} />
-            {stats.unclassifiedSchools > 0 && (
-                <div className="flex flex-col gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between">
-                    <div>
-                        <span className="font-bold">{formatNumber(stats.unclassifiedSchools)} sekolah belum memiliki kecamatan.</span>{' '}
-                        Lengkapi kecamatan sekolah agar analisis wilayah akurat.
-                    </div>
-                    <Link href={route('admin.school-subdistricts.index')} className="w-fit shrink-0 rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-500">Lihat detail</Link>
-                </div>
-            )}
-
+        <div className="mx-auto max-w-7xl space-y-5 px-4 py-5 sm:space-y-8 sm:py-8 sm:px-6 lg:px-8">
             <section>
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+                <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5">
                     <MetricCard label="Sekolah terdaftar" value={formatNumber(stats.schools)} detail="Wilayah II" tone="emerald" />
                     <MetricCard label="Siswa terdaftar" value={formatNumber(stats.students)} detail={`${formatNumber(stats.participants)} sudah berpartisipasi`} tone="blue" />
                     <MetricCard label="Pengerjaan selesai" value={formatNumber(stats.completedAttempts)} detail="Semua paket try out" tone="violet" />
                     <MetricCard label="Partisipasi wilayah" value={formatPercent(stats.participationRate)} detail="Siswa unik yang mengirim" tone="amber" />
-                    <MetricCard label="Rerata nilai" value={stats.completedAttempts > 0 ? formatPercent(stats.averageScore) : '—'} detail="Dari nilai maksimum" tone="rose" />
+                    <MetricCard label="Rerata nilai" value={stats.completedAttempts > 0 ? formatPercent(stats.averageScore) : '—'} detail="Dari nilai maksimum" tone="rose" wide />
                 </div>
             </section>
+
+            <nav aria-label="Akses cepat dashboard" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {[
+                    ['Monitoring TO', route('monitoring.index')],
+                    ['Jadwal sekolah', route('schedules.index')],
+                    ['Data siswa', route('school.students.index')],
+                ].map(([label, href]) => <Link key={label} href={href} className="flex min-h-11 items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm font-semibold text-slate-700 hover:border-indigo-300 hover:bg-indigo-50">{label}<span aria-hidden="true" className="text-indigo-600">→</span></Link>)}
+                <a href="#school-analysis" className="flex min-h-11 items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm font-semibold text-slate-700 hover:border-indigo-300 hover:bg-indigo-50">Analisis sekolah<span aria-hidden="true" className="text-indigo-600">↓</span></a>
+            </nav>
+
+            {stats.unclassifiedSchools > 0 && (
+                <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                        <span className="font-bold">{formatNumber(stats.unclassifiedSchools)} sekolah belum memiliki kecamatan.</span>{' '}
+                        <span className="hidden sm:inline">Lengkapi kecamatan sekolah agar analisis wilayah akurat.</span>
+                    </div>
+                    <Link href={route('admin.school-subdistricts.index')} className="ml-auto inline-flex min-h-11 shrink-0 items-center rounded-lg px-3 py-2 text-sm font-semibold text-amber-900 underline hover:bg-amber-100">Lihat detail</Link>
+                </div>
+            )}
+
+            <RankingPreviewCard preview={rankingPreview} />
 
             <section>
                 <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
@@ -221,7 +233,7 @@ function RegionalDashboard({
                 </section>
             )}
 
-            <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <section id="school-analysis" className="scroll-mt-20 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
                 <div className="border-b border-slate-200 p-5 sm:p-6">
                     <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
                         <div>
@@ -231,14 +243,14 @@ function RegionalDashboard({
                         <div className="grid gap-3 sm:grid-cols-3">
                             <label className="text-xs font-semibold text-slate-600">
                                 Kecamatan
-                                <select value={subdistrict} onChange={(event) => setSubdistrict(event.target.value)} className="mt-1 block w-full rounded-lg border-slate-300 text-sm">
+                                <select value={subdistrict} onChange={(event) => { setSubdistrict(event.target.value); setSchoolLimit(10); }} className="mt-1 block w-full rounded-lg border-slate-300 text-sm">
                                     <option value="all">Semua kecamatan</option>
                                     {districts.map((district) => <option key={district.name} value={district.name}>{district.name}</option>)}
                                 </select>
                             </label>
                             <label className="text-xs font-semibold text-slate-600">
                                 Urutkan
-                                <select value={sort} onChange={(event) => setSort(event.target.value)} className="mt-1 block w-full rounded-lg border-slate-300 text-sm">
+                                <select value={sort} onChange={(event) => { setSort(event.target.value); setSchoolLimit(10); }} className="mt-1 block w-full rounded-lg border-slate-300 text-sm">
                                     <option value="attention">Perlu perhatian</option>
                                     <option value="score">Nilai tertinggi</option>
                                     <option value="name">Nama sekolah</option>
@@ -246,58 +258,59 @@ function RegionalDashboard({
                             </label>
                             <label className="text-xs font-semibold text-slate-600">
                                 Cari sekolah
-                                <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Nama / NPSN" className="mt-1 block w-full rounded-lg border-slate-300 text-sm" />
+                                <input value={search} onChange={(event) => { setSearch(event.target.value); setSchoolLimit(10); }} placeholder="Nama / NPSN" className="mt-1 block w-full rounded-lg border-slate-300 text-sm" />
                             </label>
                         </div>
                     </div>
                 </div>
 
-                <div className="overflow-x-auto">
-                    <table className="min-w-full divide-y divide-slate-200 text-sm">
-                        <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-                            <tr>
-                                <th className="px-5 py-3">Sekolah</th>
-                                <th className="px-5 py-3">Kecamatan</th>
-                                <th className="px-5 py-3 text-right">Siswa</th>
-                                <th className="px-5 py-3 text-right">Pengerjaan</th>
-                                <th className="px-5 py-3">Partisipasi</th>
-                                <th className="px-5 py-3 text-right">Rerata nilai</th>
+                <div className="toa-record-region overflow-x-auto">
+                    <table role="table" className="toa-record-table min-w-full divide-y divide-slate-200 text-sm">
+                        <thead role="rowgroup" className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+                            <tr role="row">
+                                <th role="columnheader" className="px-5 py-3">Sekolah</th>
+                                <th role="columnheader" className="px-5 py-3">Kecamatan</th>
+                                <th role="columnheader" className="px-5 py-3 text-right">Siswa</th>
+                                <th role="columnheader" className="px-5 py-3 text-right">Pengerjaan</th>
+                                <th role="columnheader" className="px-5 py-3">Partisipasi</th>
+                                <th role="columnheader" className="px-5 py-3 text-right">Rerata nilai</th>
                             </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100">
-                            {filteredSchools.map((school) => (
-                                <tr key={school.id} className="hover:bg-slate-50/80">
-                                    <td className="px-5 py-4">
+                        <tbody role="rowgroup" className="divide-y divide-slate-100">
+                            {filteredSchools.slice(0, schoolLimit).map((school) => (
+                                <tr role="row" key={school.id} className="hover:bg-slate-50/80">
+                                    <td role="cell" data-label="Sekolah" data-record-title="true" className="px-5 py-4">
                                         <p className="font-semibold text-slate-900">{school.name}</p>
                                         <p className="mt-0.5 text-xs text-slate-500">NPSN {school.npsn}</p>
                                     </td>
-                                    <td className="px-5 py-4">
+                                    <td role="cell" data-label="Kecamatan" className="px-5 py-4">
                                         {school.subdistrict ? (
                                             <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">{school.subdistrict}</span>
                                         ) : (
                                             <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-800">Belum diisi</span>
                                         )}
                                     </td>
-                                    <td className="px-5 py-4 text-right tabular-nums text-slate-700">{formatNumber(school.students)}</td>
-                                    <td className="px-5 py-4 text-right tabular-nums text-slate-700">{formatNumber(school.completedAttempts)}</td>
-                                    <td className="min-w-40 px-5 py-4">
+                                    <td role="cell" data-label="Siswa" className="px-5 py-4 text-right tabular-nums text-slate-700">{formatNumber(school.students)}</td>
+                                    <td role="cell" data-label="Pengerjaan" className="px-5 py-4 text-right tabular-nums text-slate-700">{formatNumber(school.completedAttempts)}</td>
+                                    <td role="cell" data-label="Partisipasi" className="min-w-40 px-5 py-4">
                                         <ProgressBar value={school.participationRate} tone="emerald" />
                                     </td>
-                                    <td className="px-5 py-4 text-right font-bold tabular-nums text-slate-900">
+                                    <td role="cell" data-label="Rerata nilai" className="px-5 py-4 text-right font-bold tabular-nums text-slate-900">
                                         {school.scoredAttempts > 0 ? formatPercent(school.averageScore) : '—'}
                                     </td>
                                 </tr>
                             ))}
                             {filteredSchools.length === 0 && (
-                                <tr>
-                                    <td colSpan={6} className="px-5 py-12 text-center text-slate-500">Tidak ada sekolah yang sesuai dengan filter.</td>
+                                <tr role="row">
+                                    <td role="cell" colSpan={6} className="px-5 py-12 text-center text-slate-500">Tidak ada sekolah yang sesuai dengan filter.</td>
                                 </tr>
                             )}
                         </tbody>
                     </table>
                 </div>
                 <div className="border-t border-slate-100 px-5 py-3 text-xs text-slate-500">
-                    Menampilkan {formatNumber(filteredSchools.length)} dari {formatNumber(schools.length)} sekolah.
+                    Menampilkan {formatNumber(Math.min(schoolLimit, filteredSchools.length))} dari {formatNumber(filteredSchools.length)} sekolah sesuai filter.
+                    {filteredSchools.length > schoolLimit && <button type="button" onClick={() => setSchoolLimit(limit => limit + 10)} className="mt-3 block min-h-11 w-full rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Tampilkan 10 sekolah lagi</button>}
                 </div>
             </section>
         </div>
@@ -312,7 +325,7 @@ function DistrictCard({ district, index }: { district: DistrictMetrics; index: n
     ];
 
     return (
-        <article className={`rounded-2xl border border-t-4 border-slate-200 bg-white p-5 shadow-sm ${accents[index % accents.length]}`}>
+        <article className={`rounded-2xl border border-t-4 border-slate-200 bg-white p-4 shadow-sm sm:p-5 ${accents[index % accents.length]}`}>
             <div className="flex items-start justify-between gap-4">
                 <div>
                     <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Kecamatan</p>
@@ -323,7 +336,7 @@ function DistrictCard({ district, index }: { district: DistrictMetrics; index: n
                     <p className="text-[10px] font-semibold uppercase text-slate-500">Sekolah</p>
                 </div>
             </div>
-            <div className="mt-5 grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3">
+            <div className="mt-3 grid grid-cols-2 gap-3 rounded-xl sm:mt-5 bg-slate-50 p-3">
                 <div>
                     <p className="text-xs text-slate-500">Siswa</p>
                     <p className="mt-1 font-bold tabular-nums text-slate-900">{formatNumber(district.students)}</p>
@@ -333,7 +346,7 @@ function DistrictCard({ district, index }: { district: DistrictMetrics; index: n
                     <p className="mt-1 font-bold tabular-nums text-slate-900">{formatNumber(district.completedAttempts)}</p>
                 </div>
             </div>
-            <div className="mt-5 space-y-4">
+            <div className="mt-3 space-y-3 sm:mt-5 sm:space-y-4">
                 <div>
                     <div className="mb-1.5 flex justify-between text-xs"><span className="font-medium text-slate-600">Partisipasi</span><span className="font-bold text-slate-900">{formatPercent(district.participationRate)}</span></div>
                     <ProgressBar value={district.participationRate} tone="emerald" hideLabel />
@@ -383,7 +396,7 @@ function RoleDashboard({ mode, stats, school, schoolSchedules, rankingPreview }:
                 </div>
             )}
 
-            <div className={`grid gap-4 sm:grid-cols-2 ${mode === 'operator' ? 'lg:grid-cols-5' : 'lg:grid-cols-4'}`}>
+            <div className={`grid grid-cols-2 gap-3 sm:gap-4 ${mode === 'operator' ? 'lg:grid-cols-5' : 'lg:grid-cols-4'}`}>
                 {cards.map((card, index) => (
                     <MetricCard key={card.label} label={card.label} value={card.value} detail={card.detail} tone={['emerald', 'blue', 'violet', 'amber', 'rose'][index] as MetricTone} />
                 ))}
@@ -422,7 +435,7 @@ function RoleDashboard({ mode, stats, school, schoolSchedules, rankingPreview }:
                 </div>
             )}
 
-            <div className="mt-8 rounded-2xl bg-slate-900 p-8 text-white">
+            <div className="mt-5 rounded-2xl bg-slate-900 p-5 sm:mt-8 sm:p-8 text-white">
                 <h2 className="text-xl font-semibold">
                     {mode === 'student'
                         ? 'Siap mengukur kemampuanmu?'
@@ -453,52 +466,50 @@ function RoleDashboard({ mode, stats, school, schoolSchedules, rankingPreview }:
 function RankingPreviewCard({ preview }: { preview?: RankingPreview | null }) {
     return (
         <section className="overflow-hidden rounded-2xl border border-indigo-200 bg-white shadow-sm">
-            <div className="flex flex-col gap-4 bg-gradient-to-r from-indigo-950 to-indigo-800 px-5 py-5 text-white sm:flex-row sm:items-center sm:justify-between sm:px-6">
+            <div className="flex flex-col gap-3 bg-gradient-to-r from-indigo-950 to-indigo-800 px-4 py-4 sm:gap-4 sm:py-5 text-white sm:flex-row sm:items-center sm:justify-between sm:px-6">
                 <div>
                     <p className="text-xs font-bold uppercase tracking-[0.18em] text-indigo-200">Ranking Sekolah · Try Out Bersama</p>
-                    <h2 className="mt-1 text-xl font-bold">{preview ? `Rata-rata ${formatNumber(preview.assessmentCount)} paket bersama` : 'Belum ada hasil ranking'}</h2>
+                    <h2 className="mt-1 text-lg font-bold sm:text-xl">{preview ? `Rata-rata ${formatNumber(preview.assessmentCount)} paket bersama` : 'Belum ada hasil ranking'}</h2>
                     <p className="mt-1 text-sm text-indigo-200">
                         {preview ? `${formatNumber(preview.schoolCount)} sekolah · ${formatNumber(preview.participantCount)} peserta telah menyelesaikan paket ini.` : 'Ranking akan muncul setelah peserta menyelesaikan Try Out Bersama.'}
                     </p>
                 </div>
-                <a
+                <Link
                     href={route('rankings.index')}
-                    target="_blank"
-                    rel="noopener noreferrer"
                     className="inline-flex w-fit items-center gap-2 rounded-lg bg-white px-4 py-2.5 text-sm font-bold text-indigo-800 transition hover:bg-indigo-50"
                 >
                     Lihat ranking lengkap
-                    <span aria-hidden="true">↗</span>
-                </a>
+                    <span aria-hidden="true">→</span>
+                </Link>
             </div>
 
             {preview && preview.schools.length > 0 && (
-                <div className="overflow-x-auto">
-                    <table className="min-w-full divide-y divide-slate-100 text-sm">
-                        <thead className="bg-indigo-50/60 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-                            <tr>
-                                <th className="px-5 py-3 text-center">Rank</th>
-                                <th className="px-5 py-3">Sekolah</th>
-                                <th className="px-5 py-3">Kecamatan</th>
-                                <th className="px-5 py-3 text-right">Peserta</th>
-                                <th className="px-5 py-3 text-right">Paket</th>
-                                <th className="px-5 py-3 text-right">Rerata nilai</th>
-                                <th className="px-5 py-3 text-right">Nilai tertinggi</th>
+                <div className="toa-record-region overflow-x-auto">
+                    <table role="table" className="toa-record-table toa-ranked-table min-w-full divide-y divide-slate-100 text-sm">
+                        <thead role="rowgroup" className="bg-indigo-50/60 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+                            <tr role="row">
+                                <th role="columnheader" className="px-5 py-3 text-center">Rank</th>
+                                <th role="columnheader" className="px-5 py-3">Sekolah</th>
+                                <th role="columnheader" className="px-5 py-3">Kecamatan</th>
+                                <th role="columnheader" className="px-5 py-3 text-right">Peserta</th>
+                                <th role="columnheader" className="px-5 py-3 text-right">Paket</th>
+                                <th role="columnheader" className="px-5 py-3 text-right">Rerata nilai</th>
+                                <th role="columnheader" className="px-5 py-3 text-right">Nilai tertinggi</th>
                             </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100">
+                        <tbody role="rowgroup" className="divide-y divide-slate-100">
                             {preview.schools.map((row) => (
-                                <tr key={row.school.npsn ?? row.school.name}>
-                                    <td className="px-5 py-3 text-center"><RankBadge rank={row.rank} /></td>
-                                    <td className="px-5 py-3">
+                                <tr role="row" key={row.school.npsn ?? row.school.name}>
+                                    <td role="cell" data-label="Peringkat" className="px-5 py-3 text-center"><RankBadge rank={row.rank} /></td>
+                                    <td role="cell" data-label="Sekolah" data-record-title="true" className="px-5 py-3">
                                         <p className="font-semibold text-slate-900">{row.school.name}</p>
                                         <p className="mt-0.5 text-xs text-slate-500">NPSN {row.school.npsn ?? '—'}</p>
                                     </td>
-                                    <td className="px-5 py-3 text-slate-600">{row.school.subdistrict ?? '—'}</td>
-                                    <td className="px-5 py-3 text-right tabular-nums text-slate-600">{formatNumber(row.participants)}</td>
-                                    <td className="px-5 py-3 text-right tabular-nums text-slate-600">{formatNumber(row.packagesCompleted)}</td>
-                                    <td className="px-5 py-3 text-right text-base font-bold tabular-nums text-indigo-700">{formatPercent(row.averageScore)}</td>
-                                    <td className="px-5 py-3 text-right font-semibold tabular-nums text-slate-700">{formatPercent(row.highestScore)}</td>
+                                    <td role="cell" data-label="Kecamatan" className="px-5 py-3 text-slate-600">{row.school.subdistrict ?? '—'}</td>
+                                    <td role="cell" data-label="Peserta" className="px-5 py-3 text-right tabular-nums text-slate-600">{formatNumber(row.participants)}</td>
+                                    <td role="cell" data-label="Paket" className="px-5 py-3 text-right tabular-nums text-slate-600">{formatNumber(row.packagesCompleted)}</td>
+                                    <td role="cell" data-label="Rerata nilai" className="px-5 py-3 text-right text-base font-bold tabular-nums text-indigo-700">{formatPercent(row.averageScore)}</td>
+                                    <td role="cell" data-label="Nilai tertinggi" className="px-5 py-3 text-right font-semibold tabular-nums text-slate-700">{formatPercent(row.highestScore)}</td>
                                 </tr>
                             ))}
                         </tbody>
@@ -523,7 +534,7 @@ function RankBadge({ rank }: { rank: number }) {
 
 type MetricTone = 'emerald' | 'blue' | 'violet' | 'amber' | 'rose';
 
-function MetricCard({ label, value, detail, tone }: { label: string; value: string; detail: string; tone: MetricTone }) {
+function MetricCard({ label, value, detail, tone, wide = false }: { label: string; value: string; detail: string; tone: MetricTone; wide?: boolean }) {
     const tones: Record<MetricTone, string> = {
         emerald: 'bg-emerald-500',
         blue: 'bg-blue-500',
@@ -533,11 +544,11 @@ function MetricCard({ label, value, detail, tone }: { label: string; value: stri
     };
 
     return (
-        <article className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <article className={`relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm sm:p-5 ${wide ? 'col-span-2 grid grid-cols-2 items-center lg:col-span-1 lg:block' : ''}`}>
             <span className={`absolute inset-x-0 top-0 h-1 ${tones[tone]}`} />
             <p className="text-sm font-medium text-slate-500">{label}</p>
-            <p className="mt-2 text-3xl font-bold tabular-nums text-slate-900">{value}</p>
-            <p className="mt-2 text-xs leading-5 text-slate-500">{detail}</p>
+            <p className={`mt-1 text-2xl font-bold tabular-nums text-slate-900 sm:mt-2 sm:text-3xl ${wide ? 'row-span-2 text-right lg:text-left' : ''}`}>{value}</p>
+            <p className="mt-1 text-xs leading-5 sm:mt-2 text-slate-500">{detail}</p>
         </article>
     );
 }

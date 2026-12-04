@@ -80,8 +80,8 @@ export default function AssessmentDatePicker(props: Props) {
                 </div>
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
                     <button type="button" onClick={() => { setStart(''); setEnd(''); setHover(''); props.onChange('', ''); }} className="text-sm font-semibold text-slate-500 hover:underline">Reset pilihan</button>
-                    <div className="flex items-center gap-3"><span className="text-xs text-slate-500">{tooLong ? `Maksimal ${props.maxDays} hari` : start && end ? `${displayDate(start)} – ${displayDate(end)}` : 'Klik awal, lalu akhir; semua tanggal di antaranya terblok'}</span>
-                        <button type="button" onClick={() => close()} className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-500">Tutup</button>
+                    <div className="flex w-full items-center justify-between gap-3 sm:w-auto"><span className="min-w-0 text-xs text-slate-500">{tooLong ? `Maksimal ${props.maxDays} hari` : start && end ? `${displayDate(start)} – ${displayDate(end)}` : 'Klik awal, lalu akhir; semua tanggal di antaranya terblok'}</span>
+                        <button type="button" onClick={() => close()} className="min-h-11 shrink-0 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-500">Tutup</button>
                     </div>
                 </div>
             </>}

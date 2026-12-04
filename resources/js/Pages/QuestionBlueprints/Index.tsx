@@ -28,7 +28,7 @@ export default function Index({ blueprints }: { blueprints: Blueprint[] }) {
                 <p className="text-slate-500">Tipe soal dapat digunakan ulang pada beberapa kompetensi.</p>
                 <div className="flex gap-2 font-semibold"><span className="rounded-md bg-indigo-50 px-2 py-1 text-indigo-700">{blueprints.length} tipe soal</span><span className="rounded-md bg-emerald-50 px-2 py-1 text-emerald-700">{competencyCount} kompetensi</span></div>
             </div>
-            {blueprints.length === 0 ? <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">Belum ada tipe soal Bahasa Indonesia.</div> : <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+            {blueprints.length === 0 ? <div className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center sm:p-10 text-sm text-slate-500">Belum ada tipe soal Bahasa Indonesia.</div> : <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
                 <div className="hidden grid-cols-[minmax(240px,1fr)_minmax(320px,1.45fr)_72px_104px] gap-4 border-b border-slate-200 bg-slate-50 px-4 py-2 text-[11px] font-bold uppercase tracking-wide text-slate-500 lg:grid">
                     <span>Tipe soal</span><span>Kompetensi terkait</span><span className="text-center">Soal</span><span className="text-right">Aksi</span>
                 </div>

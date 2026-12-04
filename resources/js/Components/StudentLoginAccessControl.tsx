@@ -24,7 +24,7 @@ export default function StudentLoginAccessControl({ student, schedules, canManag
 
     if (!canManage) return <p className="text-xs text-slate-600">{student.student_login_restricted ? student.login_schedule_label || 'Dibatasi · sesi tidak tersedia' : 'Bebas login'}</p>;
 
-    return <form className="min-w-64 max-w-xs space-y-2" onSubmit={event => {
+    return <form className="w-full min-w-0 max-w-xs space-y-2 md:min-w-64" onSubmit={event => {
         event.preventDefault();
         form.patch(route('school.students.login-access.update', student.id), { preserveScroll: true });
     }}>

@@ -66,27 +66,27 @@ export default function Index({ assessments, selectedAssessmentId, summary, stud
             }
         >
             <Head title="Laporan" />
-            <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
+            <div className="mx-auto max-w-7xl space-y-4 px-4 py-4 sm:space-y-6 sm:py-8 sm:px-6 lg:px-8">
                 <select value={selectedAssessmentId || ''} onChange={(event) => selectAssessment(Number(event.target.value))} className="w-full rounded-xl border-slate-300 bg-white sm:max-w-xl">
                     {assessments.length === 0 && <option value="">Belum ada paket</option>}
                     {assessments.map((assessment) => <option key={assessment.id} value={assessment.id}>{assessment.title} · Kelas {assessment.grade_level}</option>)}
                 </select>
 
                 {!summary ? (
-                    <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center text-slate-500">Belum ada data laporan.</div>
+                    <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center sm:p-12 text-slate-500">Belum ada data laporan.</div>
                 ) : <>
-                    <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    <section className="toa-summary-grid grid grid-cols-2 gap-3 sm:gap-4 sm:grid-cols-2 lg:grid-cols-4">
                         {[
                             ['Selesai', summary.completed],
                             ['Rata-rata', `${summary.average}%`],
                             ['Tertinggi', `${summary.highest}%`],
                             ['Terendah', `${summary.lowest}%`],
-                        ].map(([label, value]) => <div key={label} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><p className="text-sm text-slate-500">{label}</p><p className="mt-2 text-3xl font-bold text-slate-900">{value}</p></div>)}
+                        ].map(([label, value]) => <div key={label} className="toa-panel rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><p className="text-sm text-slate-500">{label}</p><p className="mt-2 text-3xl font-bold text-slate-900">{value}</p></div>)}
                     </section>
 
                     {itemAnalysis && (
                         <section className="grid gap-4 lg:grid-cols-3">
-                            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-2">
+                            <div className="toa-panel rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-2">
                                 <div className="flex flex-wrap items-start justify-between gap-4">
                                     <div>
                                         <p className="text-sm font-medium text-slate-500">Reliabilitas paket (KR-20)</p>
@@ -99,7 +99,7 @@ export default function Index({ assessments, selectedAssessmentId, summary, stud
                                 </div>
                                 <p className="mt-4 text-sm leading-6 text-slate-600">Koefisien minimal 0,70 umumnya dianggap memadai. Nilai ini mengukur konsistensi paket secara keseluruhan, bukan kualitas satu soal saja.</p>
                             </div>
-                            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+                            <div className="toa-panel rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
                                 <p className="text-sm font-medium text-slate-500">Butir perlu ditinjau</p>
                                 <p className="mt-2 text-4xl font-bold text-slate-900">{hasEnoughResponses ? itemAnalysis.flagged_count : '—'}</p>
                                 <p className="mt-3 text-sm leading-6 text-slate-600">Analisis otomatis aktif mulai {itemAnalysis.minimum_responses} respons per paket.</p>
@@ -113,7 +113,7 @@ export default function Index({ assessments, selectedAssessmentId, summary, stud
                         </div>
                     )}
 
-                    <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+                    <section className="toa-panel rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
                         <h2 className="font-semibold text-slate-900">Capaian kompetensi</h2>
                         <div className="mt-5 grid gap-x-8 gap-y-5 lg:grid-cols-2">
                             {competencies.length === 0 ? <p className="text-sm text-slate-500">Belum ada hasil kompetensi.</p> : competencies.map((item) => (
@@ -126,27 +126,27 @@ export default function Index({ assessments, selectedAssessmentId, summary, stud
                     </section>
 
                     <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-                        <div className="border-b border-slate-100 p-5">
+                        <div className="toa-panel border-b border-slate-100 p-5">
                             <h2 className="font-semibold text-slate-900">Analisis kualitas butir</h2>
                             <p className="mt-1 text-sm text-slate-500">Tingkat kesukaran dihitung dari persentase benar; daya pembeda membandingkan 27% peserta teratas dan terbawah.</p>
                         </div>
                         {items.length === 0 ? <p className="p-6 text-sm text-slate-500">Paket belum memiliki soal atau respons.</p> : (
-                            <div className="overflow-x-auto">
-                                <table className="min-w-[1000px] divide-y divide-slate-200 text-sm">
-                                    <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-5 py-3">Soal</th><th className="px-5 py-3">Kesukaran</th><th className="px-5 py-3">Daya pembeda</th><th className="px-5 py-3">Pengecoh</th><th className="px-5 py-3">Status</th></tr></thead>
-                                    <tbody className="divide-y divide-slate-100">
+                            <div className="toa-record-region overflow-x-auto">
+                                <table role="table" className="toa-record-table min-w-[1000px] divide-y divide-slate-200 text-sm">
+                                    <thead role="rowgroup" className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500"><tr role="row"><th role="columnheader" className="px-5 py-3">Soal</th><th role="columnheader" className="px-5 py-3">Kesukaran</th><th role="columnheader" className="px-5 py-3">Daya pembeda</th><th role="columnheader" className="px-5 py-3">Pengecoh</th><th role="columnheader" className="px-5 py-3">Status</th></tr></thead>
+                                    <tbody role="rowgroup" className="divide-y divide-slate-100">
                                         {items.map((item) => (
-                                            <tr key={item.question.id} className="align-top">
-                                                <td className="max-w-md px-5 py-4">
+                                            <tr role="row" key={item.question.id} className="align-top">
+                                                <td role="cell" data-label="Soal" data-record-title="true" className="max-w-md px-5 py-4">
                                                     <Link href={route('questions.show', item.question.id)} className="font-medium text-slate-900 hover:text-emerald-700">{item.question.title || item.question.prompt}</Link>
                                                     <p className="mt-1 text-xs text-slate-500">Versi {item.question.version} · {item.response_count} respons · {item.average_duration} detik · {item.omitted_count} kosong</p>
                                                 </td>
-                                                <td className="px-5 py-4"><p className="font-semibold text-slate-900">{item.correct_percentage}% benar</p><p className="mt-1 text-xs text-slate-500">{item.difficulty_classification}</p></td>
-                                                <td className="px-5 py-4"><p className="font-semibold text-slate-900">{item.discrimination_percentage === undefined || item.discrimination_percentage === null ? '—' : `${item.discrimination_percentage}%`}</p><p className="mt-1 text-xs text-slate-500">{item.discrimination_classification}</p></td>
-                                                <td className="px-5 py-4">
+                                                <td role="cell" data-label="Kesukaran" className="px-5 py-4"><p className="font-semibold text-slate-900">{item.correct_percentage}% benar</p><p className="mt-1 text-xs text-slate-500">{item.difficulty_classification}</p></td>
+                                                <td role="cell" data-label="Daya pembeda" className="px-5 py-4"><p className="font-semibold text-slate-900">{item.discrimination_percentage === undefined || item.discrimination_percentage === null ? '—' : `${item.discrimination_percentage}%`}</p><p className="mt-1 text-xs text-slate-500">{item.discrimination_classification}</p></td>
+                                                <td role="cell" data-label="Pengecoh" className="px-5 py-4">
                                                     {item.distractors.applicable ? <><p className="font-semibold text-slate-900">{item.distractors.functioning}/{item.distractors.total} efektif</p>{item.distractors.ineffective.length > 0 && <p className="mt-1 text-xs text-amber-700">Lemah: {item.distractors.ineffective.map((option) => option.label).join(', ')}</p>}</> : <span className="text-slate-400">Tidak berlaku</span>}
                                                 </td>
-                                                <td className="w-72 px-5 py-4">
+                                                <td role="cell" data-label="Status" data-record-wide="true" className="w-72 px-5 py-4">
                                                     <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${statusStyle[item.status]}`}>{item.status === 'healthy' ? 'Sehat' : item.status === 'review' ? 'Perlu ditinjau' : 'Data belum cukup'}</span>
                                                     {item.flags.map((flag) => <div key={flag.code} className="mt-2"><p className="text-xs font-semibold text-amber-700">{flag.label}</p><p className="mt-0.5 text-xs leading-5 text-slate-500">{flag.message}</p></div>)}
                                                 </td>
@@ -159,8 +159,8 @@ export default function Index({ assessments, selectedAssessmentId, summary, stud
                     </section>
 
                     <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-                        <div className="border-b border-slate-100 p-5"><h2 className="font-semibold text-slate-900">Hasil murid</h2></div>
-                        <div className="overflow-x-auto"><table className="min-w-full divide-y divide-slate-200 text-sm"><thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-5 py-3">Murid</th><th className="px-5 py-3">Nilai</th><th className="px-5 py-3">Durasi</th><th className="px-5 py-3">Kejadian</th></tr></thead><tbody className="divide-y divide-slate-100">{students.map((student) => <tr key={student.id}><td className="px-5 py-4"><p className="font-medium text-slate-900">{student.name}</p><p className="text-xs text-slate-500">{student.student_identifier || '-'}</p></td><td className="px-5 py-4 font-semibold text-slate-900">{student.percentage}%</td><td className="px-5 py-4 text-slate-600">{Math.floor(student.duration_seconds / 60)} menit</td><td className="px-5 py-4 text-slate-600">{student.events_count}</td></tr>)}</tbody></table></div>
+                        <div className="toa-panel border-b border-slate-100 p-5"><h2 className="font-semibold text-slate-900">Hasil murid</h2></div>
+                        <div className="toa-record-region overflow-x-auto"><table role="table" className="toa-record-table min-w-full divide-y divide-slate-200 text-sm"><thead role="rowgroup" className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500"><tr role="row"><th role="columnheader" className="px-5 py-3">Murid</th><th role="columnheader" className="px-5 py-3">Nilai</th><th role="columnheader" className="px-5 py-3">Durasi</th><th role="columnheader" className="px-5 py-3">Kejadian</th></tr></thead><tbody role="rowgroup" className="divide-y divide-slate-100">{students.map((student) => <tr role="row" key={student.id}><td role="cell" data-label="Murid" data-record-title="true" className="px-5 py-4"><p className="font-medium text-slate-900">{student.name}</p><p className="text-xs text-slate-500">{student.student_identifier || '-'}</p></td><td role="cell" data-label="Nilai" className="px-5 py-4 font-semibold text-slate-900">{student.percentage}%</td><td role="cell" data-label="Durasi" className="px-5 py-4 text-slate-600">{Math.floor(student.duration_seconds / 60)} menit</td><td role="cell" data-label="Kejadian" className="px-5 py-4 text-slate-600">{student.events_count}</td></tr>)}</tbody></table></div>
                     </section>
                 </>}
             </div>

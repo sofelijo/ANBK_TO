@@ -24,7 +24,7 @@ export default function Edit({ quotas, school, schools }: { quotas: Quotas; scho
             <Head title="Kuota AI Guru" />
             <div className="mx-auto max-w-3xl px-4 py-8 sm:px-6 lg:px-8">
                 <label className="mb-5 block text-sm font-medium text-slate-700">Sekolah<select value={school.id} onChange={(event) => router.get(route('admin.ai-quotas.edit'), { school_id: Number(event.target.value) })} className="mt-1 block w-full rounded-lg border-slate-300 bg-white">{schools.map((option) => <option key={option.id} value={option.id}>{option.name} ({option.npsn})</option>)}</select></label>
-                <form onSubmit={submit} className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+                <form onSubmit={submit} className="toa-panel rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
                     <div className="space-y-5">
                         <QuotaField label="Paket soal AI" description="Pembuatan soal langsung maupun paket soal cerita." value={data.story_questions} error={errors.story_questions} onChange={(value) => setData('story_questions', value)} />
                         <QuotaField label="Variasi soal AI" description="Pembuatan variasi dari soal yang sudah ada." value={data.question_variants} error={errors.question_variants} onChange={(value) => setData('question_variants', value)} />

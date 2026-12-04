@@ -4,6 +4,7 @@ use App\Http\Controllers\Admin\AiQuotaController;
 use App\Http\Controllers\Admin\AttemptDeletionController;
 use App\Http\Controllers\Admin\IndonesianBundleController;
 use App\Http\Controllers\Admin\QuestionTypeSettingController;
+use App\Http\Controllers\Admin\SchoolFollowUpController;
 use App\Http\Controllers\Admin\SchoolSubdistrictController;
 use App\Http\Controllers\Admin\TeacherQuestionAnalyticsController;
 use App\Http\Controllers\Admin\TeacherVerificationAnalyticsController;
@@ -169,6 +170,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
 
     Route::middleware('role:admin')->group(function () {
+        Route::get('/admin/school-follow-up', [SchoolFollowUpController::class, 'index'])->name('admin.school-follow-up.index');
+        Route::post('/admin/school-follow-up/sync', [SchoolFollowUpController::class, 'sync'])->middleware('throttle:1,1,aska-directory:')->name('admin.school-follow-up.sync');
         Route::post('/admin/school-subdistricts/{school}/sync', [SchoolSubdistrictController::class, 'sync'])->name('admin.school-subdistricts.sync');
         Route::get('/admin/school-subdistricts', [SchoolSubdistrictController::class, 'index'])->name('admin.school-subdistricts.index');
         Route::patch('/admin/school-subdistricts/{school}', [SchoolSubdistrictController::class, 'update'])->name('admin.school-subdistricts.update');

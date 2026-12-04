@@ -98,7 +98,7 @@ export default function Form({
             <div className="mx-auto max-w-3xl px-4 py-8 sm:px-6">
                 <form
                     onSubmit={submit}
-                    className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8"
+                    className="toa-panel rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8"
                 >
                     <div>
                         <label htmlFor="subject_id" className="block text-sm font-medium text-slate-700">Mata pelajaran</label>
@@ -109,7 +109,7 @@ export default function Form({
                         <InputError message={errors.subject_id} className="mt-2" />
                     </div>
 
-                    {usesQuestionBlueprints && <div className="mt-5 rounded-xl border border-indigo-200 bg-indigo-50 p-5">
+                    {usesQuestionBlueprints && <div className="toa-panel mt-5 rounded-xl border border-indigo-200 bg-indigo-50 p-5">
                         <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-bold text-indigo-950">Tipe soal default</h2><p className="mt-1 text-sm text-indigo-800">Boleh memilih beberapa tipe reusable. Guru masih dapat menyesuaikannya saat membuat soal.</p></div><Link href={route('question-types.index')} className="text-sm font-bold text-indigo-700 underline">Kelola tipe soal</Link></div>
                         <div className="mt-4 grid gap-2 sm:grid-cols-2">{availableQuestionBlueprints.map((blueprint) => <label key={blueprint.id} className="flex items-center gap-3 rounded-lg bg-white p-3 text-sm text-slate-800"><input type="checkbox" checked={data.question_blueprint_ids.includes(blueprint.id)} onChange={() => setData('question_blueprint_ids', data.question_blueprint_ids.includes(blueprint.id) ? data.question_blueprint_ids.filter((id) => id !== blueprint.id) : [...data.question_blueprint_ids, blueprint.id])} className="rounded border-slate-300 text-indigo-600" /><span><strong>{blueprint.name}</strong><span className="ml-2 font-mono text-xs text-slate-400">{blueprint.code}</span></span></label>)}</div>
                         {availableQuestionBlueprints.length === 0 && <p className="mt-4 text-sm text-amber-700">Belum ada tipe soal. Tambahkan melalui menu Tipe Soal B. Indonesia.</p>}
@@ -148,7 +148,7 @@ export default function Form({
                         />
                     </div>
 
-                    <div className="mt-5 grid gap-5 sm:grid-cols-2">
+                    <div className="mt-5 grid gap-3 sm:gap-5 sm:grid-cols-2">
                         <div>
                             <label htmlFor="grade_level" className="block text-sm font-medium text-slate-700">Jenjang kelas</label>
                             <select
@@ -197,7 +197,7 @@ export default function Form({
                         </div>
                     </div>
 
-                    <div className="mt-8 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+                    <div className="mt-5 flex flex-col-reverse gap-2 sm:mt-8 sm:gap-3 sm:flex-row sm:justify-end">
                         <Link
                             href={route('competencies.index')}
                             className="rounded-xl border border-slate-300 px-5 py-3 text-center text-sm font-semibold text-slate-600 hover:bg-slate-50"

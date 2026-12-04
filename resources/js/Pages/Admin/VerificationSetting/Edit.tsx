@@ -27,7 +27,7 @@ export default function Edit({ requiredVerifications, default: defaultValue }: {
         >
             <Head title="Pengaturan Verifikasi Soal" />
             <div className="mx-auto max-w-xl px-4 py-8 sm:px-6 lg:px-8">
-                <form onSubmit={submit} className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+                <form onSubmit={submit} className="toa-panel rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
                     <div className="space-y-6">
                         <div className="rounded-xl border border-blue-100 bg-blue-50 p-4 text-sm leading-6 text-blue-900">
                             <p className="font-semibold">Cara kerja verifikasi soal</p>
@@ -51,7 +51,7 @@ export default function Edit({ requiredVerifications, default: defaultValue }: {
                             <InputError message={errors.required_verifications} className="mt-1" />
                         </label>
 
-                        <div className="grid grid-cols-3 gap-2">
+                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                             {[1, 2, 3, 4, 5].map((n) => (
                                 <button
                                     key={n}
@@ -66,7 +66,7 @@ export default function Edit({ requiredVerifications, default: defaultValue }: {
                         </div>
                     </div>
 
-                    <div className="mt-8 flex items-center justify-between">
+                    <div className="mt-8 flex flex-wrap items-center justify-between gap-3">
                         {recentlySuccessful && (
                             <p className="text-sm font-medium text-emerald-600">✓ Tersimpan!</p>
                         )}

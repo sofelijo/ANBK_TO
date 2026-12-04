@@ -1,3 +1,4 @@
+import MobileDisclosure from '@/Components/MobileDisclosure';
 import InputError from '@/Components/InputError';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, router, useForm } from '@inertiajs/react';
@@ -45,11 +46,11 @@ export default function Edit({ school, schools, canChooseSchool, timezones, subd
             <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 lg:px-8">
                 {canChooseSchool && <label className="mb-5 block text-sm font-medium text-slate-700">Pilih sekolah<select value={school.id} onChange={(event) => router.get(route('school.edit'), { school_id: Number(event.target.value) })} className="mt-1 block w-full rounded-lg border-slate-300 bg-white">{schools.map((option) => <option key={option.id} value={option.id}>{option.name} ({option.npsn})</option>)}</select></label>}
                 {adminProfile && (
-                    <section className="mb-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+                    <MobileDisclosure title="Profil dari Admin Sudin" className="mb-4 sm:mb-6"><section className="toa-panel rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
                         <h2 className="text-lg font-semibold text-slate-900">Profil sekolah dari Admin Sudin</h2>
                         <p className="mt-1 text-sm text-slate-500">Data diperbarui saat masuk melalui Admin Sudin. Perubahan profil sumber dilakukan di ASKA.</p>
                         {adminProfile.syncedAt && <p className="mt-1 text-xs text-slate-500">Sinkronisasi terakhir: {new Date(adminProfile.syncedAt).toLocaleString('id-ID')}</p>}
-                        <div className="mt-6 space-y-6">
+                        <div className="mt-3 space-y-4 sm:mt-6 sm:space-y-6">
                             {adminProfile.sections.map((section) => (
                                 <div key={section.title}>
                                     <h3 className="mb-3 font-semibold text-slate-800">{section.title}</h3>
@@ -64,10 +65,10 @@ export default function Edit({ school, schools, canChooseSchool, timezones, subd
                                 </div>
                             ))}
                         </div>
-                    </section>
+                    </section></MobileDisclosure>
                 )}
-                <form onSubmit={submit} className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-                    <div className="grid gap-5 sm:grid-cols-2">
+                <form onSubmit={submit} className="toa-panel rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+                    <div className="grid gap-3 sm:gap-5 sm:grid-cols-2">
                         <Field label="Nama sekolah" error={errors.name}><input value={data.name} onChange={(event) => setData('name', event.target.value)} className="mt-1 block w-full rounded-lg border-slate-300" /></Field>
                         <Field label="NPSN" error={errors.npsn}><input inputMode="numeric" maxLength={8} value={data.npsn} onChange={(event) => setData('npsn', event.target.value.replace(/\D/g, '').slice(0, 8))} className="mt-1 block w-full rounded-lg border-slate-300" /><p className="mt-1 text-xs text-amber-700">Perubahan NPSN otomatis diterapkan ke jadwal sekolah.</p></Field>
                         <Field label="Kecamatan" error={errors.subdistrict}>

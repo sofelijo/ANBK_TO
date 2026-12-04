@@ -454,7 +454,7 @@ export default function Show({
 
                 {/* ── Daftar Soal dalam Paket ── */}
                 <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
-                    <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
                         <div>
                             <h2 className="text-lg font-bold text-slate-900">
                                 Daftar Soal dalam Paket Ini ({questions.length})
@@ -463,7 +463,7 @@ export default function Show({
                                 Anda dapat melihat, mengganti, atau menghapus soal dari paket ini.
                             </p>
                         </div>
-                        {canManage && <div className="flex gap-2">
+                        {canManage && <div className="flex flex-wrap gap-2">
                             <button
                                 onClick={() => setAddFromBankModalOpen(true)}
                                 className="rounded-xl bg-indigo-50 border border-indigo-200 px-3.5 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
@@ -542,7 +542,7 @@ export default function Show({
             {/* ── MODAL 1: GANTI SOAL ── */}
             <Modal show={swapModalOpen} onClose={() => setSwapModalOpen(false)} maxWidth="2xl">
                 <div className="p-6 space-y-5">
-                    <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
                         <h3 className="text-lg font-bold text-slate-900">Ganti Soal Paket</h3>
                         <button
                             onClick={() => setSwapModalOpen(false)}
@@ -614,7 +614,7 @@ export default function Show({
                                 {replacementQuestions.map((bankQ) => (
                                     <div
                                         key={bankQ.id}
-                                        className={`flex items-start justify-between gap-3 p-3 text-xs cursor-pointer hover:bg-slate-50 transition-colors ${
+                                        className={`flex flex-col items-start justify-between gap-3 p-3 text-xs sm:flex-row cursor-pointer hover:bg-slate-50 transition-colors ${
                                             selectedReplacementId === bankQ.id ? 'bg-indigo-50/70 border-l-4 border-indigo-600' : ''
                                         }`}
                                         onClick={() => setSelectedReplacementId(bankQ.id)}
@@ -652,7 +652,7 @@ export default function Show({
                         )}
                     </div>
 
-                    <div className="flex justify-end gap-3 border-t border-slate-100 pt-4">
+                    <div className="flex flex-wrap justify-end gap-3 border-t border-slate-100 pt-4">
                         <button
                             type="button"
                             onClick={() => setSwapModalOpen(false)}
@@ -678,7 +678,7 @@ export default function Show({
             {/* ── MODAL 2: PILIH DARI BANK SOAL ── */}
             <Modal show={addFromBankModalOpen} onClose={() => setAddFromBankModalOpen(false)} maxWidth="2xl">
                 <div className="p-6 space-y-5">
-                    <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
                         <h3 className="text-lg font-bold text-slate-900">Pilih Soal atau Bundel dari Bank Soal</h3>
                         <button
                             onClick={() => setAddFromBankModalOpen(false)}
@@ -703,8 +703,8 @@ export default function Show({
                     ) : (
                         <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 border rounded-xl">
                             {filteredBankQuestions.map((bankQ) => (
-                                <div key={bankQ.is_bundle ? `bundle-${bankQ.story_generation_id}` : bankQ.id} className={`p-3 flex items-center justify-between gap-3 hover:bg-slate-50 ${bankQ.is_bundle ? 'bg-indigo-50/40' : ''}`}>
-                                    <div className="text-xs space-y-0.5 flex-1">
+                                <div key={bankQ.is_bundle ? `bundle-${bankQ.story_generation_id}` : bankQ.id} className={`p-3 flex flex-col items-stretch justify-between gap-3 sm:flex-row sm:items-center hover:bg-slate-50 ${bankQ.is_bundle ? 'bg-indigo-50/40' : ''}`}>
+                                    <div className="min-w-0 text-xs space-y-0.5 flex-1">
                                         <span className="font-semibold text-indigo-700 block">
                                             {bankQ.is_bundle
                                                 ? `Bundel · ${bankQ.bundle_question_count} soal`
@@ -719,7 +719,7 @@ export default function Show({
                                             {bankQ.is_bundle ? bankQ.stimulus : bankQ.prompt}
                                         </p>
                                     </div>
-                                    <div className="shrink-0 flex items-center gap-2">
+                                    <div className="flex shrink-0 flex-wrap items-center gap-2">
                                         {bankQ.is_bundle ? (
                                             <button
                                                 type="button"
@@ -832,7 +832,7 @@ export default function Show({
                             ))}
                         </div>
 
-                        <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-4">
+                        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
                             {previewBundle.story_generation_id ? (
                                 <Link
                                     href={route('story-questions.show', previewBundle.story_generation_id)}
@@ -858,7 +858,7 @@ export default function Show({
             <Modal show={!!previewQuestion} onClose={() => setPreviewQuestion(null)} maxWidth="2xl">
                 {previewQuestion && (
                     <div className="p-6 space-y-5">
-                        <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
                             <div>
                                 <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
                                     <span>👁️ Pratinjau Soal Lengkap</span>

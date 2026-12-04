@@ -178,6 +178,7 @@ export default function Index({
     contentLocked?: boolean;
 }) {
     const [schoolQuery, setSchoolQuery] = useState('');
+    const [mobileLimit, setMobileLimit] = useState(20);
     const [selectedAttemptIds, setSelectedAttemptIds] = useState<number[]>([]);
     const [showDeletion, setShowDeletion] = useState(false);
     const deletion = useForm({ school_id: selectedSchoolId, attempt_ids: [] as number[], confirmation: '' });
@@ -193,6 +194,7 @@ export default function Index({
     useEffect(() => {
         setSelectedAttemptIds([]);
         setShowDeletion(false);
+        setMobileLimit(20);
     }, [selectedSchoolId, selectedAssessmentId]);
     const [sort, setSort] = useState<{column:'name' | 'progress' | 'achievement'; direction:'asc' | 'desc'}>({column:'name',direction:'asc'});
     const sortBy = (column: typeof sort.column) => setSort(current => ({column, direction:current.column === column ? (current.direction === 'asc' ? 'desc' : 'asc') : column === 'name' ? 'asc' : 'desc'}));
@@ -332,19 +334,12 @@ export default function Index({
                     </section>
                 ) : (
                     <>
-                        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                        <section className="toa-summary-grid grid grid-cols-2 gap-3 sm:gap-4 sm:grid-cols-2 xl:grid-cols-4">
                             <SummaryCard label="Peserta masuk" value={monitor.participant_count} tone="slate" />
                             <SummaryCard label="Sedang mengerjakan" value={monitor.in_progress_count} tone="amber" />
                             <SummaryCard label="Sudah selesai" value={monitor.submitted_count} tone="emerald" />
                             <SummaryCard label="Jumlah soal" value={monitor.question_count} tone="indigo" />
                         </section>
-
-                        {aiAnalysis && (
-                            <AiAnalysisPanel
-                                key={`${selectedSchoolId}-${selectedAssessmentId}`}
-                                analysis={aiAnalysis}
-                            />
-                        )}
 
                         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
                             <div className="flex flex-col justify-between gap-3 border-b border-slate-200 px-5 py-4 lg:flex-row lg:items-center">
@@ -377,7 +372,47 @@ export default function Index({
                                     Belum ada siswa yang mulai mengerjakan TO ini.
                                 </div>
                             ) : (
-                                <div className="overflow-x-auto" role="region" aria-label="Tabel monitoring jawaban siswa" tabIndex={0}>
+                                <>
+                                <div className="space-y-3 bg-slate-50 p-3 md:hidden">
+                                    <label className="block text-xs font-semibold text-slate-600">Urutkan peserta
+                                        <select value={`${sort.column}-${sort.direction}`} onChange={event => {
+                                            const [column, direction] = event.target.value.split('-') as [typeof sort.column, typeof sort.direction];
+                                            setSort({ column, direction });
+                                            setMobileLimit(20);
+                                        }} className="mt-1 block min-h-11 w-full rounded-lg border-slate-300 text-sm">
+                                            <option value="name-asc">Nama A–Z</option><option value="name-desc">Nama Z–A</option>
+                                            <option value="progress-desc">Progres terbanyak</option><option value="progress-asc">Progres paling sedikit</option>
+                                            <option value="achievement-desc">Capaian tertinggi</option><option value="achievement-asc">Capaian terendah</option>
+                                        </select>
+                                    </label>
+                                    {sortedRows.slice(0, mobileLimit).map(row => <article key={row.attempt_id} className="rounded-xl border border-slate-200 bg-white p-4">
+                                        <div className="flex items-start justify-between gap-3">
+                                            <div className="min-w-0">
+                                                <h3 className="font-semibold text-slate-900">{row.student.name}</h3>
+                                                <p className="mt-1 font-mono text-xs text-slate-500">NISN {row.student.nisn || '—'}</p>
+                                            </div>
+                                            <span className={`shrink-0 rounded-full px-2 py-1 text-xs font-semibold ${row.status === 'submitted' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>{row.status === 'submitted' ? 'Selesai' : row.status === 'processing' ? 'Dinilai' : 'Aktif'}</span>
+                                        </div>
+                                        <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
+                                            <div><dt className="text-xs text-slate-500">Progres jawaban</dt><dd className="mt-1 font-bold text-slate-900">{row.answered_count}/{monitor.question_count} soal</dd><dd className="mt-1 text-xs text-slate-500">{row.correct_count} benar · {row.incorrect_count} salah</dd></div>
+                                            <div><dt className="text-xs text-slate-500">Capaian {row.achievement_is_final ? 'final' : 'sementara'}</dt><dd className="mt-1 font-bold text-emerald-700">{row.achievement_percentage != null ? `${row.achievement_percentage}%` : '—'}</dd><dd className="mt-1 text-xs text-slate-500">{row.score}/{row.max_score} poin</dd></div>
+                                        </dl>
+                                        <details className="mt-3 border-t border-slate-100">
+                                            <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold text-indigo-700">Jawaban per soal</summary>
+                                            <div className="grid grid-cols-5 gap-2 pb-2 sm:grid-cols-8">
+                                                {Array.from({ length: monitor.question_count }, (_, index) => {
+                                                    const cell = row.cells[index];
+                                                    const status = cell?.status || 'unanswered';
+                                                    return <span key={index} aria-label={`Soal ${index + 1}: ${statusLabels[status]}${cell ? `, ${cell.label}` : ''}`} className={`flex min-h-11 flex-col items-center justify-center rounded-lg border text-xs font-semibold ${statusStyles[status]}`}><span>{index + 1}</span><span aria-hidden="true">{statusIcons[status]}</span></span>;
+                                                })}
+                                            </div>
+                                        </details>
+                                        {canDeleteAttempts && <label className="mt-2 flex min-h-11 items-center gap-2 border-t border-slate-100 pt-2 text-sm text-slate-600"><input type="checkbox" checked={selectedAttemptIds.includes(row.attempt_id)} disabled={!selectedAttemptIds.includes(row.attempt_id) && selectedRows.length >= 500} onChange={event => setSelectedAttemptIds(ids => event.target.checked ? [...ids, row.attempt_id] : ids.filter(id => id !== row.attempt_id))} className="rounded border-slate-300 text-rose-600" />Pilih hasil {row.student.name}</label>}
+                                    </article>)}
+                                    {sortedRows.length > mobileLimit && <button type="button" onClick={() => setMobileLimit(limit => limit + 20)} className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700">Tampilkan 20 peserta lagi</button>}
+                                    <p className="text-xs text-slate-500">Menampilkan {Math.min(mobileLimit, sortedRows.length)} dari {sortedRows.length} peserta.</p>
+                                </div>
+                                <div className="hidden overflow-x-auto md:block" role="region" aria-label="Tabel monitoring jawaban siswa, geser ke samping untuk melihat semua soal" tabIndex={0}>
                                     <table style={{width:`calc(var(--monitor-name) + var(--monitor-progress) + var(--monitor-score) + ${monitor.question_count*44}px)`}} className="table-fixed border-separate border-spacing-0 text-xs [--monitor-name:112px] [--monitor-progress:96px] [--monitor-score:80px] sm:[--monitor-name:176px] sm:[--monitor-progress:128px] sm:[--monitor-score:112px]">
                                         <colgroup><col style={{width:'var(--monitor-name)'}} /><col style={{width:'var(--monitor-progress)'}} /><col style={{width:'var(--monitor-score)'}} />{Array.from({length:monitor.question_count},(_,i)=><col key={i} style={{width:44}} />)}</colgroup>
                                         <thead>
@@ -385,10 +420,10 @@ export default function Index({
                                                 <th scope="col" aria-sort={sort.column==='name' ? sort.direction==='asc'?'ascending':'descending':'none'} className="sticky left-0 z-30 border-b border-r border-slate-200 bg-slate-50 px-2 py-1 text-left">
                                                     <button type="button" onClick={()=>sortBy('name')} className="flex min-h-9 w-full items-center justify-between gap-1 whitespace-nowrap text-left text-[10px] font-semibold uppercase tracking-normal sm:text-xs">Nama Siswa {sortIcon('name')}</button>
                                                 </th>
-                                                <th scope="col" aria-sort={sort.column==='progress' ? sort.direction==='asc'?'ascending':'descending':'none'} className="sticky left-[var(--monitor-name)] z-30 border-b border-r border-slate-200 bg-slate-50 px-2 py-1 text-left">
+                                                <th scope="col" aria-sort={sort.column==='progress' ? sort.direction==='asc'?'ascending':'descending':'none'} className="sm:sticky sm:left-[var(--monitor-name)] z-30 border-b border-r border-slate-200 bg-slate-50 px-2 py-1 text-left">
                                                     <button type="button" onClick={()=>sortBy('progress')} className="flex min-h-9 w-full items-center justify-between gap-1 whitespace-nowrap text-left text-[10px] font-semibold uppercase tracking-normal sm:text-xs">Progres {sortIcon('progress')}</button>
                                                 </th>
-                                                <th scope="col" aria-sort={sort.column==='achievement' ? sort.direction==='asc'?'ascending':'descending':'none'} className="sticky left-[calc(var(--monitor-name)+var(--monitor-progress))] z-30 border-b border-r border-slate-200 bg-slate-50 px-2 py-1 text-left shadow-[3px_0_6px_-3px_rgba(0,0,0,0.2)]">
+                                                <th scope="col" aria-sort={sort.column==='achievement' ? sort.direction==='asc'?'ascending':'descending':'none'} className="sm:sticky sm:left-[calc(var(--monitor-name)+var(--monitor-progress))] z-30 border-b border-r border-slate-200 bg-slate-50 px-2 py-1 text-left shadow-[3px_0_6px_-3px_rgba(0,0,0,0.2)]">
                                                     <button type="button" onClick={()=>sortBy('achievement')} className="flex min-h-9 w-full items-center justify-between gap-1 whitespace-nowrap text-left text-[10px] font-semibold uppercase tracking-normal sm:text-xs">Capaian {sortIcon('achievement')}</button>
                                                 </th>
                                                 {Array.from({ length: monitor.question_count }, (_, index) => (
@@ -413,7 +448,7 @@ export default function Index({
                                                             NISN {row.student.nisn || '-'}
                                                         </p>
                                                     </td>
-                                                    <td className="sticky left-[var(--monitor-name)] z-20 border-b border-r border-slate-200 bg-white px-2 py-2 group-hover:bg-slate-50">
+                                                    <td className="sm:sticky sm:left-[var(--monitor-name)] z-20 border-b border-r border-slate-200 bg-white px-2 py-2 group-hover:bg-slate-50">
                                                         <div className="space-y-1">
                                                             <span title={row.status === 'submitted' ? 'Selesai' : row.status === 'processing' ? 'Menunggu nilai' : 'Sedang mengerjakan'} className={`inline-block whitespace-nowrap rounded-full px-1 py-0.5 text-[10px] font-bold uppercase ${row.status === 'submitted' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
                                                                 <span className="sm:hidden">{row.status === 'submitted' ? 'Selesai' : row.status === 'processing' ? 'Dinilai' : 'Aktif'}</span>
@@ -427,7 +462,7 @@ export default function Index({
                                                             {row.correct_count} ✓ · {row.incorrect_count} ×
                                                         </p>
                                                     </td>
-                                                    <td className="sticky left-[calc(var(--monitor-name)+var(--monitor-progress))] z-20 border-b border-r border-slate-200 bg-white px-2 py-2 group-hover:bg-slate-50 shadow-[3px_0_6px_-3px_rgba(0,0,0,0.2)]">
+                                                    <td className="sm:sticky sm:left-[calc(var(--monitor-name)+var(--monitor-progress))] z-20 border-b border-r border-slate-200 bg-white px-2 py-2 group-hover:bg-slate-50 shadow-[3px_0_6px_-3px_rgba(0,0,0,0.2)]">
                                                         {row.achievement_percentage != null ? <>
                                                             <p className="text-base font-bold tabular-nums text-emerald-600 sm:text-lg">{row.achievement_percentage}%</p>
                                                             <p className="truncate text-[10px] tabular-nums text-slate-500 sm:text-[11px]">{row.score}/{row.max_score} poin</p>
@@ -458,8 +493,17 @@ export default function Index({
                                         </tbody>
                                     </table>
                                 </div>
+                                </>
                             )}
                         </section>
+
+                        {aiAnalysis && (
+                            <AiAnalysisPanel
+                                key={`${selectedSchoolId}-${selectedAssessmentId}`}
+                                analysis={aiAnalysis}
+                            />
+                        )}
+
                     </>
                 )}
             </div>

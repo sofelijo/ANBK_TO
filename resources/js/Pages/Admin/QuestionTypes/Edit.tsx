@@ -33,7 +33,7 @@ export default function Edit({ questionTypes, allQuestionTypes, school, schools 
             <Head title="Bentuk Soal Aktif" />
             <div className="mx-auto max-w-3xl px-4 py-8 sm:px-6 lg:px-8">
                 <label className="mb-5 block text-sm font-medium text-slate-700">Sekolah<select value={school.id} onChange={(event) => router.get(route('admin.question-types.edit'), { school_id: Number(event.target.value) })} className="mt-1 block w-full rounded-lg border-slate-300 bg-white">{schools.map((option) => <option key={option.id} value={option.id}>{option.name} ({option.npsn})</option>)}</select></label>
-                <form onSubmit={submit} className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+                <form onSubmit={submit} className="toa-panel rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
                     <div className="space-y-3">
                         {allQuestionTypes.map((type) => {
                             const active = data.enabled_question_types.includes(type.value);

@@ -64,8 +64,8 @@ export default function Index({ teachers, stats, trend, filters, subdistricts }:
             }
         >
             <Head title="Analisis Verifikasi Guru" />
-            <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
-                <form onSubmit={applyFilters} className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-[180px_200px_minmax(0,1fr)_auto] sm:items-end">
+            <div className="mx-auto max-w-7xl space-y-4 px-4 py-4 sm:space-y-6 sm:py-8 sm:px-6 lg:px-8">
+                <form onSubmit={applyFilters} className="toa-filter-grid grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-[180px_200px_minmax(0,1fr)_auto] sm:items-end">
                     <label className="text-xs font-semibold text-slate-600">
                         Periode
                         <select value={period} onChange={(event) => setPeriod(event.target.value)} className="mt-1 block w-full rounded-lg border-slate-300 text-sm">
@@ -89,14 +89,14 @@ export default function Index({ teachers, stats, trend, filters, subdistricts }:
                     <button className="rounded-lg bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-slate-800">Terapkan</button>
                 </form>
 
-                <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <section className="toa-summary-grid grid grid-cols-2 gap-3 sm:gap-4 sm:grid-cols-2 lg:grid-cols-4">
                     <MetricCard label="Total verifikasi" value={stats.totalVerifications} detail={`${stats.questionsVerified} soal disentuh`} tone="emerald" />
                     <MetricCard label="Guru aktif verifikasi" value={stats.activeTeachers} detail={`Dari ${formatNumber(stats.totalTeachers)} guru`} tone="blue" />
                     <MetricCard label="Partisipasi guru" value={`${formatNumber(stats.teacherParticipationRate)}%`} detail="Guru yang berkontribusi" tone="amber" />
                     <MetricCard label="Soal sudah terbit" value={stats.publishedQuestions} detail="Memiliki kontribusi verifikasi" tone="violet" />
                 </section>
 
-                <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+                <section className="toa-panel rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
                     <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
                         <div>
                             <h2 className="text-lg font-bold text-slate-900">Aktivitas verifikasi harian</h2>
@@ -121,47 +121,47 @@ export default function Index({ teachers, stats, trend, filters, subdistricts }:
                 </section>
 
                 <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-                    <div className="border-b border-slate-200 p-5 sm:p-6">
+                    <div className="toa-panel border-b border-slate-200 p-5 sm:p-6">
                         <h2 className="text-lg font-bold text-slate-900">Peringkat kontribusi guru</h2>
                         <p className="mt-1 text-sm text-slate-500">Diurutkan dari jumlah verifikasi terbanyak pada periode terpilih.</p>
                     </div>
-                    <div className="overflow-x-auto">
-                        <table className="min-w-full divide-y divide-slate-200 text-sm">
-                            <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-                                <tr>
-                                    <th className="px-5 py-3 text-center">Peringkat</th>
-                                    <th className="px-5 py-3">Guru</th>
-                                    <th className="px-5 py-3">Sekolah</th>
-                                    <th className="px-5 py-3 text-right">Verifikasi</th>
-                                    <th className="px-5 py-3 text-right">Soal terbit</th>
-                                    <th className="px-5 py-3">Aktivitas terakhir</th>
-                                    <th className="px-5 py-3">Kategori</th>
+                    <div className="toa-record-region overflow-x-auto">
+                        <table role="table" className="toa-record-table toa-ranked-table min-w-full divide-y divide-slate-200 text-sm">
+                            <thead role="rowgroup" className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+                                <tr role="row">
+                                    <th role="columnheader" className="px-5 py-3 text-center">Peringkat</th>
+                                    <th role="columnheader" className="px-5 py-3">Guru</th>
+                                    <th role="columnheader" className="px-5 py-3">Sekolah</th>
+                                    <th role="columnheader" className="px-5 py-3 text-right">Verifikasi</th>
+                                    <th role="columnheader" className="px-5 py-3 text-right">Soal terbit</th>
+                                    <th role="columnheader" className="px-5 py-3">Aktivitas terakhir</th>
+                                    <th role="columnheader" className="px-5 py-3">Kategori</th>
                                 </tr>
                             </thead>
-                            <tbody className="divide-y divide-slate-100">
+                            <tbody role="rowgroup" className="divide-y divide-slate-100">
                                 {teachers.data.map((teacher, index) => {
                                     const activity = activityLevel(teacher.verification_count);
 
                                     return (
-                                        <tr key={teacher.id} className="hover:bg-slate-50/80">
-                                            <td className="px-5 py-4 text-center font-bold tabular-nums text-slate-500">#{(teachers.from ?? 1) + index}</td>
-                                            <td className="px-5 py-4">
+                                        <tr role="row" key={teacher.id} className="hover:bg-slate-50/80">
+                                            <td role="cell" data-label="Peringkat" className="px-5 py-4 text-center font-bold tabular-nums text-slate-500">#{(teachers.from ?? 1) + index}</td>
+                                            <td role="cell" data-label="Guru" data-record-title="true" className="px-5 py-4">
                                                 <p className="font-semibold text-slate-900">{teacher.name}</p>
                                                 <p className="mt-0.5 text-xs text-slate-500">{teacher.email}</p>
                                             </td>
-                                            <td className="px-5 py-4">
+                                            <td role="cell" data-label="Sekolah" data-record-wide="true" className="px-5 py-4">
                                                 <p className="font-medium text-slate-800">{teacher.school?.name || 'Sekolah tidak tersedia'}</p>
                                                 <p className="mt-0.5 text-xs text-slate-500">{teacher.school?.subdistrict ? `Kecamatan ${teacher.school.subdistrict}` : 'Kecamatan belum diisi'}</p>
                                             </td>
-                                            <td className="px-5 py-4 text-right text-xl font-bold tabular-nums text-slate-900">{formatNumber(teacher.verification_count)}</td>
-                                            <td className="px-5 py-4 text-right font-semibold tabular-nums text-emerald-700">{formatNumber(teacher.published_contribution_count)}</td>
-                                            <td className="whitespace-nowrap px-5 py-4 text-slate-600">{formatDate(teacher.last_verified_at)}</td>
-                                            <td className="px-5 py-4"><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${activity.className}`}>{activity.label}</span></td>
+                                            <td role="cell" data-label="Verifikasi" className="px-5 py-4 text-right text-xl font-bold tabular-nums text-slate-900">{formatNumber(teacher.verification_count)}</td>
+                                            <td role="cell" data-label="Soal terbit" className="px-5 py-4 text-right font-semibold tabular-nums text-emerald-700">{formatNumber(teacher.published_contribution_count)}</td>
+                                            <td role="cell" data-label="Aktivitas terakhir" className="whitespace-nowrap px-5 py-4 text-slate-600">{formatDate(teacher.last_verified_at)}</td>
+                                            <td role="cell" data-label="Kategori" className="px-5 py-4"><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${activity.className}`}>{activity.label}</span></td>
                                         </tr>
                                     );
                                 })}
                                 {teachers.data.length === 0 && (
-                                    <tr><td colSpan={7} className="px-5 py-12 text-center text-slate-500">Tidak ada guru yang sesuai dengan filter.</td></tr>
+                                    <tr role="row"><td role="cell" colSpan={7} className="px-5 py-12 text-center text-slate-500">Tidak ada guru yang sesuai dengan filter.</td></tr>
                                 )}
                             </tbody>
                         </table>
@@ -188,7 +188,7 @@ function MetricCard({ label, value, detail, tone }: { label: string; value: numb
     const colors = { emerald: 'bg-emerald-500', blue: 'bg-blue-500', amber: 'bg-amber-500', violet: 'bg-violet-500' };
 
     return (
-        <article className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <article className="toa-panel relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
             <span className={`absolute inset-x-0 top-0 h-1 ${colors[tone]}`} />
             <p className="text-sm font-medium text-slate-500">{label}</p>
             <p className="mt-2 text-3xl font-bold tabular-nums text-slate-900">{typeof value === 'number' ? formatNumber(value) : value}</p>

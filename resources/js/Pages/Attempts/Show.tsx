@@ -499,7 +499,22 @@ export default function Show({ attempt, preview = false, timedPreview = false, p
                             {current.type === 'category_matrix' && current.matrix ? (
                                 <div className="mt-3 min-h-0 lg:flex lg:flex-1 lg:flex-col">
                                     <p className="mb-2 shrink-0 text-xs text-slate-600">Pilih satu jawaban untuk setiap pernyataan.</p>
-                                    <div key={current.id} role="region" aria-label={`Tabel jawaban soal ${currentIndex + 1}`} tabIndex={0} className="min-h-0 max-h-[50dvh] overflow-auto overscroll-contain rounded-lg border border-slate-300 lg:max-h-none lg:flex-1">
+                                    <div key={`mobile-${current.id}`} className="space-y-2 md:hidden">
+                                        {current.matrix.rows.map((row, rowIndex) => <div key={row.id} className="rounded-lg border border-slate-200 p-3">
+                                            <p id={`matrix-statement-${current.id}-${row.id}`} className="text-sm leading-6 text-slate-800"><span className="mr-1.5 font-semibold text-slate-600">{row.label}.</span><FormattedText text={row.statement} /></p>
+                                            {row.image_url && <img src={row.image_url} alt={row.image_alt || `Gambar pernyataan ${rowIndex + 1}`} className="mt-2 max-h-36 max-w-full rounded-lg border border-slate-200 bg-white object-contain" />}
+                                            <div role="radiogroup" aria-labelledby={`matrix-statement-${current.id}-${row.id}`} className="mt-2 grid grid-cols-2 gap-2">
+                                                {current.matrix?.columns.map(column => {
+                                                    const selected = responses[current.id]?.matrix_answers?.[row.id] === column.id;
+                                                    return <label key={column.id} className={`flex min-h-11 min-w-0 cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold transition focus-within:ring-2 focus-within:ring-inset focus-within:ring-blue-600 ${selected ? 'border-blue-600 bg-blue-50 text-blue-900' : 'border-slate-300 bg-white text-slate-700'}`}>
+                                                        <input type="radio" name={`matrix-mobile-${current.id}-${row.id}`} value={column.id} checked={selected} onChange={() => chooseMatrixAnswer(current, row.id, column.id)} className="h-4 w-4 shrink-0 border-slate-400 text-blue-600 focus:ring-0" />
+                                                        <span className="min-w-0 break-words">{column.label}</span>
+                                                    </label>;
+                                                })}
+                                            </div>
+                                        </div>)}
+                                    </div>
+                                    <div key={current.id} role="region" aria-label={`Tabel jawaban soal ${currentIndex + 1}`} tabIndex={0} className="hidden min-h-0 max-h-[50dvh] overflow-auto overscroll-contain rounded-lg border border-slate-300 md:block lg:max-h-none lg:flex-1">
                                         <table className="w-full min-w-[430px] table-fixed text-sm">
                                             <thead className="sticky top-0 z-10 border-b-2 border-slate-700 bg-slate-50 shadow-sm"><tr><th scope="col" className="w-12 p-2.5 text-center">#</th><th scope="col" className="p-2.5 text-left">Pernyataan</th>{current.matrix.columns.map((column) => <th key={column.id} scope="col" className="w-20 break-words p-2 text-center font-semibold">{column.label}</th>)}</tr></thead>
                                             <tbody>{current.matrix.rows.map((row, rowIndex) => <tr key={row.id} className="border-t border-slate-200"><td className="px-3 py-2 text-center font-semibold text-slate-600">{row.label}.</td><td className="px-3 py-2 leading-6 text-slate-800"><FormattedText text={row.statement} />{row.image_url && <img src={row.image_url} alt={row.image_alt || `Gambar pernyataan ${rowIndex + 1}`} className="mt-2 max-h-36 rounded-lg border border-slate-200 bg-white object-contain" />}</td>{current.matrix?.columns.map((column) => {

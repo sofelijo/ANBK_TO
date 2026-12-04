@@ -30,6 +30,8 @@
     },
     "dependencies": {
         "@fontsource-variable/figtree": "^5.3.0",
-        "dompurify": "^3.4.16"
+        "dompurify": "^3.4.16",
+        "jspdf": "^4.2.1",
+        "jspdf-autotable": "^5.0.9"
     }
 }

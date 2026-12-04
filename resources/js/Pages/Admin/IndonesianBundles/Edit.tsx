@@ -40,7 +40,7 @@ export default function Edit({ slots, school, schools }: { slots: Slot[]; school
         <Head title="Default Bundle Bahasa Indonesia" />
         <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
             <label className="mb-5 block text-sm font-medium text-slate-700">Sekolah<select value={school.id} onChange={(event) => router.get(route('admin.indonesian-bundles.edit'), { school_id: Number(event.target.value) })} className="mt-1 block w-full rounded-lg border-slate-300 bg-white">{schools.map((option) => <option key={option.id} value={option.id}>{option.name} ({option.npsn})</option>)}</select></label>
-            <form onSubmit={submit} className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+            <form onSubmit={submit} className="toa-panel rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
                 <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
                     <div className="rounded-xl bg-indigo-50 p-3"><span className="text-xs font-semibold text-indigo-600">STIMULUS</span><strong className="mt-1 block text-slate-900">1 cerita</strong></div>
                     <div className="rounded-xl bg-emerald-50 p-3"><span className="text-xs font-semibold text-emerald-600">KOMPOSISI</span><strong className="mt-1 block text-slate-900">3 soal</strong></div>

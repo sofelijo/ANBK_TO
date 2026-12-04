@@ -72,7 +72,7 @@ export default function Index({ questions, subjects, teachers, filters }: Props)
     return (
         <AuthenticatedLayout
             header={
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                         <p className="text-sm font-medium text-emerald-600">Konten</p>
                         <h1 className="mt-1 text-2xl font-bold text-slate-900">Bank Soal</h1>
@@ -121,7 +121,7 @@ export default function Index({ questions, subjects, teachers, filters }: Props)
                             <button
                                 type="button"
                                 onClick={() => setCreateMethod('ai')}
-                                className="group flex min-h-64 flex-col rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-sm transition duration-200 hover:-translate-y-1 hover:border-indigo-300 hover:shadow-lg"
+                                className="toa-panel group flex min-h-64 flex-col rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-sm transition duration-200 hover:-translate-y-1 hover:border-indigo-300 hover:shadow-lg"
                             >
                                 <div className="flex items-start justify-between gap-3">
                                     <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-600 text-lg font-bold text-white shadow-sm shadow-indigo-200">AI</div>
@@ -136,7 +136,7 @@ export default function Index({ questions, subjects, teachers, filters }: Props)
                             <button
                                 type="button"
                                 onClick={() => setCreateMethod('manual')}
-                                className="group flex min-h-64 flex-col rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-sm transition duration-200 hover:-translate-y-1 hover:border-emerald-300 hover:shadow-lg"
+                                className="toa-panel group flex min-h-64 flex-col rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-sm transition duration-200 hover:-translate-y-1 hover:border-emerald-300 hover:shadow-lg"
                             >
                                 <div className="flex items-start justify-between gap-3">
                                     <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-600 text-2xl font-bold text-white shadow-sm shadow-emerald-200">✎</div>
@@ -151,7 +151,7 @@ export default function Index({ questions, subjects, teachers, filters }: Props)
                             <button
                                 type="button"
                                 onClick={() => setCreateMethod('json')}
-                                className="group flex min-h-64 flex-col rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-sm transition duration-200 hover:-translate-y-1 hover:border-amber-300 hover:shadow-lg"
+                                className="toa-panel group flex min-h-64 flex-col rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-sm transition duration-200 hover:-translate-y-1 hover:border-amber-300 hover:shadow-lg"
                             >
                                 <div className="flex items-start justify-between gap-3">
                                     <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-amber-500 font-mono text-sm font-bold text-white shadow-sm shadow-amber-200">{'{ }'}</div>
@@ -193,8 +193,9 @@ export default function Index({ questions, subjects, teachers, filters }: Props)
                 </div>
             </Modal>
             <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
-                <form onSubmit={filter} className="mb-5 flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:flex-wrap">
+                <form onSubmit={filter} className="toa-filter-grid mb-5 flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row sm:flex-wrap">
                     <input
+                        type="search" aria-label="Cari soal"
                         value={search}
                         onChange={(event) => setSearch(event.target.value)}
                         placeholder="Cari #ID, judul, stimulus, atau pertanyaan"
@@ -245,11 +246,11 @@ export default function Index({ questions, subjects, teachers, filters }: Props)
                                         href={bundled
                                             ? route('story-questions.show', question.story_generation_id)
                                             : route('questions.show', question.id)}
-                                        className={`group block p-4 transition hover:bg-slate-50 sm:px-5 ${bundled ? 'bg-indigo-50/30' : ''}`}
+                                        className={`group block p-3 transition sm:p-4 hover:bg-slate-50 sm:px-5 ${bundled ? 'bg-indigo-50/30' : ''}`}
                                     >
                                         {bundled ? (
                                             <div>
-                                                <div className="flex items-center justify-between gap-3">
+                                                <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
                                                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                                                         <span className="text-xs font-bold uppercase tracking-wide text-indigo-600">Bundel cerita · {question.bundle_question_count} soal</span>
                                                         <span className="text-xs font-medium text-slate-500">
@@ -263,7 +264,7 @@ export default function Index({ questions, subjects, teachers, filters }: Props)
                                                         {question.story_generation.result_payload.title}
                                                     </h2>
                                                 )}
-                                                <p className="mt-2 line-clamp-3 whitespace-pre-line rounded-lg border-l-4 border-indigo-500 bg-indigo-50/80 px-4 py-3 text-base font-medium leading-relaxed text-slate-900 transition group-hover:bg-indigo-50">
+                                                <p className="mt-2 line-clamp-2 whitespace-pre-line rounded-lg border-l-2 border-indigo-500 bg-indigo-50/80 px-3 py-2 text-sm font-medium leading-6 sm:line-clamp-3 sm:border-l-4 sm:px-4 sm:py-3 sm:text-base sm:leading-relaxed text-slate-900 transition group-hover:bg-indigo-50">
                                                     {stimulusTextExcerpt(question.stimulus || question.story_generation?.result_payload?.story || '') || 'Stimulus belum tersedia.'}
                                                 </p>
                                                 {question.story_generation?.request_payload.theme && (
@@ -300,7 +301,7 @@ export default function Index({ questions, subjects, teachers, filters }: Props)
                                                 {question.title && question.title !== question.prompt && (
                                                     <p className="mt-2 line-clamp-1 text-xs font-medium text-slate-500">{question.title}</p>
                                                 )}
-                                                <h2 className="mt-1 rounded-lg border-l-4 border-emerald-500 bg-emerald-50/70 px-4 py-3 text-base font-bold leading-relaxed text-slate-900 transition group-hover:bg-emerald-50 sm:text-lg">
+                                                <h2 className="mt-1 line-clamp-2 rounded-lg border-l-2 border-emerald-500 bg-emerald-50/70 px-3 py-2 text-sm font-bold leading-6 text-slate-900 transition group-hover:bg-emerald-50 sm:line-clamp-none sm:border-l-4 sm:px-4 sm:py-3 sm:text-lg sm:leading-relaxed">
                                                     <FormattedText text={question.prompt} />
                                                 </h2>
 

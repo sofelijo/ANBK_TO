@@ -17,6 +17,17 @@ export default function AuthenticatedLayout({
     const { auth, flash, notifications, schoolSubdistrictRequirement } = usePage().props;
     const [showingNavigationDropdown, setShowingNavigationDropdown] =
         useState(false);
+    useEffect(() => router.on('navigate', () => setShowingNavigationDropdown(false)), []);
+
+    useEffect(() => {
+        if (!showingNavigationDropdown) return;
+        const closeOnEscape = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') setShowingNavigationDropdown(false);
+        };
+        window.addEventListener('keydown', closeOnEscape);
+        return () => window.removeEventListener('keydown', closeOnEscape);
+    }, [showingNavigationDropdown]);
+
     const isStudent = auth.user.role === 'student';
     const [writeBlocked, setWriteBlocked] = useState(false);
 
@@ -81,6 +92,7 @@ export default function AuthenticatedLayout({
                   items: [
                       { label: 'Data Sekolah', href: route('school.edit'), active: 'school.edit' },
                       { label: 'Kecamatan Sekolah', href: route('admin.school-subdistricts.index'), active: 'admin.school-subdistricts.*' },
+                      { label: 'Analisis Sekolah SD', href: route('admin.school-follow-up.index'), active: 'admin.school-follow-up.*' },
                       { label: 'Data Siswa', href: route('school.students.index'), active: 'school.students.*' },
                       { label: 'Pengguna', href: route('admin.users.index'), active: 'admin.users.*' },
                       { label: 'Statistik Soal Guru', href: route('admin.teacher-questions.index'), active: 'admin.teacher-questions.*' },
@@ -116,7 +128,7 @@ export default function AuthenticatedLayout({
 
     return (
         <div className="min-h-screen bg-slate-50">
-            <nav className="border-b border-slate-200 bg-white">
+            <nav className="sticky top-0 z-40 border-b border-slate-200 bg-white">
                 <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
                     <div className="flex h-16 justify-between">
                         <div className="flex">
@@ -224,15 +236,15 @@ export default function AuthenticatedLayout({
 
                 <div
                     id="mobile-navigation"
-                    className={`${showingNavigationDropdown ? 'block' : 'hidden'} border-t border-slate-100 xl:hidden`}
+                    className={`${showingNavigationDropdown ? 'block' : 'hidden'} max-h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain border-t border-slate-100 xl:hidden`}
                 >
                     <div className="space-y-1 py-2">
                         <ResponsiveNavLink href={dashboard.href} active={isItemActive(dashboard)}>Dashboard</ResponsiveNavLink>
                         {!isStudent ? managementGroups.map((group) => (
-                            <div key={group.label} className="border-t border-slate-100 pt-2">
-                                <p className="px-4 pb-1 text-xs font-semibold uppercase tracking-wide text-slate-400">{group.label}</p>
+                            <details key={group.label} open={isGroupActive(group)} className="border-t border-slate-100">
+                                <summary className="min-h-11 cursor-pointer px-4 py-3 text-sm font-semibold text-slate-700">{group.label}</summary>
                                 {group.items.map((item) => <ResponsiveNavLink key={item.label} href={item.href} active={isItemActive(item)}>{item.label}</ResponsiveNavLink>)}
-                            </div>
+                            </details>
                         )) : studentNavigation.slice(1).map((item) => (
                             <ResponsiveNavLink key={item.label} href={item.href} active={isItemActive(item)}>{item.label}</ResponsiveNavLink>
                         ))}
@@ -252,7 +264,7 @@ export default function AuthenticatedLayout({
 
             {header && (
                 <header className="border-b border-slate-200 bg-white">
-                    <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+                    <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6 sm:py-6 lg:px-8 [&_h1]:text-xl sm:[&_h1]:text-2xl">
                         {header}
                     </div>
                 </header>
@@ -274,7 +286,7 @@ export default function AuthenticatedLayout({
 
             {auth.user.role === 'sub_admin' && <div role="status" className="mx-auto mt-6 max-w-7xl px-4 sm:px-6 lg:px-8"><p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">Sub Admin · Akses baca. Perubahan data hanya tersedia jika diberikan izin oleh Admin.</p></div>}
             {writeBlocked && <p role="alert" className="mx-auto mt-3 max-w-7xl px-4 text-sm font-semibold text-rose-700 sm:px-6 lg:px-8">Tindakan tidak diizinkan. Sub Admin hanya dapat membaca data pada bagian ini.</p>}
-            <main>{children}</main>
+            <main className="toa-workspace min-w-0">{children}</main>
             {schoolSubdistrictRequirement && <RequiredSchoolSubdistrict requirement={schoolSubdistrictRequirement} />}
         </div>
     );

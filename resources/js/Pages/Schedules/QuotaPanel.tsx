@@ -1,6 +1,9 @@
 import InputError from '@/Components/InputError';
-import { Link, useForm } from '@inertiajs/react';
-import { FormEvent, useEffect } from 'react';
+import Modal from '@/Components/Modal';
+import { PageProps } from '@/types';
+import { DialogDescription, DialogTitle } from '@headlessui/react';
+import { Link, useForm, usePage } from '@inertiajs/react';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
 
 export type SchoolQuota = { assessment_id: number; school_npsn: string; active_students: number; additional: number; limit: number; reserved: number; remaining: number };
 export type QuotaRequest = {
@@ -9,91 +12,148 @@ export type QuotaRequest = {
     status: 'pending' | 'approved' | 'rejected'; reason: string; review_note: string | null;
     created_at: string; reviewed_at: string | null; evidence_url: string | null; quota: SchoolQuota;
 };
+type Assessment = { id: number; title: string; grade_level: number };
+type Status = 'all' | QuotaRequest['status'];
+const statuses = {
+    pending: { label: 'Menunggu keputusan', short: 'Menunggu', tone: 'border-amber-200 bg-amber-50 text-amber-800' },
+    approved: { label: 'Disetujui', short: 'Disetujui', tone: 'border-emerald-200 bg-emerald-50 text-emerald-800' },
+    rejected: { label: 'Ditolak', short: 'Ditolak', tone: 'border-rose-200 bg-rose-50 text-rose-800' },
+};
+const number = (value: number) => value.toLocaleString('id-ID');
+const date = (value: string) => new Date(value).toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', year: 'numeric' });
+const time = (value: string) => new Date(value).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' });
 
-function ReviewForm({ submission }: { submission: QuotaRequest }) {
-    const form = useForm({ status: 'approved', approved_count: submission.requested_count, review_note: '' });
-    const submit = (event: FormEvent) => {
-        event.preventDefault();
-        form.patch(route('schedules.quota.review', submission.id), { preserveScroll: true });
-    };
-    return <form onSubmit={submit} className="mt-4 space-y-3 border-t border-slate-200 pt-4">
-        <div className="grid gap-3 sm:grid-cols-2">
-            <label className="text-sm font-medium text-slate-700">Keputusan
-                <select value={form.data.status} onChange={e => form.setData('status', e.target.value)} className="mt-1 block w-full rounded-lg border-slate-300"><option value="approved">Setujui</option><option value="rejected">Tolak</option></select>
-                <InputError message={form.errors.status} />
-            </label>
-            {form.data.status === 'approved' && <label className="text-sm font-medium text-slate-700">Tambahan peserta yang disetujui
-                <input type="number" min={1} max={100000} required value={form.data.approved_count} onChange={e => form.setData('approved_count', Number(e.target.value))} className="mt-1 block w-full rounded-lg border-slate-300" />
-                <InputError message={form.errors.approved_count} />
-            </label>}
-        </div>
-        <p className="text-xs text-slate-500">Jumlah persetujuan boleh lebih kecil, sama, atau lebih besar dari pengajuan sekolah. Tambahan berlaku untuk paket ini saja.</p>
-        <label className="block text-sm font-medium text-slate-700">Catatan admin {form.data.status === 'rejected' ? '(wajib)' : '(opsional)'}
-            <textarea required={form.data.status === 'rejected'} maxLength={5000} value={form.data.review_note} onChange={e => form.setData('review_note', e.target.value)} className="mt-1 block w-full rounded-lg border-slate-300" />
-            <InputError message={form.errors.review_note} />
-        </label>
-        <button disabled={form.processing} className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{form.processing ? 'Menyimpan...' : 'Simpan keputusan'}</button>
-    </form>;
+function StatusBadge({ status }: { status: QuotaRequest['status'] }) {
+    return <span className={`inline-flex whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-semibold ${statuses[status].tone}`}>{statuses[status].short}</span>;
 }
 
-export default function QuotaPanel({ assessments, quotas, requests, isAdmin, selectedAssessmentId }: { selectedAssessmentId: number; assessments: { id: number; title: string; grade_level: number }[]; quotas: SchoolQuota[]; requests: QuotaRequest[]; isAdmin: boolean }) {
-    const form = useForm<{ assessment_id: number; requested_count: number; reason: string; evidence: File | null }>({ assessment_id: assessments[0]?.id ?? 0, requested_count: 1, reason: '', evidence: null });
-    useEffect(() => {
-        if (selectedAssessmentId) form.setData('assessment_id', selectedAssessmentId);
-    }, [selectedAssessmentId]);
-    const quota = quotas.find(q => q.assessment_id === form.data.assessment_id);
-    const pending = requests.some(r => r.assessment.id === form.data.assessment_id && r.status === 'pending');
+function QuotaNumbers({ quota }: { quota: SchoolQuota }) {
+    return <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
+        {[['Kuota utama', quota.active_students], ['Tambahan disetujui', quota.additional], ['Sudah dipesan', quota.reserved], ['Sisa kuota', quota.remaining]].map(([label, value], index) => <div key={label} className={`min-w-0 rounded-xl border p-2.5 sm:p-3 ${index === 3 ? 'border-indigo-200 bg-indigo-50' : 'border-slate-200 bg-slate-50'}`}><dt className={`text-xs leading-5 ${index === 3 ? 'text-indigo-700' : 'text-slate-500'}`}>{label}</dt><dd className={`mt-0.5 text-lg font-bold tabular-nums sm:mt-1 sm:text-xl ${index === 3 ? 'text-indigo-900' : 'text-slate-900'}`}>{number(Number(value))}<span className="ml-1 hidden text-xs font-normal text-slate-500 sm:inline">peserta</span></dd></div>)}
+    </dl>;
+}
+
+function CloseButton({ onClick, disabled }: { onClick: () => void; disabled: boolean }) {
+    return <button type="button" aria-label="Tutup popup" disabled={disabled} onClick={onClick} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-40"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-5 w-5" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg></button>;
+}
+
+function RequestDetails({ submission, isAdmin, canReview, onClose }: { submission: QuotaRequest; isAdmin: boolean; canReview: boolean; onClose: () => void }) {
+    const review = useForm({ status: 'approved' as 'approved' | 'rejected', approved_count: submission.requested_count, review_note: '' });
+    const close = () => { if (!review.processing) onClose(); };
     const submit = (event: FormEvent) => {
         event.preventDefault();
-        form.post(route('schedules.quota.store'), { preserveScroll: true, forceFormData: true, onSuccess: () => form.reset('reason', 'evidence', 'requested_count') });
+        review.patch(route('schedules.quota.review', submission.id), { preserveScroll: true, onSuccess: onClose });
     };
-    return <section id="quota-sesi" className="scroll-mt-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-        <h2 className="font-semibold text-slate-900">{isAdmin ? 'Persetujuan tambahan kuota sekolah' : 'Kuota sekolah per paket'}</h2>
-        <p className="mt-1 text-sm text-slate-500">Total kuota seluruh sesi per paket dibatasi jumlah murid aktif pada kelas yang sesuai, ditambah kuota yang disetujui admin. Sesi yang sudah selesai tetap dihitung.</p>
-        {!isAdmin && <form onSubmit={submit} className="mt-4 space-y-4">
-            <label className="block text-sm font-medium text-slate-700">Paket soal
-                <select value={form.data.assessment_id} onChange={e => { form.setData('assessment_id', Number(e.target.value)); form.clearErrors(); }} className="mt-1 block w-full rounded-lg border-slate-300" disabled={!assessments.length}>
-                    {!assessments.length && <option value={0}>Belum ada paket tersedia</option>}
-                    {assessments.map(a => <option key={a.id} value={a.id}>{a.title} · Kelas {a.grade_level}</option>)}
-                </select><InputError message={form.errors.assessment_id} />
-            </label>
-            {quota && <>
-                <div className="grid grid-cols-2 gap-3 rounded-xl bg-indigo-50 p-4 text-sm sm:grid-cols-4">
-                    <p>Murid aktif<strong className="block text-lg">{quota.active_students}</strong></p>
-                    <p>Tambahan disetujui<strong className="block text-lg">{quota.additional}</strong></p>
-                    <p>Sudah diambil<strong className="block text-lg">{quota.reserved} / {quota.limit}</strong></p>
-                    <p>Sisa kuota<strong className="block text-lg">{quota.remaining}</strong></p>
-                </div>
-                {quota.active_students === 0 && <div className="rounded-lg bg-amber-50 p-4 text-sm text-amber-900"><p>Belum ada murid aktif sesuai kelas paket ini. Tambahkan atau aktifkan murid agar kuota tersedia.</p><Link href={route('school.students.index')} className="mt-3 inline-block rounded-lg bg-indigo-600 px-4 py-2 font-semibold text-white">Tambah murid</Link></div>}
-            </>}
-            {pending ? <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">Pengajuan paket ini sedang menunggu keputusan admin. Lihat rinciannya di bawah.</p> : assessments.length > 0 && <>
-                <h3 className="font-medium text-slate-900">Ajukan tambahan kuota peserta</h3>
-                <label className="block text-sm font-medium text-slate-700">Tambahan peserta yang dibutuhkan
-                    <input type="number" required min={1} max={100000} value={form.data.requested_count} onChange={e => form.setData('requested_count', Number(e.target.value))} className="mt-1 block w-full rounded-lg border-slate-300" /><InputError message={form.errors.requested_count} />
-                </label>
-                <label className="block text-sm font-medium text-slate-700">Alasan (wajib)
-                    <textarea required maxLength={5000} value={form.data.reason} onChange={e => form.setData('reason', e.target.value)} placeholder="Contoh: mati lampu saat sesi berlangsung sehingga 20 peserta perlu sesi tambahan." className="mt-1 block w-full rounded-lg border-slate-300" /><InputError message={form.errors.reason} />
-                </label>
-                <label className="block text-sm font-medium text-slate-700">Bukti dukung (opsional)
-                    <input key={form.data.evidence ? 'attached' : 'empty'} type="file" accept=".jpg,.jpeg,.png,.webp,.pdf" onChange={e => form.setData('evidence', e.target.files?.[0] ?? null)} className="mt-1 block w-full text-sm" /><span className="mt-1 block text-xs text-slate-500">JPG, PNG, WebP, atau PDF. Maksimal 10 MB.</span><InputError message={form.errors.evidence} />
-                </label>
-                {form.progress && <p className="text-xs text-slate-500">Mengunggah {form.progress.percentage}%</p>}
-                <button disabled={form.processing} className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{form.processing ? 'Mengirim...' : 'Kirim pengajuan ke admin'}</button>
-            </>}
-        </form>}
-        <div className="mt-6 space-y-4">
-            <h3 className="font-medium text-slate-900">Riwayat pengajuan {isAdmin && `(${requests.filter(r => r.status === 'pending').length} menunggu)`}</h3>
-            {requests.length === 0 && <p className="text-sm text-slate-500">Belum ada pengajuan tambahan kuota.</p>}
-            {requests.map(submission => <article key={submission.id} className="rounded-xl border border-slate-200 p-4">
-                <div className="flex flex-wrap items-start justify-between gap-2"><div><h4 className="font-semibold text-slate-900">{submission.assessment.title}</h4><p className="text-sm text-slate-500">{submission.school.name} · {submission.school.npsn} · Kelas {submission.assessment.grade_level}</p></div><span className={`rounded-full px-3 py-1 text-xs font-semibold ${submission.status === 'pending' ? 'bg-amber-50 text-amber-800' : submission.status === 'approved' ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-800'}`}>{submission.status === 'pending' ? 'Menunggu admin' : submission.status === 'approved' ? 'Disetujui' : 'Ditolak'}</span></div>
-                <p className="mt-3 text-sm">Pengajuan: <strong>+{submission.requested_count} peserta</strong>{submission.status === 'approved' && <> · Disetujui: <strong>+{submission.approved_count} peserta</strong></>}</p>
-                <p className="mt-2 whitespace-pre-wrap break-words text-sm text-slate-700">{submission.reason}</p>
-                <p className="mt-2 text-xs text-slate-500">Diajukan oleh {submission.requester?.name ?? 'Akun dihapus'} · {new Date(submission.created_at).toLocaleString('id-ID')}</p>
-                {submission.evidence_url && <a href={submission.evidence_url} className="mt-2 inline-block text-sm font-semibold text-indigo-700">Unduh bukti dukung</a>}
-                {submission.review_note && <p className="mt-2 whitespace-pre-wrap break-words text-sm text-slate-700">Catatan admin: {submission.review_note}</p>}
-                {submission.reviewer && <p className="mt-2 text-xs text-slate-500">Diputuskan oleh {submission.reviewer.name} · {submission.reviewed_at && new Date(submission.reviewed_at).toLocaleString('id-ID')}</p>}
-                {isAdmin && submission.status === 'pending' && <><p className="mt-3 text-sm text-slate-600">Murid aktif: {submission.quota.active_students} · Batas saat ini: {submission.quota.limit} · Sudah diambil: {submission.quota.reserved} · Sisa: {submission.quota.remaining}</p><ReviewForm submission={submission} /></>}
-            </article>)}
+    const reviewable = canReview && submission.status === 'pending';
+    return <Modal show maxWidth="4xl" closeable={!review.processing} onClose={close}>
+        <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-4 py-4 sm:px-6 sm:py-5"><div className="min-w-0"><div className="flex flex-wrap items-center gap-3"><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Pengajuan #{submission.id}</p><StatusBadge status={submission.status} /></div><DialogTitle className="mt-3 text-lg font-bold text-slate-900">{isAdmin ? submission.school.name : submission.assessment.title}</DialogTitle><DialogDescription className="mt-1 text-sm text-slate-500">{isAdmin ? `${submission.assessment.title} · ` : ''}NPSN {submission.school.npsn} · Kelas {submission.assessment.grade_level}</DialogDescription></div><CloseButton onClick={close} disabled={review.processing} /></div>
+        <div className="space-y-4 px-4 sm:space-y-6 py-4 sm:px-6 sm:py-5">
+            <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-slate-900 p-4 text-white"><div><p className="text-xs text-slate-300">Tambahan yang diajukan</p><p className="mt-1 text-2xl font-bold">+{number(submission.requested_count)} <span className="text-sm font-normal text-slate-300">peserta</span></p></div>{submission.status === 'approved' && <div className="sm:text-right"><p className="text-xs text-emerald-200">Tambahan disetujui</p><p className="mt-1 text-2xl font-bold text-emerald-200">+{number(submission.approved_count)} <span className="text-sm font-normal">peserta</span></p></div>}<div className="text-xs leading-6 text-slate-300"><p>Diajukan {date(submission.created_at)}, {time(submission.created_at)} WIB</p><p>Oleh {submission.requester?.name ?? 'Akun dihapus'}</p></div></section>
+            <section><h3 className="text-sm font-semibold text-slate-900">Alasan pengajuan</h3><p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-slate-600">{submission.reason}</p>{submission.evidence_url && <a href={submission.evidence_url} className="mt-3 inline-flex items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm font-semibold text-indigo-700"><svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4" /></svg>Unduh bukti dukung</a>}</section>
+            <section><h3 className="mb-3 text-sm font-semibold text-slate-900">Kuota sekolah saat ini</h3><QuotaNumbers quota={submission.quota} /><p className="mt-2 text-xs leading-5 text-slate-500">Batas saat ini {number(submission.quota.limit)} peserta untuk paket ini. Pemesanan sesi lampau tetap dihitung.</p></section>
+            {submission.status !== 'pending' && <section className={`rounded-xl border p-4 ${statuses[submission.status].tone}`}><h3 className="text-sm font-semibold">Keputusan admin</h3><p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6">{submission.review_note || 'Tidak ada catatan tambahan.'}</p><p className="mt-3 text-xs">{submission.reviewer?.name ?? 'Akun pengelola dihapus'}{submission.reviewed_at && ` · ${date(submission.reviewed_at)}, ${time(submission.reviewed_at)} WIB`}</p></section>}
+            {reviewable && <form id="review-quota" onSubmit={submit} className="space-y-4 border-t border-slate-200 pt-5"><fieldset><legend className="mb-3 text-sm font-semibold text-slate-900">Keputusan pengajuan</legend><div className="grid grid-cols-2 gap-3">{(['approved', 'rejected'] as const).map(status => <label key={status} className={`flex cursor-pointer items-center gap-2 rounded-xl border px-4 py-3 text-sm font-semibold ${review.data.status === status ? (status === 'approved' ? 'border-emerald-400 bg-emerald-50 text-emerald-800' : 'border-rose-400 bg-rose-50 text-rose-800') : 'border-slate-200 text-slate-600'}`}><input type="radio" name="quota-decision" value={status} checked={review.data.status === status} disabled={review.processing} onChange={() => { review.setData('status', status); review.clearErrors(); }} className="border-slate-300 text-indigo-600" />{status === 'approved' ? 'Setujui pengajuan' : 'Tolak pengajuan'}</label>)}</div><InputError message={review.errors.status} /></fieldset>
+                {review.data.status === 'approved' && <label className="block text-sm font-medium text-slate-700">Tambahan peserta yang disetujui<div className="mt-2 flex flex-wrap items-center gap-3"><input type="number" min={1} max={100000} required disabled={review.processing} value={review.data.approved_count} onChange={event => review.setData('approved_count', Number(event.target.value))} className="w-40 rounded-lg border-slate-300 text-sm" /><span className="text-sm text-slate-500">peserta · pengajuan awal {number(submission.requested_count)}</span></div><span className="mt-2 block text-xs font-normal leading-5 text-slate-500">Boleh lebih kecil, sama, atau lebih besar dari pengajuan. Tambahan berlaku untuk paket ini saja.</span><InputError message={review.errors.approved_count} /></label>}
+                <label className="block text-sm font-medium text-slate-700">Catatan admin <span className="font-normal text-slate-400">{review.data.status === 'rejected' ? '(wajib untuk penolakan)' : '(opsional)'}</span><textarea rows={3} required={review.data.status === 'rejected'} disabled={review.processing} maxLength={5000} value={review.data.review_note} onChange={event => review.setData('review_note', event.target.value)} placeholder={review.data.status === 'rejected' ? 'Jelaskan alasan penolakan agar sekolah dapat menindaklanjuti.' : 'Tambahkan arahan untuk sekolah bila diperlukan.'} className="mt-2 block w-full rounded-lg border-slate-300 text-sm" /><InputError message={review.errors.review_note} /></label>
+            </form>}
+            {isAdmin && !canReview && submission.status === 'pending' && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">Akses baca. Keputusan pengajuan hanya dapat disimpan oleh Admin.</p>}
+            {!isAdmin && submission.status === 'approved' && <Link href={route('schedules.index')} className="inline-flex rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white">Ambil sesi tambahan</Link>}
         </div>
-    </section>;
+        <div className="flex flex-wrap items-center justify-end gap-3 rounded-b-lg border-t border-slate-200 bg-slate-50 px-4 py-3 sm:px-6 sm:py-4"><button type="button" disabled={review.processing} onClick={close} className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50">Tutup</button>{reviewable && <button type="submit" form="review-quota" disabled={review.processing} className={`rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 ${review.data.status === 'approved' ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-rose-600 hover:bg-rose-500'}`}>{review.processing ? 'Menyimpan…' : review.data.status === 'approved' ? `Setujui +${number(review.data.approved_count)} peserta` : 'Simpan penolakan'}</button>}</div>
+    </Modal>;
+}
+
+function NewRequest({ assessments, quotas, requests, initialAssessmentId, onClose, onViewPending }: { assessments: Assessment[]; quotas: SchoolQuota[]; requests: QuotaRequest[]; initialAssessmentId: number; onClose: () => void; onViewPending: (id: number) => void }) {
+    const form = useForm<{ assessment_id: number; requested_count: number | string; reason: string; evidence: File | null }>({ assessment_id: initialAssessmentId || assessments[0]?.id || 0, requested_count: '', reason: '', evidence: null });
+    const quota = quotas.find(item => item.assessment_id === form.data.assessment_id);
+    const pending = requests.find(item => item.assessment.id === form.data.assessment_id && item.status === 'pending');
+    const close = () => { if (!form.processing) onClose(); };
+    const submit = (event: FormEvent) => {
+        event.preventDefault();
+        if (pending) return;
+        form.post(route('schedules.quota.store'), { preserveScroll: true, forceFormData: true, onSuccess: onClose });
+    };
+    return <Modal show maxWidth="2xl" closeable={!form.processing} onClose={close}><form onSubmit={submit}>
+        <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-4 py-4 sm:px-6 sm:py-5"><div><DialogTitle className="text-lg font-bold text-slate-900">Ajukan tambahan kuota</DialogTitle><DialogDescription className="mt-1 text-sm leading-6 text-slate-500">Minta tambahan tempat peserta untuk satu paket. Setelah disetujui, sekolah dapat mengambil sesi tambahan.</DialogDescription></div><CloseButton onClick={close} disabled={form.processing} /></div>
+        <div className="space-y-4 px-4 sm:space-y-5 py-4 sm:px-6 sm:py-5"><label className="block text-sm font-medium text-slate-700">Paket try out<select value={form.data.assessment_id} disabled={form.processing} onChange={event => { form.setData('assessment_id', Number(event.target.value)); form.clearErrors(); }} className="mt-2 block w-full rounded-lg border-slate-300 text-sm">{assessments.map(item => <option key={item.id} value={item.id}>{item.title} · Kelas {item.grade_level}</option>)}</select><InputError message={form.errors.assessment_id} /></label>
+            {quota && <QuotaNumbers quota={quota} />}
+            {quota?.active_students === 0 && <p className="rounded-lg bg-amber-50 p-3 text-sm leading-6 text-amber-900">Belum ada siswa aktif sesuai kelas paket. <Link href={route('school.students.index')} className="font-semibold underline">Periksa data siswa</Link> untuk memastikan kuota utama sudah sesuai.</p>}
+            {pending ? <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900"><p className="font-semibold">Paket ini masih memiliki pengajuan yang menunggu</p><p>Pengajuan #{pending.id} untuk +{number(pending.requested_count)} peserta sedang ditinjau Admin.</p><button type="button" onClick={() => onViewPending(pending.id)} className="mt-2 font-semibold underline">Lihat pengajuan yang sedang diproses</button></div> : <>
+                <label className="block text-sm font-medium text-slate-700">Tambahan peserta yang dibutuhkan<div className="mt-2 flex items-center gap-3"><input type="number" required min={1} max={100000} disabled={form.processing} value={form.data.requested_count} onChange={event => form.setData('requested_count', event.target.value)} placeholder="Contoh: 20" className="w-40 rounded-lg border-slate-300 text-sm" /><span className="text-sm text-slate-500">peserta tambahan</span></div><InputError message={form.errors.requested_count} /></label>
+                <label className="block text-sm font-medium text-slate-700">Alasan pengajuan <span className="font-normal text-slate-400">(wajib)</span><textarea rows={4} required maxLength={5000} disabled={form.processing} value={form.data.reason} onChange={event => form.setData('reason', event.target.value)} placeholder="Jelaskan kondisi dan jumlah peserta yang membutuhkan sesi tambahan." className="mt-2 block w-full rounded-lg border-slate-300 text-sm" /><InputError message={form.errors.reason} /></label>
+                <label className="block text-sm font-medium text-slate-700">Bukti dukung <span className="font-normal text-slate-400">(opsional)</span><input type="file" disabled={form.processing} accept=".jpg,.jpeg,.png,.webp,.pdf" onChange={event => { const file = event.target.files?.[0] ?? null; if (file && file.size > 10 * 1024 * 1024) { form.setError('evidence', 'Ukuran file maksimal 10 MB.'); form.setData('evidence', null); event.target.value = ''; } else { form.clearErrors('evidence'); form.setData('evidence', file); } }} className="mt-2 block w-full rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-white file:px-3 file:py-2 file:text-sm file:font-semibold file:text-indigo-700" /><span className="mt-2 block text-xs font-normal text-slate-500">JPG, PNG, WebP, atau PDF. Maksimal 10 MB.</span><InputError message={form.errors.evidence} /></label>
+            </>}
+            {form.progress && <div role="status" className="text-xs text-indigo-700">Mengunggah {form.progress.percentage}%<div className="mt-2 h-1.5 overflow-hidden rounded-full bg-indigo-100"><div className="h-full bg-indigo-600" style={{ width: `${form.progress.percentage}%` }} /></div></div>}
+        </div><div className="flex flex-wrap justify-end gap-2 rounded-b-lg sm:gap-3 border-t border-slate-200 bg-slate-50 px-4 py-3 sm:px-6 sm:py-4"><button type="button" disabled={form.processing} onClick={close} className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700">Batal</button><button disabled={form.processing || !!pending || !assessments.length} className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-500 disabled:opacity-50">{form.processing ? 'Mengirim…' : 'Kirim pengajuan'}</button></div>
+    </form></Modal>;
+}
+
+function RequestCard({ item, isAdmin, canReview, onOpen }: { item: QuotaRequest; isAdmin: boolean; canReview: boolean; onOpen: () => void }) {
+    const reviewable = canReview && item.status === 'pending';
+    return <article className="p-3">
+        <div className="flex items-center justify-between gap-2">
+            <p className="min-w-0 text-xs text-slate-500">#{item.id} · <time dateTime={item.created_at} title={`${date(item.created_at)}, ${time(item.created_at)} WIB`}>{date(item.created_at)}</time></p>
+            <StatusBadge status={item.status} />
+        </div>
+        <h3 className="mt-2 break-words text-sm font-semibold leading-5 text-slate-900">{isAdmin ? item.school.name : item.assessment.title}</h3>
+        {isAdmin && <p className="mt-0.5 break-words text-xs leading-5 text-slate-500">{item.assessment.title}</p>}
+        <div className="mt-2 flex items-center justify-between gap-3">
+            <div className="min-w-0"><p className="text-sm font-bold tabular-nums text-slate-900">+{number(item.requested_count)} <span className="text-xs font-normal text-slate-500">peserta diajukan</span></p>{item.status === 'approved' && <p className="mt-0.5 text-xs text-emerald-700">Disetujui +{number(item.approved_count)}</p>}</div>
+            <button type="button" onClick={onOpen} aria-label={`${reviewable ? 'Tinjau pengajuan' : 'Lihat rincian pengajuan'} #${item.id}`} className={`min-h-11 shrink-0 rounded-lg px-3 py-2 text-sm font-semibold ${reviewable ? 'bg-indigo-600 text-white hover:bg-indigo-500' : 'border border-slate-200 text-slate-700 hover:bg-slate-50'}`}>{reviewable ? 'Tinjau' : 'Rincian'}<span aria-hidden="true" className="ml-1.5">→</span></button>
+        </div>
+    </article>;
+}
+
+export default function QuotaPanel({ assessments, quotas, requests, isAdmin, selectedAssessmentId }: { selectedAssessmentId: number; assessments: Assessment[]; quotas: SchoolQuota[]; requests: QuotaRequest[]; isAdmin: boolean }) {
+    const role = usePage<PageProps>().props.auth.user.role;
+    const canReview = role === 'admin';
+    const [status, setStatus] = useState<Status>(isAdmin ? 'pending' : 'all');
+    const [search, setSearch] = useState('');
+    const [packageFilter, setPackageFilter] = useState(selectedAssessmentId ? String(selectedAssessmentId) : 'all');
+    const [overviewId, setOverviewId] = useState(selectedAssessmentId || assessments[0]?.id || 0);
+    const [page, setPage] = useState(1);
+    const [detailId, setDetailId] = useState<number | null>(null);
+    const [newOpen, setNewOpen] = useState(false);
+    useEffect(() => { if (selectedAssessmentId) { setOverviewId(selectedAssessmentId); setPackageFilter(String(selectedAssessmentId)); } }, [selectedAssessmentId]);
+    useEffect(() => { setPage(1); }, [status, search, packageFilter]);
+    const packages = useMemo(() => [...new Map([...assessments, ...requests.map(item => item.assessment)].map(item => [item.id, item])).values()].sort((a, b) => a.title.localeCompare(b.title)), [assessments, requests]);
+    const filtered = useMemo(() => {
+        const query = search.trim().toLocaleLowerCase('id-ID');
+        return requests.filter(item => (status === 'all' || item.status === status)
+            && (packageFilter === 'all' || item.assessment.id === Number(packageFilter))
+            && (!query || `${item.school.name} ${item.school.npsn} ${item.assessment.title} ${item.requester?.name ?? ''} ${item.id}`.toLocaleLowerCase('id-ID').includes(query)));
+    }, [requests, status, packageFilter, search]);
+    const totalPages = Math.max(1, Math.ceil(filtered.length / 10));
+    const currentPage = Math.min(page, totalPages);
+    const visible = filtered.slice((currentPage - 1) * 10, currentPage * 10);
+    const detail = requests.find(item => item.id === detailId);
+    const overview = quotas.find(item => item.assessment_id === overviewId);
+    const pending = requests.find(item => item.assessment.id === overviewId && item.status === 'pending');
+    const resetFilters = () => { setStatus('all'); setSearch(''); setPackageFilter('all'); };
+    const openDetails = (id: number) => setDetailId(id);
+    return <div id="quota-sesi" className="space-y-4 sm:space-y-6">
+        {!isAdmin && <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6"><div className="flex flex-wrap items-center justify-between gap-2 sm:items-start sm:gap-4"><div className="min-w-0 flex-1"><p className="hidden text-xs font-semibold uppercase tracking-wide text-indigo-600 sm:block">Kuota sekolah</p><h2 className="text-base font-bold text-slate-900 sm:mt-1 sm:text-lg"><span className="sm:hidden">Kuota sekolah</span><span className="hidden sm:inline">Pantau kuota sebelum mengajukan</span></h2><p className="mt-1 hidden max-w-2xl text-sm leading-6 text-slate-500 sm:block">Kuota utama mengikuti siswa aktif sesuai kelas paket. Tambahan yang disetujui hanya berlaku untuk paket tersebut.</p></div><button aria-label="Ajukan tambahan kuota" disabled={!assessments.length} onClick={() => setNewOpen(true)} className="min-h-11 shrink-0 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-semibold text-white hover:bg-indigo-500 disabled:opacity-50 sm:px-4 sm:py-2.5"><span className="sm:hidden">+ Ajukan</span><span className="hidden sm:inline">+ Ajukan tambahan kuota</span></button></div>
+            {assessments.length ? <><label className="mb-3 mt-3 block max-w-md sm:mb-4 sm:mt-5 text-sm font-medium text-slate-700">Paket try out<select className="mt-2 block w-full rounded-lg border-slate-300 text-sm" value={overviewId} onChange={event => setOverviewId(Number(event.target.value))}>{assessments.map(item => <option key={item.id} value={item.id}>{item.title} · Kelas {item.grade_level}</option>)}</select></label>{overview && <><QuotaNumbers quota={overview} /><div className="mt-4 h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-indigo-500" style={{ width: `${overview.limit > 0 ? Math.min(100, overview.reserved / overview.limit * 100) : 0}%` }} /></div><p className="mt-2 text-xs text-slate-500">{number(overview.reserved)} dari {number(overview.limit)} tempat peserta sudah dipesan. Sesi yang sudah selesai tetap dihitung.</p></>}{pending && <div role="status" className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><p>Pengajuan tambahan <strong>+{number(pending.requested_count)} peserta</strong> sedang menunggu keputusan Admin.</p><button onClick={() => openDetails(pending.id)} className="font-semibold underline">Lihat pengajuan #{pending.id}</button></div>}</> : <p className="mt-5 rounded-xl bg-slate-50 p-4 text-sm text-slate-500">Belum ada paket Try Out Bersama yang tersedia. Riwayat pengajuan tetap dapat dilihat di bawah.</p>}
+        </section>}
+
+        <section aria-label="Ringkasan pengajuan" className="grid grid-cols-3 gap-2 sm:gap-3">
+            {(['pending', 'approved', 'rejected'] as const).map(key => <button key={key} onClick={() => setStatus(status === key ? 'all' : key)} aria-pressed={status === key} aria-label={`${statuses[key].label}: ${number(requests.filter(item => item.status === key).length)} pengajuan`} className={`flex min-w-0 flex-col items-start justify-between gap-1 rounded-xl border p-2.5 text-left transition sm:flex-row sm:items-center sm:gap-4 sm:p-4 ${status === key ? `${statuses[key].tone} ring-1 ring-current` : 'border-slate-200 bg-white hover:border-slate-300'}`}>
+                <div><p className={`text-xs font-medium sm:text-sm ${status === key ? '' : 'text-slate-600'}`}><span className="sm:hidden">{statuses[key].short}</span><span className="hidden sm:inline">{statuses[key].label}</span></p><p className={`mt-0.5 text-xl font-bold tabular-nums sm:mt-1 sm:text-2xl ${status === key ? '' : 'text-slate-900'}`}>{number(requests.filter(item => item.status === key).length)}</p></div>
+                <span className={`hidden rounded-full px-2.5 py-1 text-xs font-semibold xl:inline ${statuses[key].tone}`}>{key === 'pending' ? 'Perlu ditinjau' : 'Sudah diputuskan'}</span>
+            </button>)}
+        </section>
+
+        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white"><div className="space-y-3 border-b border-slate-200 p-3 sm:space-y-4 sm:p-6"><div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-base font-bold text-slate-900 sm:text-lg"><span className="sm:hidden">{isAdmin ? 'Pengajuan sekolah' : 'Riwayat pengajuan'}</span><span className="hidden sm:inline">{isAdmin ? 'Daftar pengajuan sekolah' : 'Riwayat pengajuan'}</span></h2><p className="mt-1 hidden text-sm text-slate-500 sm:block">{isAdmin ? 'Buka satu pengajuan untuk melihat alasan, bukti, dan rincian kuota.' : 'Lihat status pengajuan dan catatan keputusan Admin.'}</p></div><button onClick={resetFilters} aria-label="Reset filter dan tampilkan semua pengajuan" className={`inline-flex min-h-11 items-center rounded-lg px-3 py-2 text-xs font-semibold ${status === 'all' && packageFilter === 'all' && !search ? 'bg-indigo-50 text-indigo-700' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}><span className="sm:hidden">Semua · {number(requests.length)}</span><span className="hidden sm:inline">Semua pengajuan · {number(requests.length)}</span></button></div>
+            <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:flex lg:flex-row"><div className="relative col-span-2 min-w-0 lg:flex-1"><svg className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4 4" /></svg><input type="search" aria-label="Cari pengajuan" value={search} onChange={event => setSearch(event.target.value)} placeholder={isAdmin ? 'Cari sekolah, NPSN, paket, atau nomor' : 'Cari paket atau nomor pengajuan'} className="block min-h-11 w-full rounded-lg border-slate-300 pl-9 text-sm" /></div><select aria-label="Filter paket pengajuan" value={packageFilter} onChange={event => setPackageFilter(event.target.value)} className="min-h-11 w-full min-w-0 rounded-lg border-slate-300 py-2 pl-2 pr-8 text-sm sm:pl-3 lg:w-64"><option value="all">Semua paket</option>{packages.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}</select><select aria-label="Filter status pengajuan" value={status} onChange={event => setStatus(event.target.value as Status)} className="min-h-11 w-full min-w-0 rounded-lg border-slate-300 py-2 pl-2 pr-8 text-sm sm:pl-3 lg:w-48"><option value="all">Semua status</option>{Object.entries(statuses).map(([key, value]) => <option key={key} value={key}>{value.label}</option>)}</select></div>
+        </div>
+        {visible.length === 0 ? <div className="px-4 py-8 text-center sm:px-6 sm:py-14"><div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-400"><svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={1.5} aria-hidden="true"><path d="M8 4H5v16h14V4h-3M9 3h6v4H9zM8 12h8m-8 4h5" /></svg></div><h3 className="mt-4 font-semibold text-slate-900">{requests.length === 0 ? 'Belum ada pengajuan tambahan kuota' : status === 'pending' && !search && packageFilter === 'all' ? 'Tidak ada pengajuan yang menunggu' : 'Tidak ada pengajuan yang sesuai filter'}</h3><p className="mt-2 text-sm text-slate-500">{requests.length === 0 ? (isAdmin ? 'Pengajuan dari operator sekolah akan muncul di halaman ini.' : 'Ajukan tambahan kuota bila tempat peserta pada paket belum mencukupi.') : 'Coba pilih semua status atau ubah pencarian dan paket.'}</p>{requests.length > 0 && <button onClick={resetFilters} className="mt-4 rounded-lg border border-indigo-200 px-4 py-2 text-sm font-semibold text-indigo-700">Tampilkan semua pengajuan</button>}</div> : <>
+            <div className="hidden max-w-full overflow-x-auto md:block"><table className={`w-full text-sm [overflow-wrap:normal] ${isAdmin ? 'min-w-[940px]' : 'min-w-[740px]'}`}><thead className="border-b border-slate-200 bg-slate-50 text-left text-xs font-semibold text-slate-500"><tr>{isAdmin && <th className="px-5 py-3">Sekolah</th>}<th className="px-5 py-3">Paket try out</th><th className="whitespace-nowrap px-5 py-3 text-right">Tambahan peserta</th><th className="px-5 py-3">Status</th><th className="whitespace-nowrap px-5 py-3">Diajukan pada</th><th className="px-5 py-3 text-right">Tindakan</th></tr></thead><tbody className="divide-y divide-slate-100">{visible.map(item => <tr key={item.id} className="align-top hover:bg-slate-50/70">{isAdmin && <td className="min-w-[220px] px-5 py-4"><p className="font-semibold text-slate-900">{item.school.name}</p><p className="mt-1 whitespace-nowrap font-mono text-xs text-slate-500">NPSN {item.school.npsn}</p></td>}<td className="min-w-[200px] px-5 py-4"><p className="font-medium text-slate-800">{item.assessment.title}</p><p className="mt-1 text-xs text-slate-500">Kelas {item.assessment.grade_level} · #{item.id}</p></td><td className="px-5 py-4 text-right"><p className="whitespace-nowrap font-bold tabular-nums text-slate-900">+{number(item.requested_count)}</p>{item.status === 'approved' && <p className="mt-1 whitespace-nowrap text-xs text-emerald-700">Disetujui +{number(item.approved_count)}</p>}</td><td className="px-5 py-4"><StatusBadge status={item.status} /></td><td className="whitespace-nowrap px-5 py-4 text-slate-600"><time dateTime={item.created_at}>{date(item.created_at)}</time><p className="mt-1 text-xs text-slate-400">{time(item.created_at)} WIB</p></td><td className="px-5 py-4 text-right"><button onClick={() => openDetails(item.id)} className={`whitespace-nowrap rounded-lg px-3 py-2 text-xs font-semibold ${canReview && item.status === 'pending' ? 'bg-indigo-600 text-white hover:bg-indigo-500' : 'border border-slate-200 text-slate-700 hover:bg-slate-50'}`}>{canReview && item.status === 'pending' ? 'Tinjau pengajuan' : 'Lihat rincian'}</button></td></tr>)}</tbody></table></div>
+            <div className="divide-y divide-slate-100 md:hidden">{visible.map(item => <RequestCard key={item.id} item={item} isAdmin={isAdmin} canReview={canReview} onOpen={() => openDetails(item.id)} />)}</div>
+        </>}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-3 py-3 sm:gap-3 sm:px-5 sm:py-4"><p role="status" className="text-xs text-slate-500">{filtered.length ? `${(currentPage - 1) * 10 + 1}-${Math.min(currentPage * 10, filtered.length)}` : '0'} dari {number(filtered.length)} pengajuan sesuai filter</p><div className="flex w-full items-center justify-between gap-3 sm:w-auto"><button disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)} className="min-h-11 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 disabled:opacity-40">Sebelumnya</button><span className="text-xs text-slate-500">{currentPage} / {totalPages}</span><button disabled={currentPage >= totalPages} onClick={() => setPage(currentPage + 1)} className="min-h-11 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 disabled:opacity-40">Berikutnya</button></div></div>
+        </section>
+        <p className="text-xs leading-5 text-slate-500">Persetujuan tambahan kuota tidak langsung memesan sesi. Sekolah tetap mengambil sesi melalui halaman Jadwal Sekolah.</p>
+        {detail && <RequestDetails key={detail.id} submission={detail} isAdmin={isAdmin} canReview={canReview} onClose={() => setDetailId(null)} />}
+        {newOpen && assessments.length > 0 && <NewRequest assessments={assessments} quotas={quotas} requests={requests} initialAssessmentId={overviewId} onClose={() => setNewOpen(false)} onViewPending={id => { setNewOpen(false); setDetailId(id); }} />}
+    </div>;
 }

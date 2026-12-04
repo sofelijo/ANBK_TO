@@ -79,10 +79,10 @@ export default function Index({
             <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
                 <form
                     onSubmit={filter}
-                    className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_200px_160px_auto]"
+                    className="toa-filter-grid grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_200px_160px_auto]"
                 >
                     <input
-                        type="search"
+                        type="search" aria-label="Cari kompetensi"
                         value={search}
                         onChange={(event) => setSearch(event.target.value)}
                         placeholder="Cari kode, nama, atau domain…"
@@ -102,7 +102,7 @@ export default function Index({
                         <option value="9">Kelas 9</option>
                         <option value="12">Kelas 12</option>
                     </select>
-                    <div className="flex gap-2">
+                    <div className="toa-filter-actions flex gap-2">
                         <button
                             type="submit"
                             className="flex-1 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white"
@@ -123,7 +123,7 @@ export default function Index({
 
                 <div className="mt-6 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
                     {competencies.length === 0 ? (
-                        <div className="p-12 text-center">
+                        <div className="p-6 text-center sm:p-12">
                             <p className="font-semibold text-slate-800">
                                 Belum ada kompetensi
                             </p>
@@ -133,25 +133,25 @@ export default function Index({
                             </p>
                         </div>
                     ) : (
-                        <div className="overflow-x-auto">
-                            <table className="min-w-full divide-y divide-slate-200">
-                                <thead className="bg-slate-50">
-                                    <tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-                                        <th className="px-5 py-4">Kompetensi</th>
-                                        <th className="px-5 py-4">Mata Pelajaran</th>
-                                        <th className="px-5 py-4">Domain</th>
-                                        <th className="px-5 py-4">Jenjang</th>
-                                        <th className="px-5 py-4">Penggunaan</th>
-                                        <th className="px-5 py-4 text-right">
+                        <div className="toa-record-region overflow-x-auto">
+                            <table role="table" className="toa-record-table min-w-full divide-y divide-slate-200">
+                                <thead role="rowgroup" className="bg-slate-50">
+                                    <tr role="row" className="text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+                                        <th role="columnheader" className="px-5 py-4">Kompetensi</th>
+                                        <th role="columnheader" className="px-5 py-4">Mata Pelajaran</th>
+                                        <th role="columnheader" className="px-5 py-4">Domain</th>
+                                        <th role="columnheader" className="px-5 py-4">Jenjang</th>
+                                        <th role="columnheader" className="px-5 py-4">Penggunaan</th>
+                                        <th role="columnheader" className="px-5 py-4 text-right">
                                             Aksi
                                         </th>
                                     </tr>
                                 </thead>
-                                <tbody className="divide-y divide-slate-100">
+                                <tbody role="rowgroup" className="divide-y divide-slate-100">
                                     {competencies.map((competency) => {
                                         const isSub = !!competency.parent;
                                         return (
-                                            <tr
+                                            <tr role="row"
                                                 key={competency.id}
                                                 className={`align-top transition-colors ${
                                                     isSub
@@ -159,7 +159,7 @@ export default function Index({
                                                         : 'bg-white hover:bg-slate-50 font-medium'
                                                 }`}
                                             >
-                                                <td className={`py-4 pr-5 ${isSub ? 'pl-10 sm:pl-12' : 'px-5'}`}>
+                                                <td role="cell" data-label="Kompetensi" data-record-title="true" className={`py-4 pr-5 ${isSub ? 'pl-10 sm:pl-12' : 'px-5'}`}>
                                                     <div className="flex flex-wrap items-center gap-2">
                                                         <span
                                                             className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider ${
@@ -198,16 +198,16 @@ export default function Index({
                                                         </div>}
                                                     </div>
                                                 </td>
-                                            <td className="px-5 py-4 text-sm text-slate-600">
+                                            <td role="cell" data-label="Mata Pelajaran" className="px-5 py-4 text-sm text-slate-600">
                                                 {competency.subject ? `${competency.subject.code} · ${competency.subject.name}` : '-'}
                                             </td>
-                                            <td className="px-5 py-4 text-sm text-slate-600">
+                                            <td role="cell" data-label="Domain" className="px-5 py-4 text-sm text-slate-600">
                                                 {competency.domain}
                                             </td>
-                                            <td className="px-5 py-4 text-sm text-slate-600">
+                                            <td role="cell" data-label="Jenjang" className="px-5 py-4 text-sm text-slate-600">
                                                 Kelas {competency.grade_level}
                                             </td>
-                                            <td className="px-5 py-4 text-sm text-slate-600">
+                                            <td role="cell" data-label="Penggunaan" data-record-wide="true" className="px-5 py-4 text-sm text-slate-600">
                                                 <p>
                                                     {competency.questions_count}{' '}
                                                     soal
@@ -222,7 +222,7 @@ export default function Index({
                                                 )}
                                                 {competency.subject?.code === 'BIND' && competency.question_blueprints.length > 0 && <p className="mt-1 text-xs text-indigo-500">{competency.question_blueprints.length} tipe soal</p>}
                                             </td>
-                                            <td className="px-5 py-4">
+                                            <td role="cell" data-label="Aksi" data-record-wide="true" className="px-5 py-4">
                                                 {competency.can_manage ? (
                                                     <div className="flex justify-end gap-2">
                                                         {!competency.parent && competency.subject?.code !== 'BIND' && (

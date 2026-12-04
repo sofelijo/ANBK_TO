@@ -1,3 +1,4 @@
+import MobileDisclosure from '@/Components/MobileDisclosure';
 import InputError from '@/Components/InputError';
 import Modal from '@/Components/Modal';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
@@ -177,9 +178,9 @@ export default function Index({
         >
             <Head title="Kata Sensor & Respon ASKA" />
 
-            <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 space-y-8">
+            <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 space-y-4 sm:space-y-8">
                 {/* ── Interactive Tester Box ── */}
-                <div className="rounded-2xl border border-indigo-100 bg-gradient-to-r from-indigo-50/80 via-sky-50/50 to-white p-6 shadow-sm">
+                <MobileDisclosure title="Uji respons ASKA"><div className="toa-panel rounded-2xl border border-indigo-100 bg-gradient-to-r from-indigo-50/80 via-sky-50/50 to-white p-6 shadow-sm">
                     <div className="flex items-center gap-3">
                         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white font-bold text-sm">
                             ASKA
@@ -232,7 +233,7 @@ export default function Index({
                             <p className="whitespace-pre-wrap leading-relaxed">{testResult.response}</p>
                         </div>
                     )}
-                </div>
+                </div></MobileDisclosure>
 
                 {/* ── Tabs Navigation ── */}
                 <div className="flex border-b border-slate-200">
@@ -277,7 +278,7 @@ export default function Index({
                             </button>
                         </div>
 
-                        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+                        <div className="toa-panel rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
                             <h3 className="text-sm font-semibold text-slate-700 mb-4">
                                 Kata/Frasa yang Di-Sensor saat Siswa Bertanya
                             </h3>

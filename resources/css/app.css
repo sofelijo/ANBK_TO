@@ -26,6 +26,11 @@
         max-width: 100%;
     }
 
+    /* Keep table columns readable; the enclosing region handles horizontal scroll. */
+    table {
+        overflow-wrap: normal;
+    }
+
     /* Grid children must shrink before their tables and editors can scroll. */
     :where(.grid) > * {
         min-width: 0;
@@ -62,6 +67,183 @@
 }
 
 @layer components {
+    /* Data lists become readable records on phones; desktop keeps table comparison. */
+    @media screen and (max-width: 767px) {
+        .toa-workspace .toa-panel,
+        #modal .toa-panel {
+            padding: 1rem;
+        }
+
+        .toa-workspace .toa-actions > :is(button, a) {
+            min-height: 2.75rem;
+        }
+
+        .toa-workspace .toa-filter-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 0.5rem;
+            padding: 0.75rem;
+        }
+
+        .toa-workspace .toa-filter-grid.toa-filter-inline {
+            padding: 0;
+        }
+
+        .toa-workspace .toa-filter-grid > input,
+        .toa-workspace .toa-filter-grid > .toa-filter-search {
+            grid-column: 1 / -1;
+        }
+
+        .toa-workspace .toa-filter-grid > :is(input, select, label, button, div) {
+            min-width: 0;
+        }
+
+        .toa-workspace .toa-filter-grid :is(input:not([type="checkbox"]):not([type="radio"]), select, button) {
+            min-height: 2.75rem;
+        }
+
+        .toa-workspace .toa-filter-grid > :is(input, select, button),
+        .toa-workspace .toa-filter-grid > label > :is(input, select) {
+            width: 100%;
+            max-width: 100%;
+        }
+
+        .toa-workspace .toa-filter-grid > button:last-child:nth-child(even),
+        .toa-workspace .toa-filter-grid > .toa-filter-actions {
+            grid-column: 1 / -1;
+        }
+
+        .toa-workspace .toa-summary-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 0.5rem;
+        }
+
+        .toa-workspace .toa-summary-grid > :is(div, article) {
+            min-width: 0;
+            padding: 0.75rem;
+        }
+
+        .toa-workspace .toa-summary-grid > :last-child:nth-child(odd):not(:first-child) {
+            grid-column: 1 / -1;
+        }
+
+        .toa-workspace > div[class*="max-w-"] {
+            padding-top: 1rem;
+            padding-bottom: 1.5rem;
+        }
+
+        .toa-record-region {
+            height: auto !important;
+            max-height: none;
+            overflow: visible;
+        }
+
+        .toa-record-table {
+            display: block;
+            width: 100% !important;
+            min-width: 0 !important;
+        }
+
+        .toa-record-table colgroup {
+            display: none;
+        }
+
+        .toa-record-table thead {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            padding: 0;
+            overflow: hidden;
+            clip: rect(0, 0, 0, 0);
+            white-space: nowrap;
+        }
+
+        .toa-record-table tbody {
+            display: grid;
+            gap: 0.75rem;
+            padding: 0.75rem;
+            background: #f8fafc;
+        }
+
+        .toa-record-table tbody > tr {
+            position: relative;
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 0.875rem 1rem;
+            padding: 1rem;
+            border: 1px solid #e2e8f0;
+            border-radius: 0.75rem;
+            background: #fff;
+        }
+
+        .toa-record-table tbody td {
+            display: block;
+            width: auto;
+            min-width: 0 !important;
+            max-width: none;
+            padding: 0 !important;
+            border: 0;
+            text-align: left;
+            white-space: normal;
+            overflow-wrap: anywhere;
+        }
+
+        .toa-record-table td[data-label]::before {
+            content: attr(data-label);
+            display: block;
+            margin-bottom: 0.25rem;
+            color: #475569;
+            font-size: 0.75rem;
+            font-weight: 500;
+            line-height: 1rem;
+        }
+
+        .toa-record-table td[data-record-title],
+        .toa-record-table td[data-record-wide],
+        .toa-record-table td[colspan] {
+            grid-column: 1 / -1;
+        }
+
+        .toa-record-table td[data-record-title] {
+            order: -1;
+            padding-bottom: 0.75rem !important;
+            border-bottom: 1px solid #e2e8f0;
+        }
+
+        .toa-record-table td[data-record-title]::before,
+        .toa-ranked-table td[data-label="Peringkat"]::before {
+            display: none;
+        }
+
+        .toa-ranked-table td[data-label="Peringkat"] {
+            position: absolute;
+            top: 1rem;
+            right: 1rem;
+        }
+
+        .toa-ranked-table td[data-record-title] {
+            padding-right: 3rem !important;
+        }
+
+        .dark .toa-record-table tbody {
+            background: #020617;
+        }
+
+        .dark .toa-record-table tbody > tr {
+            background: #0f172a;
+            border-color: #334155;
+        }
+
+        .dark .toa-record-table td[data-record-title] {
+            border-color: #334155;
+        }
+
+        .dark .toa-record-table td[data-label]::before {
+            color: #94a3b8;
+        }
+    }
+
     .toa-chart {
         --toa-chart-text: #334155;
         --toa-chart-axis: #475569;

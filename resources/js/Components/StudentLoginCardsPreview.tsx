@@ -63,7 +63,12 @@ export default function StudentLoginCardsPreview({ cards, loginUrl, onClose }: {
             .login-card-credentials { display: grid; grid-template-columns: 19mm minmax(0, 1fr); gap: 1mm 2mm; margin-top: 2mm; font-size: 10pt; line-height: 1.2; }
             .login-card-credentials dd { font-family: ui-monospace, monospace; font-weight: 700; white-space: pre-wrap; }
             .login-card-instruction { margin-top: 2mm; font-size: 7pt; line-height: 1.3; }
-            @media screen and (max-width: 720px) { .login-cards-sheet { margin: 16px; } }
+            @media screen and (max-width: 720px) {
+                .login-cards-sheet { width: auto; margin: 16px; }
+                .login-card-row { flex-direction: column; }
+                .student-login-card { flex: none; width: 100%; }
+                .login-cards-toolbar { padding: 16px; }
+            }
             @media print {
                 @page { size: A4 portrait; margin: 10mm; }
                 body.student-login-cards-print-active { overflow: visible !important; margin: 0 !important; background: white !important; }
