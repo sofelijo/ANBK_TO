@@ -45,7 +45,7 @@ class Attempt extends Model
 
     public function student(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'user_id');
+        return $this->belongsTo(User::class, 'user_id')->withTrashed();
     }
 
     public function answers(): HasMany

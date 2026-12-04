@@ -3,11 +3,16 @@
 namespace Tests\Feature;
 
 use App\Enums\UserRole;
+use App\Models\Assessment;
+use App\Models\Attempt;
 use App\Models\School;
+use App\Models\Subject;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -309,6 +314,108 @@ class AdminUserWorkflowTest extends TestCase
             'password_mode' => 'default',
         ])->assertSessionHasErrors('password');
         $this->assertTrue(Hash::check('password', $admin->refresh()->password));
+    }
+
+    public function test_rejection_releases_email_for_registration_with_another_role(): void
+    {
+        [$admin, $teacher] = $this->users();
+        $teacher->update(['is_active' => false, 'approved_at' => null]);
+        $email = $teacher->email;
+
+        $this->actingAs($admin)->patch(route('admin.users.reject', $teacher))
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSoftDeleted($teacher);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'user.rejected', 'auditable_id' => $teacher->id]);
+        $this->actingAs($admin)->get(route('admin.users.index'))
+            ->assertInertia(fn (Assert $page) => $page->where('pendingCount', 0)
+                ->where('users.data', fn ($users) => ! collect($users)->contains('id', $teacher->id)));
+
+        Auth::logout();
+        $this->post('/register', [
+            'name' => 'Pendaftar Ulang', 'email' => $email, 'parent_email' => $email,
+            'password' => 'password123', 'password_confirmation' => 'password123',
+            'npsn' => $admin->school->npsn, 'account_type' => UserRole::Student->value,
+            'student_identifier' => '0012345699', 'grade_level' => 6,
+        ])->assertRedirect(route('login'))->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('users', ['parent_email' => $email, 'role' => 'student', 'deleted_at' => null]);
+    }
+
+    public function test_deletion_releases_identifiers_and_revokes_credentials(): void
+    {
+        [$admin, $teacher] = $this->users();
+        $teacher->update(['student_identifier' => '0012345688']);
+        $email = $teacher->email;
+        DB::table('password_reset_tokens')->insert([
+            'email' => $email, 'token' => 'old-token', 'created_at' => now(),
+        ]);
+        $this->actingAs($admin)->delete(route('admin.users.destroy', $teacher))
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSoftDeleted($teacher);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'user.deleted', 'auditable_id' => $teacher->id]);
+        $this->assertDatabaseMissing('password_reset_tokens', ['email' => $email]);
+        $this->assertDatabaseMissing('users', ['email' => $email]);
+        $this->assertDatabaseMissing('users', ['student_identifier' => '0012345688']);
+        $this->assertDatabaseHas('users', ['id' => $teacher->id, 'is_active' => false]);
+        $this->actingAs($admin)->patch(route('admin.users.approve', $teacher))->assertNotFound();
+
+        $this->actingAs($admin)->post(route('admin.users.store'), [
+            'name' => 'Operator Pengganti', 'email' => $email, 'password' => 'password123',
+            'school_id' => $admin->school_id, 'role' => UserRole::Operator->value,
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('users', ['email' => $email, 'role' => 'operator', 'deleted_at' => null]);
+        Auth::logout();
+        $this->post('/login', ['email' => $email, 'password' => 'password'])
+            ->assertSessionHasErrors();
+        $this->assertGuest();
+    }
+
+    public function test_deletion_keeps_existing_exam_history_accessible(): void
+    {
+        [$admin, $teacher] = $this->users();
+        $student = User::factory()->create(['school_id' => $admin->school_id, 'role' => UserRole::Student]);
+        $subject = Subject::create(['name' => 'Literasi TOA', 'code' => 'literasi-toa']);
+        $assessment = Assessment::create([
+            'created_by' => $teacher->id, 'subject_id' => $subject->id, 'title' => 'Simulasi Adaptif',
+            'grade_level' => 6, 'duration_minutes' => 30, 'status' => 'published',
+        ]);
+        $attempt = Attempt::create([
+            'public_id' => (string) Str::uuid(), 'assessment_id' => $assessment->id,
+            'user_id' => $student->id, 'status' => 'submitted', 'started_at' => now(), 'submitted_at' => now(),
+        ]);
+        foreach ([$teacher, $student] as $user) {
+            $this->actingAs($admin)->delete(route('admin.users.destroy', $user))->assertSessionHasNoErrors();
+        }
+        $this->assertDatabaseHas('attempts', ['id' => $attempt->id, 'user_id' => $student->id]);
+        $this->assertSame($student->name, $attempt->fresh()->student->name);
+        $this->assertSame($teacher->name, $assessment->fresh()->creator->name);
+    }
+
+    public function test_rejection_requires_pending_registration_and_removal_protects_admins(): void
+    {
+        [$admin, $teacher] = $this->users();
+        $this->actingAs($admin)->patch(route('admin.users.reject', $teacher))
+            ->assertSessionHasErrors('user');
+        $this->actingAs($admin)->delete(route('admin.users.destroy', $admin))
+            ->assertSessionHasErrors('user');
+        $otherAdmin = User::factory()->create(['role' => UserRole::Admin]);
+        $this->actingAs($admin)->delete(route('admin.users.destroy', $otherAdmin))
+            ->assertSessionHasErrors('user');
+        $this->assertNotNull($admin->fresh());
+        $this->assertNotNull($teacher->fresh());
+        $this->assertNotNull($otherAdmin->fresh());
+    }
+
+    public function test_non_admins_cannot_reject_or_delete_users(): void
+    {
+        [$admin, $teacher] = $this->users();
+        foreach ([UserRole::Teacher, UserRole::Operator, UserRole::Student] as $role) {
+            $teacher->update(['role' => $role]);
+            $this->actingAs($teacher)->patch(route('admin.users.reject', $admin))->assertForbidden();
+            $this->actingAs($teacher)->delete(route('admin.users.destroy', $admin))->assertForbidden();
+        }
+        Auth::logout();
+        $this->delete(route('admin.users.destroy', $teacher))->assertRedirect(route('login'));
+        $this->patch(route('admin.users.reject', $teacher))->assertRedirect(route('login'));
     }
 
     private function users(): array

@@ -10,6 +10,7 @@ use App\Notifications\ActionNotification;
 use App\Services\AuditLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -18,6 +19,58 @@ use Inertia\Response;
 
 class UserController extends Controller
 {
+    public function reject(Request $request, User $user, AuditLogger $auditLogger): RedirectResponse
+    {
+        return $this->removeAccount($request, $user, $auditLogger, true);
+    }
+
+    public function destroy(Request $request, User $user, AuditLogger $auditLogger): RedirectResponse
+    {
+        return $this->removeAccount($request, $user, $auditLogger, false);
+    }
+
+    private function removeAccount(Request $request, User $user, AuditLogger $auditLogger, bool $reject): RedirectResponse
+    {
+        DB::transaction(function () use ($request, $user, $auditLogger, $reject) {
+            $user = User::query()->lockForUpdate()->findOrFail($user->id);
+
+            if ($user->is($request->user()) || $user->role === UserRole::Admin) {
+                throw ValidationException::withMessages([
+                    'user' => 'Akun sendiri dan akun admin tidak dapat dihapus melalui menu ini.',
+                ]);
+            }
+
+            if ($reject && (! in_array($user->role, [UserRole::Teacher, UserRole::Operator], true) || $user->approved_at !== null || $user->is_active)) {
+                throw ValidationException::withMessages([
+                    'user' => 'Hanya pendaftaran guru atau operator yang menunggu persetujuan yang dapat ditolak.',
+                ]);
+            }
+
+            $auditLogger->log($request, $reject ? 'user.rejected' : 'user.deleted', $user, [
+                'role' => $user->role->value,
+                'email' => $user->email,
+                'student_identifier' => $user->student_identifier,
+            ]);
+            DB::table('password_reset_tokens')->where('email', $user->email)->delete();
+            DB::table('sessions')->where('user_id', $user->id)->delete();
+            DB::table('external_identities')->where('user_id', $user->id)->delete();
+
+            // Release unique registration identifiers while preserving historical foreign keys.
+            $user->forceFill([
+                'email' => 'deleted.'.$user->id.'.'.Str::uuid().'@toa.local',
+                'student_identifier' => null,
+                'is_active' => false,
+                'remember_token' => null,
+                'password' => Str::random(64),
+            ])->save();
+            $user->delete();
+        });
+
+        return back()->with('success', $reject
+            ? 'Pendaftaran ditolak. Email dapat digunakan untuk mendaftar kembali dengan peran yang sesuai.'
+            : 'Akun dihapus. Email dan NIS dapat digunakan untuk mendaftar kembali. Riwayat aktivitas tetap tersimpan.');
+    }
+
     public function resetPassword(Request $request, User $user, AuditLogger $auditLogger): RedirectResponse
     {
         if ($user->is($request->user())) {

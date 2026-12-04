@@ -276,6 +276,8 @@ App\Models\User::updateOrCreate(
 
 Ketik `exit` untuk keluar. Admin kemudian dapat menyetujui akun guru melalui menu **Pengguna**.
 
+Menu **Pengguna** juga menyediakan **Tolak** untuk pendaftaran guru/operator yang menunggu dan **Hapus** untuk akun selain admin. Setelah konfirmasi, akun dikeluarkan dari daftar pengguna dan aksesnya dicabut; email/NIS dapat digunakan untuk mendaftar ulang dengan peran yang sesuai. Riwayat ujian, soal, dan aktivitas tetap tersimpan melalui arsip akun. Akun sendiri dan akun admin tidak dapat dihapus melalui menu ini.
+
 ### 9. Smoke test
 
 ```bash

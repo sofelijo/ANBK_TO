@@ -38,6 +38,21 @@ export default function Index({ users, filters, schools, pendingCount }: Props) 
     const [roleFilter, setRoleFilter] = useState(filters.role || '');
     const [statusFilter, setStatusFilter] = useState(filters.status || '');
     const { auth } = usePage<PageProps>().props;
+    const [removal, setRemoval] = useState<{ user: User; action: 'reject' | 'destroy' } | null>(null);
+    const removalForm = useForm({});
+    const closeRemoval = () => {
+        if (removalForm.processing) return;
+        setRemoval(null);
+        removalForm.clearErrors();
+    };
+    const submitRemoval = (event: FormEvent) => {
+        event.preventDefault();
+        if (!removal) return;
+        const options = { preserveScroll: true, onSuccess: () => setRemoval(null) };
+        const url = route(`admin.users.${removal.action}`, removal.user.id);
+        if (removal.action === 'reject') removalForm.patch(url, options);
+        else removalForm.delete(url, options);
+    };
     const [resetUser, setResetUser] = useState<User | null>(null);
     const passwordForm = useForm({
         password_mode: 'default',
@@ -116,13 +131,45 @@ export default function Index({ users, filters, schools, pendingCount }: Props) 
                             {users.data.map((user) => {
                                 const pending = (user.role === 'teacher' || user.role === 'operator') && !user.is_active && !user.approved_at;
 
-                                return <div key={user.id} className={`flex flex-col justify-between gap-3 p-5 xl:flex-row xl:items-center ${pending ? 'bg-amber-50/60' : ''}`}><div><div className="flex flex-wrap items-center gap-2"><p className="font-semibold text-slate-900">{user.name}</p><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${pending ? 'bg-amber-100 text-amber-800' : user.is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>{pending ? 'menunggu persetujuan' : user.is_active ? 'aktif' : 'nonaktif'}</span></div><p className="mt-1 text-sm text-slate-500">{user.email} · {roleLabels[user.role]}{user.grade_level ? ` · kelas ${user.grade_level}` : ''}{user.school ? ` · ${user.school.name} (${user.school.npsn})` : ''}</p></div><div className="flex shrink-0 flex-wrap items-center gap-2">{user.id !== auth.user.id && <button type="button" onClick={() => { passwordForm.reset(); passwordForm.clearErrors(); setResetUser(user); }} className="rounded-lg border border-amber-300 px-3 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-50">Reset Password</button>}{pending ? <button onClick={() => router.patch(route('admin.users.approve', user.id), {}, { preserveScroll: true })} className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500">Setujui {roleLabels[user.role]}</button> : <button onClick={() => router.patch(route('admin.users.toggle-active', user.id), {}, { preserveScroll: true })} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700">{user.is_active ? 'Nonaktifkan' : 'Aktifkan'}</button>}</div></div>;
+                                return (
+                                    <div key={user.id} className={`flex flex-col justify-between gap-3 p-5 xl:flex-row xl:items-center ${pending ? 'bg-amber-50/60' : ''}`}>
+                                        <div className="min-w-0">
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <p className="font-semibold text-slate-900">{user.name}</p>
+                                                <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${pending ? 'bg-amber-100 text-amber-800' : user.is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>{pending ? 'menunggu persetujuan' : user.is_active ? 'aktif' : 'nonaktif'}</span>
+                                            </div>
+                                            <p className="mt-1 break-words text-sm text-slate-500">{user.email} · {roleLabels[user.role]}{user.grade_level ? ` · kelas ${user.grade_level}` : ''}{user.school ? ` · ${user.school.name} (${user.school.npsn})` : ''}</p>
+                                        </div>
+                                        <div className="flex shrink-0 flex-wrap items-center gap-2 xl:max-w-xs xl:justify-end">
+                                            {user.id !== auth.user.id && <button type="button" onClick={() => { passwordForm.reset(); passwordForm.clearErrors(); setResetUser(user); }} className="rounded-lg border border-amber-300 px-3 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-50">Reset Password</button>}
+                                            {pending
+                                                ? <button onClick={() => router.patch(route('admin.users.approve', user.id), {}, { preserveScroll: true })} className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500">Setujui {roleLabels[user.role]}</button>
+                                                : <button onClick={() => router.patch(route('admin.users.toggle-active', user.id), {}, { preserveScroll: true })} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700">{user.is_active ? 'Nonaktifkan' : 'Aktifkan'}</button>}
+                                            {user.id !== auth.user.id && user.role !== 'admin' && <>
+                                                {pending && <button type="button" onClick={() => { removalForm.clearErrors(); setRemoval({ user, action: 'reject' }); }} className="rounded-lg border border-rose-300 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50">Tolak</button>}
+                                                <button type="button" onClick={() => { removalForm.clearErrors(); setRemoval({ user, action: 'destroy' }); }} className="rounded-lg bg-rose-600 px-3 py-2 text-xs font-semibold text-white hover:bg-rose-500">Hapus</button>
+                                            </>}
+                                        </div>
+                                    </div>
+                                );
                             })}
                         </div>
                     </div>
                     <div className="mt-4 flex flex-wrap gap-2">{users.links.map((link, index) => <button key={index} disabled={!link.url} onClick={() => link.url && router.get(link.url)} className={`rounded-lg border px-3 py-2 text-sm ${link.active ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-200 bg-white text-slate-600'} disabled:opacity-40`} dangerouslySetInnerHTML={{ __html: link.label }} />)}</div>
                 </div>
             </div>
+            <Modal show={removal !== null} maxWidth="md" onClose={closeRemoval} closeable={!removalForm.processing}>
+                <form onSubmit={submitRemoval} className="p-6">
+                    <DialogTitle className="text-lg font-semibold text-slate-900">{removal?.action === 'reject' ? 'Tolak pendaftaran?' : 'Hapus akun pengguna?'}</DialogTitle>
+                    <p className="mt-3 text-sm text-slate-600"><strong>{removal?.user.name}</strong> ({removal?.user.email}) akan dihapus dari daftar pengguna dan tidak dapat login. Email dan NIS dapat digunakan untuk mendaftar kembali dengan peran yang sesuai. Riwayat aktivitas tetap tersimpan.</p>
+                    <p className="mt-3 text-sm text-slate-600">Akun ini tidak dapat dipulihkan melalui menu pengguna.</p>
+                    {Object.values(removalForm.errors).map((message, index) => <InputError key={index} message={String(message)} className="mt-3" />)}
+                    <div className="mt-6 flex justify-end gap-3">
+                        <button type="button" disabled={removalForm.processing} onClick={closeRemoval} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50">Batal</button>
+                        <button type="submit" disabled={removalForm.processing} className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{removalForm.processing ? 'Memproses...' : removal?.action === 'reject' ? 'Ya, tolak pendaftaran' : 'Ya, hapus akun'}</button>
+                    </div>
+                </form>
+            </Modal>
             <Modal show={resetUser !== null} maxWidth="md" onClose={closePasswordReset} closeable={!passwordForm.processing}>
                 <form onSubmit={submitPasswordReset} className="p-6">
                     <DialogTitle className="text-lg font-semibold text-slate-900">Reset Password</DialogTitle>

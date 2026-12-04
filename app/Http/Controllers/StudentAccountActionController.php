@@ -61,7 +61,7 @@ class StudentAccountActionController extends Controller
                 $student->save();
                 $audit->log($request, 'student.account.'.$data['action'], $student, ['school_id' => $student->school_id, 'before' => $before, 'after' => $student->only(['name', 'student_identifier', 'parent_email', 'is_active'])]);
                 if ($data['action'] === 'delete') {
-                    $student->delete();
+                    $student->forceDelete();
                 }
             }
         });

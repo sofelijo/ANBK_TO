@@ -24,6 +24,6 @@ class QuestionVerification extends Model
 
     public function verifier(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'verifier_id');
+        return $this->belongsTo(User::class, 'verifier_id')->withTrashed();
     }
 }
