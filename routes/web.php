@@ -192,6 +192,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::patch('/admin/verification-setting', [VerificationSettingController::class, 'update'])->name('admin.verification-setting.update');
         Route::get('/admin/users', [AdminUserController::class, 'index'])->name('admin.users.index');
         Route::post('/admin/users', [AdminUserController::class, 'store'])->name('admin.users.store');
+        Route::patch('/admin/users/{user}', [AdminUserController::class, 'update'])->name('admin.users.update');
         Route::patch('/admin/users/{user}/reset-password', [AdminUserController::class, 'resetPassword'])->name('admin.users.reset-password');
         Route::delete('/admin/users/{user}', [AdminUserController::class, 'destroy'])->name('admin.users.destroy');
         Route::patch('/admin/users/{user}/reject', [AdminUserController::class, 'reject'])->name('admin.users.reject');

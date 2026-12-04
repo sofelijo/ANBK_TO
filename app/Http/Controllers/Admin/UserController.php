@@ -71,6 +71,61 @@ class UserController extends Controller
             : 'Akun dihapus. Email dan NIS dapat digunakan untuk mendaftar kembali. Riwayat aktivitas tetap tersimpan.');
     }
 
+    public function update(Request $request, User $user, AuditLogger $auditLogger): RedirectResponse
+    {
+        DB::transaction(function () use ($request, $user, $auditLogger) {
+            $user = User::query()->lockForUpdate()->findOrFail($user->id);
+            $isAdmin = $user->role === UserRole::Admin;
+            $isStudent = $request->string('role')->toString() === UserRole::Student->value;
+            $data = $request->validate([
+                'name' => ['required', 'string', 'max:255'],
+                'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
+                'school_id' => [$isAdmin ? 'nullable' : 'required', 'integer', Rule::exists('schools', 'id')],
+                'role' => ['required', Rule::in($isAdmin ? [UserRole::Admin->value] : [
+                    UserRole::Teacher->value, UserRole::Operator->value, UserRole::Student->value,
+                ])],
+                'parent_email' => [Rule::excludeIf(! $isStudent), 'nullable', 'email', 'max:255'],
+                'student_identifier' => [
+                    Rule::excludeIf(! $isStudent), Rule::requiredIf($isStudent),
+                    'string', 'max:100', Rule::unique('users', 'student_identifier')->ignore($user->id),
+                ],
+                'grade_level' => [Rule::excludeIf(! $isStudent), Rule::requiredIf($isStudent), 'integer', Rule::in([6, 9, 12])],
+            ]);
+            $fields = ['name', 'email', 'school_id', 'role', 'parent_email', 'student_identifier', 'grade_level'];
+            $before = $user->only($fields);
+            $user->fill([
+                'name' => $data['name'],
+                'email' => $data['email'],
+                'school_id' => $data['school_id'] ?? null,
+                'role' => $data['role'],
+                'parent_email' => $isStudent ? ($data['parent_email'] ?? null) : null,
+                'student_identifier' => $isStudent ? $data['student_identifier'] : null,
+                'grade_level' => $isStudent ? $data['grade_level'] : null,
+            ]);
+
+            if ($user->isDirty('email')) {
+                DB::table('password_reset_tokens')->where('email', $before['email'])->delete();
+                $user->email_verified_at = null;
+            }
+            if ($user->isDirty(['role', 'school_id'])) {
+                DB::table('external_identities')->where('user_id', $user->id)->delete();
+            }
+            if ($user->isDirty(['email', 'role', 'school_id', 'student_identifier'])) {
+                $user->forceFill([
+                    'remember_token' => Str::random(60),
+                    'student_session_version' => (int) $user->student_session_version + 1,
+                ]);
+                DB::table('sessions')->where('user_id', $user->id)
+                    ->when($user->is($request->user()), fn ($query) => $query->where('id', '!=', $request->session()->getId()))
+                    ->delete();
+            }
+            $user->save();
+            $auditLogger->log($request, 'user.updated', $user, ['before' => $before, 'after' => $user->only($fields)]);
+        });
+
+        return back()->with('success', 'Data pengguna berhasil diperbarui.');
+    }
+
     public function resetPassword(Request $request, User $user, AuditLogger $auditLogger): RedirectResponse
     {
         if ($user->is($request->user())) {

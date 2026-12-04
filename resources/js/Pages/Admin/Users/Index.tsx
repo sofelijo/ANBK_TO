@@ -10,6 +10,8 @@ type User = {
     id: number;
     name: string;
     email: string;
+    parent_email?: string | null;
+    school_id?: number | null;
     role: 'admin' | 'operator' | 'teacher' | 'student';
     student_identifier?: string;
     grade_level?: number;
@@ -38,6 +40,33 @@ export default function Index({ users, filters, schools, pendingCount }: Props) 
     const [roleFilter, setRoleFilter] = useState(filters.role || '');
     const [statusFilter, setStatusFilter] = useState(filters.status || '');
     const { auth } = usePage<PageProps>().props;
+    const [editUser, setEditUser] = useState<User | null>(null);
+    const editForm = useForm({
+        name: '', email: '', parent_email: '', school_id: '', role: 'student', student_identifier: '', grade_level: '6',
+    });
+    const openEdit = (user: User) => {
+        editForm.clearErrors();
+        editForm.setData({
+            name: user.name, email: user.email, parent_email: user.parent_email || '',
+            school_id: user.school_id ? String(user.school_id) : '', role: user.role,
+            student_identifier: user.student_identifier || '', grade_level: String(user.grade_level || 6),
+        });
+        setEditUser(user);
+    };
+    const closeEdit = () => {
+        if (editForm.processing) return;
+        setEditUser(null);
+        editForm.reset();
+        editForm.clearErrors();
+    };
+    const submitEdit = (event: FormEvent) => {
+        event.preventDefault();
+        if (!editUser) return;
+        editForm.patch(route('admin.users.update', editUser.id), {
+            preserveScroll: true,
+            onSuccess: () => { setEditUser(null); editForm.reset(); editForm.clearErrors(); },
+        });
+    };
     const [removal, setRemoval] = useState<{ user: User; action: 'reject' | 'destroy' } | null>(null);
     const removalForm = useForm({});
     const closeRemoval = () => {
@@ -141,6 +170,7 @@ export default function Index({ users, filters, schools, pendingCount }: Props) 
                                             <p className="mt-1 break-words text-sm text-slate-500">{user.email} · {roleLabels[user.role]}{user.grade_level ? ` · kelas ${user.grade_level}` : ''}{user.school ? ` · ${user.school.name} (${user.school.npsn})` : ''}</p>
                                         </div>
                                         <div className="flex shrink-0 flex-wrap items-center gap-2 xl:max-w-xs xl:justify-end">
+                                            <button type="button" onClick={() => openEdit(user)} className="rounded-lg border border-blue-300 px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50">Edit</button>
                                             {user.id !== auth.user.id && <button type="button" onClick={() => { passwordForm.reset(); passwordForm.clearErrors(); setResetUser(user); }} className="rounded-lg border border-amber-300 px-3 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-50">Reset Password</button>}
                                             {pending
                                                 ? <button onClick={() => router.patch(route('admin.users.approve', user.id), {}, { preserveScroll: true })} className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500">Setujui {roleLabels[user.role]}</button>
@@ -158,6 +188,55 @@ export default function Index({ users, filters, schools, pendingCount }: Props) 
                     <div className="mt-4 flex flex-wrap gap-2">{users.links.map((link, index) => <button key={index} disabled={!link.url} onClick={() => link.url && router.get(link.url)} className={`rounded-lg border px-3 py-2 text-sm ${link.active ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-200 bg-white text-slate-600'} disabled:opacity-40`} dangerouslySetInnerHTML={{ __html: link.label }} />)}</div>
                 </div>
             </div>
+            <Modal show={editUser !== null} maxWidth="lg" onClose={closeEdit} closeable={!editForm.processing}>
+                <form onSubmit={submitEdit} className="p-6">
+                    <DialogTitle className="text-lg font-semibold text-slate-900">Edit pengguna</DialogTitle>
+                    <p className="mt-2 text-sm text-slate-600">Perbarui data {editUser?.name}.</p>
+                    <fieldset disabled={editForm.processing} className="mt-5 space-y-4">
+                        <label className="block text-sm font-medium text-slate-700">Nama
+                            <input required maxLength={255} value={editForm.data.name} onChange={(event) => editForm.setData('name', event.target.value)} className="mt-1 block w-full rounded-lg border-slate-300" />
+                            <InputError message={editForm.errors.name} />
+                        </label>
+                        <label className="block text-sm font-medium text-slate-700">Email
+                            <input type="email" required maxLength={255} value={editForm.data.email} onChange={(event) => editForm.setData('email', event.target.value)} className="mt-1 block w-full rounded-lg border-slate-300" />
+                            <InputError message={editForm.errors.email} />
+                        </label>
+                        <label className="block text-sm font-medium text-slate-700">Sekolah
+                            <select required={editUser?.role !== 'admin'} value={editForm.data.school_id} onChange={(event) => editForm.setData('school_id', event.target.value)} className="mt-1 block w-full rounded-lg border-slate-300">
+                                <option value="">{editUser?.role === 'admin' ? 'Tanpa sekolah' : 'Pilih sekolah'}</option>
+                                {schools.map((school) => <option key={school.id} value={school.id}>{school.name} ({school.npsn})</option>)}
+                            </select>
+                            <InputError message={editForm.errors.school_id} />
+                        </label>
+                        <label className="block text-sm font-medium text-slate-700">Peran
+                            <select disabled={editUser?.role === 'admin'} value={editForm.data.role} onChange={(event) => editForm.setData('role', event.target.value)} className="mt-1 block w-full rounded-lg border-slate-300 disabled:bg-slate-100">
+                                {editUser?.role === 'admin' ? <option value="admin">Admin</option> : <><option value="student">Murid</option><option value="teacher">Guru</option><option value="operator">Operator Sekolah</option></>}
+                            </select>
+                            <InputError message={editForm.errors.role} />
+                        </label>
+                        {editForm.data.role === 'student' && <>
+                            <label className="block text-sm font-medium text-slate-700">Nomor peserta / NIS
+                                <input required maxLength={100} value={editForm.data.student_identifier} onChange={(event) => editForm.setData('student_identifier', event.target.value)} className="mt-1 block w-full rounded-lg border-slate-300" />
+                                <InputError message={editForm.errors.student_identifier} />
+                            </label>
+                            <label className="block text-sm font-medium text-slate-700">Kelas
+                                <select value={editForm.data.grade_level} onChange={(event) => editForm.setData('grade_level', event.target.value)} className="mt-1 block w-full rounded-lg border-slate-300"><option value="6">Kelas 6</option><option value="9">Kelas 9</option><option value="12">Kelas 12</option></select>
+                                <InputError message={editForm.errors.grade_level} />
+                            </label>
+                            <label className="block text-sm font-medium text-slate-700">Email orang tua
+                                <input type="email" maxLength={255} value={editForm.data.parent_email} onChange={(event) => editForm.setData('parent_email', event.target.value)} className="mt-1 block w-full rounded-lg border-slate-300" />
+                                <InputError message={editForm.errors.parent_email} />
+                            </label>
+                        </>}
+                    </fieldset>
+                    {editUser?.role === 'operator' && <p className="mt-4 text-sm text-slate-500">Nama dan email operator dapat diperbarui kembali saat login melalui Admin Sudin. Perubahan peran atau sekolah akan memutus kaitan SSO lama.</p>}
+                    <p className="mt-4 text-sm text-slate-500">Password dan status persetujuan tetap. {editUser?.id === auth.user.id ? 'Ganti kata sandi akun sendiri melalui Profil.' : 'Gunakan Reset Password untuk mengganti kata sandi.'}</p>
+                    <div className="mt-6 flex justify-end gap-3">
+                        <button type="button" disabled={editForm.processing} onClick={closeEdit} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50">Batal</button>
+                        <button type="submit" disabled={editForm.processing} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-500 disabled:opacity-50">{editForm.processing ? 'Menyimpan...' : 'Simpan perubahan'}</button>
+                    </div>
+                </form>
+            </Modal>
             <Modal show={removal !== null} maxWidth="md" onClose={closeRemoval} closeable={!removalForm.processing}>
                 <form onSubmit={submitRemoval} className="p-6">
                     <DialogTitle className="text-lg font-semibold text-slate-900">{removal?.action === 'reject' ? 'Tolak pendaftaran?' : 'Hapus akun pengguna?'}</DialogTitle>

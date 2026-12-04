@@ -276,6 +276,8 @@ App\Models\User::updateOrCreate(
 
 Ketik `exit` untuk keluar. Admin kemudian dapat menyetujui akun guru melalui menu **Pengguna**.
 
+Tombol **Edit** pada menu **Pengguna** dapat mengubah nama, email, sekolah, dan peran; untuk murid tersedia NIS, kelas, dan email orang tua. Peran akun admin tetap dilindungi. Edit tidak mengubah password atau status persetujuan. Perubahan peran/sekolah memutus kaitan SSO lama; nama dan email operator dapat tersinkron ulang saat login Admin Sudin.
+
 Menu **Pengguna** juga menyediakan **Tolak** untuk pendaftaran guru/operator yang menunggu dan **Hapus** untuk akun selain admin. Setelah konfirmasi, akun dikeluarkan dari daftar pengguna dan aksesnya dicabut; email/NIS dapat digunakan untuk mendaftar ulang dengan peran yang sesuai. Riwayat ujian, soal, dan aktivitas tetap tersimpan melalui arsip akun. Akun sendiri dan akun admin tidak dapat dihapus melalui menu ini.
 
 ### 9. Smoke test
