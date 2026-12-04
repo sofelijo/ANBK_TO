@@ -1,3 +1,4 @@
+import StudentLoginAccessControl from '@/Components/StudentLoginAccessControl';
 import StudentAccountActions from '@/Components/StudentAccountActions';
 import StudentLoginCardsButton from '@/Components/StudentLoginCardsButton';
 import InputError from '@/Components/InputError';
@@ -18,6 +19,9 @@ type Student = {
     completed_attempts_count: number;
     last_login_at?: string;
     registered_at: string;
+    student_login_restricted: boolean;
+    student_login_schedule_id: number | null;
+    login_schedule_label: string | null;
     school?: { id: number; name: string; npsn: string; grade_level?: number | null };
 };
 
@@ -25,6 +29,8 @@ type Props = {
     school?: { id: number; name: string; npsn: string; grade_level?: number | null };
     schools: { id: number; name: string; npsn: string; grade_level?: number | null }[];
     canChooseSchool: boolean;
+    canManageLoginAccess: boolean;
+    loginSchedules: { id: number; school_npsn: string; grade_level: number; label: string }[];
     studentTemplateUrl: string;
     selectionStudents?: SelectedStudent[];
     students: {
@@ -41,7 +47,7 @@ type Props = {
 
 type SelectedStudent = Pick<Student, 'id' | 'name' | 'nisn' | 'parent_email' | 'attempts_count'>;
 
-export default function Index({ school, schools, canChooseSchool, studentTemplateUrl, students, filters, summary, importResult }: Props) {
+export default function Index({ school, schools, canChooseSchool, canManageLoginAccess, loginSchedules, studentTemplateUrl, students, filters, summary, importResult }: Props) {
     const [selectedStudents, setSelectedStudents] = useState<SelectedStudent[]>([]);
     const [selectingAll, setSelectingAll] = useState(false);
     const [selectionError, setSelectionError] = useState('');
@@ -127,6 +133,7 @@ export default function Index({ school, schools, canChooseSchool, studentTemplat
                 </section>}
 
                 <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+                    <p className="border-b bg-indigo-50 px-5 py-3 text-sm text-indigo-900">Akses login: pilih Bebas login atau satu sesi sekolah per siswa. Untuk akses terbatas, siswa hanya bisa masuk dan menggunakan akun selama sesi pilihannya berlangsung. Semua waktu menggunakan WIB.</p>
                     <div className="space-y-3 border-b p-4">
                         <form onSubmit={filter} role="search" aria-label="Pencarian siswa" className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
                             {canChooseSchool && <select aria-label="Filter sekolah" value={schoolId} onChange={(event) => setSchoolId(event.target.value)} className="rounded-lg border-slate-300 text-sm"><option value="">Semua sekolah</option>{schools.map((option) => <option key={option.id} value={option.id}>{option.name} ({option.npsn})</option>)}</select>}
@@ -145,9 +152,9 @@ export default function Index({ school, schools, canChooseSchool, studentTemplat
                         <p role="status" className="text-xs text-slate-600">{selectedStudents.length} siswa dipilih. Pilih semua mencakup seluruh halaman sesuai filter yang diterapkan.</p>
                         <InputError message={selectionError} />
                     </div>
-                    {students.data.length === 0 ? <p className="p-10 text-center text-sm text-slate-500">Belum ada siswa yang sesuai filter.</p> : <div className="overflow-x-auto"><table className="min-w-full divide-y divide-slate-200 text-sm"><thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-5 py-3">Siswa</th><th className="px-5 py-3">Kelas</th><th className="px-5 py-3">Status</th><th className="px-5 py-3">Try Out</th><th className="px-5 py-3">Login terakhir</th><th className="px-5 py-3">Terdaftar</th><th className="px-5 py-3">Aksi</th></tr></thead><tbody className="divide-y divide-slate-100">{students.data.map((student) => {
+                    {students.data.length === 0 ? <p className="p-10 text-center text-sm text-slate-500">Belum ada siswa yang sesuai filter.</p> : <div className="overflow-x-auto"><table className="min-w-full divide-y divide-slate-200 text-sm"><thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-5 py-3">Siswa</th><th className="px-5 py-3">Kelas</th><th className="px-5 py-3">Status</th><th className="px-5 py-3">Try Out</th><th className="px-5 py-3">Akses login</th><th className="px-5 py-3">Login terakhir</th><th className="px-5 py-3">Terdaftar</th><th className="px-5 py-3">Aksi</th></tr></thead><tbody className="divide-y divide-slate-100">{students.data.map((student) => {
                         const pending = !student.is_active && !student.approved_at;
-                        return <tr key={student.id} className={pending ? 'bg-amber-50/50' : ''}><td className="px-5 py-4"><label className="flex items-center gap-2 font-semibold text-slate-900"><input type="checkbox" aria-label={`Pilih ${student.name}`} checked={selected.includes(student.id)} disabled={selectingAll} onChange={event => setSelectedStudents(items => event.target.checked ? [...items.filter(item => item.id !== student.id), student] : items.filter(item => item.id !== student.id))} />{student.name}</label><p className="mt-1 font-mono text-xs text-slate-500">NISN {student.nisn || '-'}</p><p className="mt-1 text-xs text-slate-500">Email orang tua: {student.parent_email || '-'}</p>{canChooseSchool && student.school && <p className="mt-1 text-xs font-medium text-indigo-600">{student.school.name} · {student.school.npsn}</p>}</td><td className="px-5 py-4 text-slate-700">{student.grade_level ? `Kelas ${student.grade_level}` : '-'}</td><td className="px-5 py-4"><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${pending ? 'bg-amber-100 text-amber-800' : student.is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>{pending ? 'Menunggu persetujuan' : student.is_active ? 'Aktif' : 'Nonaktif'}</span></td><td className="px-5 py-4 text-slate-700">{student.completed_attempts_count} selesai<br /><span className="text-xs text-slate-500">{student.attempts_count} total</span></td><td className="px-5 py-4 text-slate-600">{formatDate(student.last_login_at)}</td><td className="px-5 py-4 text-slate-600">{formatDate(student.registered_at)}</td><td className="space-y-2 px-5 py-4"><StudentAccountActions students={[student]} />{pending && <button type="button" onClick={() => router.patch(route('school.students.approve', student.id), {}, { preserveScroll: true })} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-500">Setujui Murid</button>}</td></tr>;
+                        return <tr key={student.id} className={pending ? 'bg-amber-50/50' : ''}><td className="px-5 py-4"><label className="flex items-center gap-2 font-semibold text-slate-900"><input type="checkbox" aria-label={`Pilih ${student.name}`} checked={selected.includes(student.id)} disabled={selectingAll} onChange={event => setSelectedStudents(items => event.target.checked ? [...items.filter(item => item.id !== student.id), student] : items.filter(item => item.id !== student.id))} />{student.name}</label><p className="mt-1 font-mono text-xs text-slate-500">NISN {student.nisn || '-'}</p><p className="mt-1 text-xs text-slate-500">Email orang tua: {student.parent_email || '-'}</p>{canChooseSchool && student.school && <p className="mt-1 text-xs font-medium text-indigo-600">{student.school.name} · {student.school.npsn}</p>}</td><td className="px-5 py-4 text-slate-700">{student.grade_level ? `Kelas ${student.grade_level}` : '-'}</td><td className="px-5 py-4"><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${pending ? 'bg-amber-100 text-amber-800' : student.is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>{pending ? 'Menunggu persetujuan' : student.is_active ? 'Aktif' : 'Nonaktif'}</span></td><td className="px-5 py-4 text-slate-700">{student.completed_attempts_count} selesai<br /><span className="text-xs text-slate-500">{student.attempts_count} total</span></td><td className="px-5 py-4"><StudentLoginAccessControl student={student} schedules={loginSchedules.filter(schedule => schedule.school_npsn === student.school?.npsn && schedule.grade_level === student.grade_level)} canManage={canManageLoginAccess} /></td><td className="px-5 py-4 text-slate-600">{formatDate(student.last_login_at)}</td><td className="px-5 py-4 text-slate-600">{formatDate(student.registered_at)}</td><td className="space-y-2 px-5 py-4"><StudentAccountActions students={[student]} />{pending && <button type="button" onClick={() => router.patch(route('school.students.approve', student.id), {}, { preserveScroll: true })} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-500">Setujui Murid</button>}</td></tr>;
                     })}</tbody></table></div>}
                 </section>
 

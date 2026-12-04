@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\StudentLoginRequest;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\StudentLoginAccess;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
@@ -59,6 +60,10 @@ class StudentAccessController extends Controller
             && (! $request->filled('password') || ! Hash::check($request->string('password')->toString(), $student->password))) {
             $request->recordFailedAttempt();
             throw ValidationException::withMessages(['password' => 'Password siswa belum diisi atau tidak sesuai. Gunakan password dari operator sekolah.']);
+        }
+
+        if ($message = app(StudentLoginAccess::class)->denialMessage($student)) {
+            throw ValidationException::withMessages(['nisn' => $message]);
         }
 
         Auth::login($student);

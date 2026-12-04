@@ -4,6 +4,7 @@ namespace App\Http\Requests\Auth;
 
 use App\Enums\UserRole;
 use App\Models\User;
+use App\Services\StudentLoginAccess;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -79,6 +80,10 @@ class LoginRequest extends FormRequest
                 default => 'Akun Anda sedang dinonaktifkan. Hubungi admin sekolah.',
             };
 
+            throw ValidationException::withMessages(['email' => $message]);
+        }
+
+        if ($message = app(StudentLoginAccess::class)->denialMessage($user)) {
             throw ValidationException::withMessages(['email' => $message]);
         }
 

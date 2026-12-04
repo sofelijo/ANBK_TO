@@ -29,6 +29,7 @@ AI hanya digunakan untuk pembuatan konten, review, chatbot belajar, dan ringkasa
 
 - Multi-sekolah berdasarkan NPSN. Nama sementara dan kecamatan yang belum terisi dilengkapi dari direktori Admin Sudin saat pendaftaran dan setiap jam. Admin dapat mencoba ulang dari halaman Kecamatan Sekolah. Pencocokan memakai NPSN persis; data yang sudah diisi tidak ditimpa, dan gangguan sumber tidak menghapus data. Jalankan `php artisan schools:sync-admin-directory` untuk melengkapi data lama tanpa menunggu operator login SSO.
 - Login siswa menggunakan NISN; akun baru dari operator memakai password yang ditentukan saat pembuatan akun. Akun siswa lama tetap kompatibel.
+- Kolom **Akses login** pada Data Siswa memungkinkan operator memilih **Bebas login** atau satu sesi sekolah tertentu per siswa (paket, kelas, tanggal, dan jam WIB). Bawaan akun lama dan baru tetap bebas login. Pembatasan berlaku pada login NISN/email serta sesi yang sudah aktif; akses berakhir saat sesi pilihan selesai. Sesi lain tidak membuka akses. Jika sesi dibatalkan/dihapus, siswa tetap dibatasi sampai operator memilih sesi baru atau mengembalikan akses bebas.
 - Registrasi guru dengan persetujuan admin sekolah.
 - Lima peran terpisah: admin, sub admin, operator sekolah, guru, dan siswa. Sub Admin dapat membaca data admin lintas sekolah; perubahan data ditolak secara bawaan. Operator mengelola data sekolah, melihat data siswa sesuai NPSN, serta mengklaim jadwal try out.
 - CRUD mata pelajaran dengan alur klasifikasi `Mata Pelajaran → Kompetensi → Soal`.

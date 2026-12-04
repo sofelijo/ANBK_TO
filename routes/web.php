@@ -165,6 +165,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/school/students/template', [SchoolStudentController::class, 'template'])->name('school.students.template');
         Route::post('/school/students/import', [SchoolStudentController::class, 'import'])->name('school.students.import');
         Route::patch('/school/students/{student}/approve', [SchoolStudentController::class, 'approve'])->name('school.students.approve');
+        Route::patch('/school/students/{student}/login-access', [SchoolStudentController::class, 'updateLoginAccess'])->name('school.students.login-access.update');
     });
 
     Route::middleware('role:admin')->group(function () {

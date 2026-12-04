@@ -15,7 +15,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
-#[Fillable(['school_id', 'name', 'email', 'parent_email', 'password', 'role', 'student_identifier', 'student_password_required', 'grade_level', 'email_verified_at', 'is_active', 'approved_at', 'approved_by', 'last_login_at'])]
+#[Fillable(['school_id', 'name', 'email', 'parent_email', 'password', 'role', 'student_identifier', 'student_password_required', 'student_login_restricted', 'student_login_schedule_id', 'grade_level', 'email_verified_at', 'is_active', 'approved_at', 'approved_by', 'last_login_at'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
 {
@@ -43,6 +43,8 @@ class User extends Authenticatable
             'grade_level' => 'integer',
             'is_active' => 'boolean',
             'student_password_required' => 'boolean',
+            'student_login_restricted' => 'boolean',
+            'student_login_schedule_id' => 'integer',
             'approved_at' => 'datetime',
             'last_login_at' => 'datetime',
         ];
@@ -51,6 +53,11 @@ class User extends Authenticatable
     public function school(): BelongsTo
     {
         return $this->belongsTo(School::class);
+    }
+
+    public function loginSchedule(): BelongsTo
+    {
+        return $this->belongsTo(AssessmentSchedule::class, 'student_login_schedule_id');
     }
 
     public function authoredQuestions(): HasMany

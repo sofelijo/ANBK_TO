@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\AssessmentStatus;
 use App\Enums\UserRole;
+use App\Models\AssessmentSchedule;
 use App\Models\School;
 use App\Models\User;
 use App\Notifications\ActionNotification;
@@ -11,6 +13,7 @@ use App\Services\SchoolStudentImport;
 use App\Services\SchoolStudentProvisioner;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -56,7 +59,7 @@ class SchoolStudentController extends Controller
                 'attempts',
                 'attempts as completed_attempts_count' => fn ($query) => $query->where('status', 'submitted'),
             ])
-            ->with('school:id,name,npsn')
+            ->with(['school:id,name,npsn', 'loginSchedule.assessment:id,title,grade_level'])
             ->orderBy('grade_level')
             ->orderBy('name')
             ->paginate(25)
@@ -72,6 +75,9 @@ class SchoolStudentController extends Controller
                 'attempts_count' => $student->attempts_count,
                 'completed_attempts_count' => $student->completed_attempts_count,
                 'last_login_at' => $student->last_login_at,
+                'student_login_restricted' => $student->student_login_restricted,
+                'student_login_schedule_id' => $student->student_login_schedule_id,
+                'login_schedule_label' => $student->loginSchedule ? $this->loginScheduleLabel($student->loginSchedule) : null,
                 'registered_at' => $student->created_at,
                 'school' => $student->school?->only(['id', 'name', 'npsn']),
             ]);
@@ -81,6 +87,16 @@ class SchoolStudentController extends Controller
             'schools' => $isAdmin ? School::query()->orderBy('name')->get(['id', 'name', 'npsn', 'settings'])
                 ->map(fn (School $item): array => [...$item->only(['id', 'name', 'npsn']), 'grade_level' => $item->studentGradeLevel()]) : [],
             'canChooseSchool' => $isAdmin,
+            'canManageLoginAccess' => $request->user()->hasRole(UserRole::Admin, UserRole::Operator),
+            'loginSchedules' => AssessmentSchedule::query()
+                ->whereIn('school_npsn', collect($students->items())->pluck('school.npsn')->filter()->unique())
+                ->where('ends_at', '>', now())
+                ->whereHas('assessment', fn ($query) => $query->where('status', AssessmentStatus::Published))
+                ->with('assessment:id,title,grade_level')->orderBy('starts_at')->get()
+                ->map(fn (AssessmentSchedule $schedule): array => [
+                    'id' => $schedule->id, 'school_npsn' => $schedule->school_npsn,
+                    'grade_level' => $schedule->assessment->grade_level, 'label' => $this->loginScheduleLabel($schedule),
+                ]),
             'students' => $students,
             'selectionStudents' => Inertia::optional(fn () => (clone $filteredQuery)
                 ->select(['id', 'name', 'student_identifier', 'parent_email'])
@@ -111,6 +127,46 @@ class SchoolStudentController extends Controller
         $auditLogger->log($request, 'student.created_by_operator', $student, ['school_id' => $school->id]);
 
         return $this->studentList($request, $school)->with('success', 'Akun siswa berhasil dibuat dan langsung aktif. Siswa dapat login menggunakan NPSN, NISN, dan password dari operator.');
+    }
+
+    private function loginScheduleLabel(AssessmentSchedule $schedule): string
+    {
+        $start = $schedule->starts_at->copy()->setTimezone('Asia/Jakarta')->format('d/m/Y H:i');
+        $end = $schedule->ends_at->copy()->setTimezone('Asia/Jakarta')->format('H:i');
+
+        return "{$schedule->assessment?->title} · Sesi {$schedule->session_number} · {$start}–{$end} WIB";
+    }
+
+    public function updateLoginAccess(Request $request, User $student, AuditLogger $auditLogger): RedirectResponse
+    {
+        abort_unless($student->role === UserRole::Student
+            && ($request->user()->hasRole(UserRole::Admin)
+                || ($request->user()->school_id && $student->school_id === $request->user()->school_id)), 404);
+        $data = $request->validate([
+            'restricted' => ['required', 'boolean'],
+            'schedule_id' => ['nullable', 'required_if:restricted,true,1', 'integer'],
+        ]);
+        DB::transaction(function () use ($request, $student, $data, $auditLogger): void {
+            $schedule = null;
+            if ($data['restricted']) {
+                $schedule = AssessmentSchedule::query()->whereKey($data['schedule_id'])
+                    ->where('school_npsn', $student->school?->npsn)->whereNotNull('school_npsn')
+                    ->where('ends_at', '>', now())
+                    ->whereHas('assessment', fn ($query) => $query->where('status', AssessmentStatus::Published)
+                        ->where('grade_level', $student->grade_level))
+                    ->lockForUpdate()->first();
+                if (! $schedule) {
+                    throw ValidationException::withMessages(['schedule_id' => 'Pilih sesi sekolah siswa yang masih tersedia dan sesuai kelasnya.']);
+                }
+            }
+            $before = $student->only(['student_login_restricted', 'student_login_schedule_id']);
+            $student->update(['student_login_restricted' => (bool) $data['restricted'], 'student_login_schedule_id' => $schedule?->id]);
+            $auditLogger->log($request, 'student.login_access.updated', $student, [
+                'before' => $before, 'after' => $student->only(['student_login_restricted', 'student_login_schedule_id']),
+            ]);
+        });
+
+        return back()->with('success', 'Akses login siswa berhasil diperbarui.');
     }
 
     public function template(): BinaryFileResponse
