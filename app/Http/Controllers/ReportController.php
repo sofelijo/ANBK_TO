@@ -8,6 +8,7 @@ use App\Models\Attempt;
 use App\Models\CompetencyResult;
 use App\Services\AuditLogger;
 use App\Services\ItemAnalysisService;
+use App\Services\SubAdminContentAccess;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Inertia\Inertia;
@@ -48,7 +49,9 @@ class ReportController extends Controller
             ->get();
         $percentages = $attempts->map(fn (Attempt $attempt): float => $this->percentage($attempt));
 
-        $itemAnalysis = $itemAnalysisService->analyze($assessment);
+        $access = app(SubAdminContentAccess::class);
+        $itemAnalysis = $access->restricted() && in_array($assessment->id, $access->lockedAssessmentIds(), true)
+            ? ['items' => []] : $itemAnalysisService->analyze($assessment);
 
         return Inertia::render('Reports/Index', [
             'assessments' => $assessments,

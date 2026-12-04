@@ -14,6 +14,7 @@ use App\Services\AssessmentAiAnalysisData;
 use App\Services\QuestionScorer;
 use App\Services\QuestionSnapshotService;
 use App\Services\StudentQuestionPresenter;
+use App\Services\SubAdminContentAccess;
 use Illuminate\Database\Eloquent\Relations\Pivot;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -75,7 +76,11 @@ class AssessmentMonitoringController extends Controller
                 ?? $assessments->first()?->id;
         }
 
+        $contentLocked = app(SubAdminContentAccess::class)->restricted()
+            && in_array($selectedAssessmentId, app(SubAdminContentAccess::class)->lockedAssessmentIds(), true);
+
         return Inertia::render('Monitoring/Index', [
+            'contentLocked' => $contentLocked,
             'canChooseSchool' => $isAdmin,
             'canDeleteAttempts' => $isAdmin,
             'schools' => $schools,
@@ -91,10 +96,10 @@ class AssessmentMonitoringController extends Controller
                 'schedule' => $assessment->schedules->first()?->only(['starts_at', 'ends_at', 'session_number']),
             ]),
             'selectedAssessmentId' => $selectedAssessmentId,
-            'monitor' => $selectedAssessmentId
+            'monitor' => $selectedAssessmentId && ! $contentLocked
                 ? $this->monitor($selectedAssessmentId, $schoolId, $scorer, $snapshotService)
                 : null,
-            'aiAnalysis' => $selectedAssessmentId
+            'aiAnalysis' => $selectedAssessmentId && ! $contentLocked
                 ? $this->aiAnalysis($selectedAssessmentId, $schoolId, $analysisData)
                 : null,
         ]);

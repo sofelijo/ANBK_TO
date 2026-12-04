@@ -36,6 +36,8 @@ type Assessment = {
     attempts?: { public_id: string; status: string }[];
     competency_coverage?: Record<number, number>;
     can_manage?: boolean;
+    content_locked?: boolean;
+    content_release_at?: string | null;
     source_school?: string;
 };
 
@@ -284,7 +286,14 @@ export default function Index({
                                             <p className="mt-1">{assessment.settings?.allowed_schedule_dates?.length ? `Tanggal sesi: ${new Date(`${assessment.settings.allowed_schedule_dates[0]}T00:00:00`).toLocaleDateString('id-ID')} – ${new Date(`${assessment.settings.allowed_schedule_dates.at(-1)}T00:00:00`).toLocaleDateString('id-ID')}` : 'Semua hari operasional dalam periode paket'} · 1 kali per siswa</p>
                                         </div>
                                     )}
-                                    {canManageAssessment ? (
+                                    {assessment.content_locked ? (
+                                        <div role="status" className="mt-4 rounded-lg bg-amber-50 px-3 py-3 text-sm text-amber-900">
+                                            <p className="font-semibold">Soal dan pembahasan terkunci</p>
+                                            <p className="mt-1">{assessment.content_release_at
+                                                ? `Dibuka pada ${new Date(assessment.content_release_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'long', timeStyle: 'short' })} WIB`
+                                                : 'Menunggu jadwal rilis pembahasan dari Admin.'}</p>
+                                        </div>
+                                    ) : canManageAssessment ? (
                                         <div className="mt-4 grid grid-cols-2 gap-2">
                                             <Link
                                                 href={route('assessments.show', assessment.id)}

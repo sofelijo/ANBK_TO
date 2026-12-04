@@ -164,6 +164,7 @@ export default function Index({
     selectedAssessmentId,
     monitor,
     aiAnalysis,
+    contentLocked,
 }: {
     canChooseSchool: boolean;
     canDeleteAttempts: boolean;
@@ -174,6 +175,7 @@ export default function Index({
     selectedAssessmentId?: number;
     monitor?: Monitor | null;
     aiAnalysis?: AiAnalysis | null;
+    contentLocked?: boolean;
 }) {
     const [schoolQuery, setSchoolQuery] = useState('');
     const [selectedAttemptIds, setSelectedAttemptIds] = useState<number[]>([]);
@@ -322,10 +324,10 @@ export default function Index({
                 {!monitor ? (
                     <section className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center">
                         <p className="font-semibold text-slate-800">
-                            Belum ada aktivitas Try Out{selectedSchool ? ` di ${selectedSchool.name}` : ''}
+                            {contentLocked ? 'Rincian soal belum dirilis' : <>Belum ada aktivitas Try Out{selectedSchool ? ` di ${selectedSchool.name}` : ''}</>}
                         </p>
                         <p className="mt-2 text-sm text-slate-500">
-                            {canChooseSchool ? 'Pilih sekolah lain atau tunggu sampai siswa sekolah ini mulai mengerjakan.' : 'Ambil jadwal sekolah terlebih dahulu. Peserta akan muncul setelah mulai mengerjakan.'}
+                            {contentLocked ? 'Rincian soal dan analisis tersedia untuk Sub Admin setelah jadwal rilis pembahasan paket. Rekap nilai tetap tersedia di Laporan.' : canChooseSchool ? 'Pilih sekolah lain atau tunggu sampai siswa sekolah ini mulai mengerjakan.' : 'Ambil jadwal sekolah terlebih dahulu. Peserta akan muncul setelah mulai mengerjakan.'}
                         </p>
                     </section>
                 ) : (
