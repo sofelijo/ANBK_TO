@@ -7,7 +7,7 @@ const path = __ENV.WORKLOAD;
 const students = new SharedArray('students', () => JSON.parse(open(path)).students);
 const operators = new SharedArray('operators', () => JSON.parse(open(path)).operators);
 const metadata = new SharedArray('metadata', () => { const f=JSON.parse(open(path)); return [{ assessment_id:f.assessment_id, cookie_name:f.cookie_name }]; })[0];
-const base=__ENV.BASE_URL || 'http://127.0.0.1:18085';
+const bases=(__ENV.BASE_URLS || __ENV.BASE_URL || 'http://127.0.0.1:18085').split(',');
 const studentCount=Number(__ENV.STUDENTS || 1200), operatorCount=Number(__ENV.OPERATORS || 57);
 const ramp=Number(__ENV.RAMP_SECONDS || 180), submitAfter=Number(__ENV.SUBMIT_AFTER_SECONDS || 1000);
 const startAt=Number(__ENV.START_AT || Date.now());
@@ -29,7 +29,7 @@ function json(r){try{return r.json();}catch(_){return {};}}
 function valid(r,component){const p=page(r),ok=!!p&&p.component===component;check(r,{[component+' valid']:()=>ok});return ok?p:null;}
 function waitUntil(t){if(t>Date.now())sleep((t-Date.now())/1000);}
 export function student(){
- const index=exec.scenario.iterationInTest, account=students[index];randomSeed(20261205+index);
+ const index=exec.scenario.iterationInTest, account=students[index], base=bases[index%bases.length];randomSeed(20261205+index);
  waitUntil(startAt+index*ramp*1000/studentCount);
  const initial=http.get(base+'/login',{tags:{step:'csrf'},timeout:'30s'}), p=page(initial);
  const token=initial.cookies['XSRF-TOKEN']?.[0]?.value;
@@ -105,7 +105,7 @@ export function student(){
  gradingSuccess.add(done);if(done){graded.add(1);gradeWait.add(Date.now()-acceptedAt);valid(http.get(base+'/attempts/'+attempt.public_id+'/result',{headers:nav,tags:{step:'result'},timeout:'30s'}),'Attempts/Result');}
 }
 export function operator(){
- const index=exec.scenario.iterationInTest,account=operators[index];randomSeed(57000+index);
+ const index=exec.scenario.iterationInTest,account=operators[index],base=bases[index%bases.length];randomSeed(57000+index);
  waitUntil(startAt+index*120000/operatorCount);
  http.cookieJar().set(base,metadata.cookie_name,encodeURIComponent(account.cookie));
  const first=http.get(base+'/monitoring?assessment_id='+metadata.assessment_id,{tags:{step:'operator-open'},timeout:'30s'}), p=valid(first,'Monitoring/Index');
