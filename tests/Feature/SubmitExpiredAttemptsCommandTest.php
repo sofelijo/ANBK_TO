@@ -18,6 +18,7 @@ use App\Services\AttemptSubmissionService;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
 
@@ -70,6 +71,65 @@ class SubmitExpiredAttemptsCommandTest extends TestCase
         $this->artisan('schedule:list')
             ->expectsOutputToContain('attempts:submit-expired')
             ->assertSuccessful();
+    }
+
+    public function test_fixed_deadlines_override_duration_and_unexpired_attempts_are_not_loaded(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-08-20 12:00:00'));
+        Queue::fake();
+        [$assessment, $question, $students] = $this->scenario();
+        $due = $this->attemptFor($assessment, $question, $students[0], now()->subMinutes(5));
+        $due->update(['deadline_at' => now()]);
+        $extended = $this->attemptFor($assessment, $question, $students[1], now()->subMinutes(40));
+        $extended->update(['deadline_at' => now()->addMinutes(5)]);
+        $legacyActive = $this->attemptFor($assessment, $question, $students[2], now()->subMinutes(29));
+        $retrieved = [];
+        Event::listen('eloquent.retrieved: '.Attempt::class, function (Attempt $attempt) use (&$retrieved): void {
+            $retrieved[] = $attempt->id;
+        });
+
+        $this->artisan('attempts:submit-expired')->expectsOutputToContain('1 attempt kedaluwarsa berhasil dikirim.')->assertSuccessful();
+        $this->assertNotContains($extended->id, $retrieved);
+        $this->assertNotContains($legacyActive->id, $retrieved);
+        $this->assertSame(AttemptStatus::Processing, $due->fresh()->status);
+        $this->assertSame(AttemptStatus::InProgress, $extended->fresh()->status);
+        $this->assertSame(AttemptStatus::InProgress, $legacyActive->fresh()->status);
+        Queue::assertPushed(GradeAttempt::class, 1);
+    }
+
+    public function test_legacy_expiry_uses_each_assessments_duration_at_the_exact_boundary(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-08-20 12:00:00'));
+        Queue::fake();
+        [$assessment, $question, $students] = $this->scenario();
+        $longAssessment = $assessment->replicate();
+        $longAssessment->duration_minutes = 60;
+        $longAssessment->save();
+        $due = $this->attemptFor($assessment, $question, $students[0], now()->subMinutes(30));
+        $active = $this->attemptFor($longAssessment, $question, $students[1], now()->subMinutes(30));
+
+        $this->artisan('attempts:submit-expired')->expectsOutputToContain('1 attempt kedaluwarsa berhasil dikirim.')->assertSuccessful();
+        $this->assertSame(AttemptStatus::Processing, $due->fresh()->status);
+        $this->assertSame(AttemptStatus::InProgress, $active->fresh()->status);
+        Queue::assertPushed(GradeAttempt::class, 1);
+    }
+
+    public function test_chunking_handles_mixed_deadlines_and_reruns_do_not_queue_duplicate_grading(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-08-20 12:00:00'));
+        Queue::fake();
+        [$assessment, $question, $students] = $this->scenario();
+        foreach (range(0, 5) as $index) {
+            $student = User::factory()->create(['school_id' => $students[0]->school_id, 'role' => UserRole::Student]);
+            $attempt = $this->attemptFor($assessment, $question, $student, now()->subMinutes(31));
+            if ($index % 2 === 0) {
+                $attempt->update(['deadline_at' => now()->subMinute()]);
+            }
+        }
+
+        $this->artisan('attempts:submit-expired', ['--chunk' => 1])->expectsOutputToContain('6 attempt kedaluwarsa berhasil dikirim.')->assertSuccessful();
+        $this->artisan('attempts:submit-expired', ['--chunk' => 1])->expectsOutputToContain('0 attempt kedaluwarsa berhasil dikirim.')->assertSuccessful();
+        Queue::assertPushed(GradeAttempt::class, 6);
     }
 
     private function scenario(): array

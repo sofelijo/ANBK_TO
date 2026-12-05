@@ -6,6 +6,7 @@ use App\Enums\AttemptStatus;
 use App\Models\Attempt;
 use App\Services\AttemptGradingService;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
 use Throwable;
 
 class SubmitExpiredAttempts extends Command
@@ -21,9 +22,20 @@ class SubmitExpiredAttempts extends Command
         $submittedCount = 0;
         $failedCount = 0;
 
+        $cutoff = now();
+        $legacyCondition = $this->legacyExpiryCondition(DB::connection()->getDriverName());
         Attempt::query()
             ->where('status', AttemptStatus::InProgress)
-            ->with(['assessment', 'schedule'])
+            ->where(function ($query) use ($cutoff, $legacyCondition): void {
+                $query->where('deadline_at', '<=', $cutoff)
+                    ->orWhere(function ($legacy) use ($cutoff, $legacyCondition): void {
+                        $legacy->whereNull('deadline_at');
+                        if ($legacyCondition !== null) {
+                            $legacy->whereHas('assessment', fn ($assessment) => $assessment->whereRaw($legacyCondition, [$cutoff]));
+                        }
+                    });
+            })
+            ->with('assessment')
             ->orderBy('id')
             ->chunkById($chunkSize, function ($attempts) use ($submissionService, &$submittedCount, &$failedCount): void {
                 foreach ($attempts as $attempt) {
@@ -54,5 +66,18 @@ class SubmitExpiredAttempts extends Command
         }
 
         return self::SUCCESS;
+    }
+
+    private function legacyExpiryCondition(string $driver): ?string
+    {
+        // Match Attempt::expiresAt() for old rows without a fixed deadline.
+        // Unknown drivers retain the previous PHP check for those legacy rows only.
+        return match ($driver) {
+            'pgsql' => "attempts.started_at + assessments.duration_minutes * INTERVAL '1 minute' <= ?",
+            'sqlite' => "datetime(attempts.started_at, '+' || assessments.duration_minutes || ' minutes') <= datetime(?)",
+            'mysql', 'mariadb' => 'DATE_ADD(attempts.started_at, INTERVAL assessments.duration_minutes MINUTE) <= ?',
+            'sqlsrv' => 'DATEADD(minute, assessments.duration_minutes, attempts.started_at) <= ?',
+            default => null,
+        };
     }
 }
