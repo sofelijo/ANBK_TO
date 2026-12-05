@@ -17,6 +17,8 @@ const workflow=new Rate('workflow_success'), integrity=new Rate('answer_integrit
 const timerSaves=new Counter('ten_minute_saves'), batchSaves=new Counter('five_question_saves'), submitSaves=new Counter('submit_flushes'), retryCount=new Counter('save_retries');
 const queueWait=new Trend('start_queue_wait_ms',true), gradeWait=new Trend('grading_wait_ms',true);
 export const options={
+ insecureSkipTLSVerify:__ENV.DIRECT_TEST==='1',
+ hosts:__ENV.DIRECT_TEST==='1'?{'toa-loadtest.test':'203.194.113.148'}:{},
  scenarios:{
   students:{executor:'per-vu-iterations',exec:'student',vus:studentCount,iterations:1,maxDuration:__ENV.MAX_DURATION || '26m'},
   operators:{executor:'per-vu-iterations',exec:'operator',vus:operatorCount,iterations:1,maxDuration:__ENV.MAX_DURATION || '26m'},
