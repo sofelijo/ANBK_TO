@@ -34,6 +34,12 @@ class PrepareLiveTrafficDemoTest extends TestCase
         $fixture = json_decode(Storage::disk('local')->get($path), true, flags: JSON_THROW_ON_ERROR);
         $this->assertCount(1200, $fixture['students']);
         $this->assertNotContains($fixture['manual_student']['nisn'], array_column($fixture['students'], 'nisn'));
+        $this->artisan('toa:prepare-live-traffic', ['--sessions-for' => Storage::disk('local')->path($path)])->assertExitCode(0);
+        $withSessions = json_decode(Storage::disk('local')->get($path), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame(config('session.cookie'), $withSessions['cookie_name']);
+        $this->assertCount(1200, array_filter(array_column($withSessions['students'], 'cookie')));
+        $this->assertArrayNotHasKey('cookie', $withSessions['manual_student']);
+        $this->assertSame(1202, User::count());
         $this->post(route('student-login'), ['nisn' => $fixture['manual_student']['nisn'], 'password' => $fixture['password']])->assertSessionHasNoErrors();
         $this->get(route('attempts.prepare', $assessment))->assertOk()
             ->assertInertia(fn (Assert $page) => $page->has('packet.hash')->where('assessment.question_count', 10));

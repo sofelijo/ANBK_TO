@@ -3,7 +3,10 @@ import { check, randomSeed, sleep } from 'k6';
 import { SharedArray } from 'k6/data';
 import { Counter, Rate } from 'k6/metrics';
 
-const fixture = JSON.parse(open(__ENV.WORKLOAD));
+const fixture = new SharedArray('live metadata', () => {
+    const f = JSON.parse(open(__ENV.WORKLOAD));
+    return [{ base_url: f.base_url, assessment_id: f.assessment_id, password: f.password, cookie_name: f.cookie_name }];
+})[0];
 const students = new SharedArray('live students', () => JSON.parse(open(__ENV.WORKLOAD)).students);
 const base = (__ENV.BASE_URL || fixture.base_url).replace(/\/$/, '');
 if (base !== fixture.base_url.replace(/\/$/, '')) throw new Error('Target must match the prepared workload URL.');
@@ -41,12 +44,13 @@ export default function () {
     const deadline = Date.now() + (ramp + hold) * 1000;
     sleep((__VU - 1) * ramp / target);
     const account = students[__VU - 1];
+    if (account.cookie) http.cookieJar().set(base, fixture.cookie_name, encodeURIComponent(account.cookie));
     const initial = http.get(`${base}/login`, { tags: { step: 'csrf' }, timeout: '20s' });
     const token = initial.cookies['XSRF-TOKEN']?.[0]?.value;
     if (!token) { failed.add(1); return; }
     const headers = { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': decodeURIComponent(token), Origin: base, Referer: `${base}/login` };
     const nav = { ...headers, 'X-Inertia': 'true', 'X-Inertia-Version': page(initial)?.version || '', 'X-TOA-Packet': '0' };
-    const login = http.post(`${base}/student-login`, JSON.stringify({ nisn: account.nisn, password: fixture.password }), { headers: nav, tags: { step: 'login' }, timeout: '30s' });
+    const login = account.cookie ? initial : http.post(`${base}/student-login`, JSON.stringify({ nisn: account.nisn, password: fixture.password }), { headers: nav, tags: { step: 'login' }, timeout: '30s' });
     if (!check(login, { authenticated: r => page(r)?.component === 'Dashboard' })) { failed.add(1); return; }
     authenticated.add(1);
     const refreshed = http.cookieJar().cookiesForURL(base)['XSRF-TOKEN']?.[0];

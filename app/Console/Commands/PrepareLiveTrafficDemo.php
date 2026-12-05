@@ -11,6 +11,8 @@ use App\Models\User;
 use App\Services\ExamPacketService;
 use App\Services\QuestionSnapshotService;
 use Illuminate\Console\Command;
+use Illuminate\Cookie\CookieValuePrefix;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
@@ -18,7 +20,8 @@ use Illuminate\Support\Str;
 
 class PrepareLiveTrafficDemo extends Command
 {
-    protected $signature = 'toa:prepare-live-traffic {--allow-production : Izinkan data sintetis pada server aktif}';
+    protected $signature = 'toa:prepare-live-traffic {--allow-production : Izinkan data sintetis pada server aktif}
+        {--sessions-for= : Siapkan sesi login untuk file fixture sintetis yang sudah dibuat}';
 
     protected $description = 'Siapkan paket 10 soal, 1200 peserta sintetis dan satu akun penguji tanpa mengubah data lama';
 
@@ -28,6 +31,9 @@ class PrepareLiveTrafficDemo extends Command
             $this->error('Pengujian server aktif memerlukan --allow-production.');
 
             return self::FAILURE;
+        }
+        if ($this->option('sessions-for')) {
+            return $this->prepareSessions((string) $this->option('sessions-for'));
         }
         $admin = User::where('role', 'admin')->where('is_active', true)->first();
         if (! $admin) {
@@ -102,6 +108,50 @@ class PrepareLiveTrafficDemo extends Command
             'assessment_id' => $fixture['assessment_id'], 'prepare_url' => route('attempts.prepare', $fixture['assessment_id']),
             'manual_nisn' => $fixture['manual_student']['nisn'], 'password' => $password,
             'expires_at' => $fixture['expires_at']], JSON_THROW_ON_ERROR));
+
+        return self::SUCCESS;
+    }
+
+    private function prepareSessions(string $path): int
+    {
+        $root = Storage::disk('local')->path('load-tests').DIRECTORY_SEPARATOR;
+        $absolute = realpath($path);
+        if (! $absolute || ! str_starts_with($absolute, $root.'live-')) {
+            $this->error('Gunakan file fixture privat yang dibuat oleh perintah ini.');
+
+            return self::FAILURE;
+        }
+        $fixture = json_decode(file_get_contents($absolute), true, flags: JSON_THROW_ON_ERROR);
+        $assessment = Assessment::findOrFail($fixture['assessment_id']);
+        if (data_get($assessment->settings, 'live_traffic_run') !== $fixture['run'] || $assessment->ends_at->lte(now())) {
+            $this->error('Paket uji tidak cocok atau sudah berakhir.');
+
+            return self::FAILURE;
+        }
+        $students = User::where('school_id', $fixture['school_id'])->where('role', 'student')
+            ->where('is_active', true)->get()->keyBy('student_identifier');
+        $cookieName = config('session.cookie');
+        $session = app('session')->driver();
+        foreach ($fixture['students'] as &$account) {
+            $student = $students->get($account['nisn']);
+            if (! $student) {
+                throw new \RuntimeException('Peserta sintetis tidak ditemukan di sekolah uji.');
+            }
+            $session->setId(Str::random(40));
+            $session->start();
+            $session->flush();
+            $session->put(Auth::guard('web')->getName(), $student->id);
+            $session->put('student_session_version', (int) $student->student_session_version);
+            $session->regenerateToken();
+            $session->save();
+            $value = CookieValuePrefix::create($cookieName, app('encrypter')->getKey()).$session->getId();
+            $account['cookie'] = app('encrypter')->encrypt($value, false);
+        }
+        unset($account);
+        $fixture['cookie_name'] = $cookieName;
+        file_put_contents($absolute, json_encode($fixture, JSON_THROW_ON_ERROR), LOCK_EX);
+        chmod($absolute, 0600);
+        $this->line(json_encode(['workload_path' => $absolute, 'sessions' => count($fixture['students'])]));
 
         return self::SUCCESS;
     }
