@@ -28,6 +28,7 @@ class SchoolFollowUpController extends Controller
             'status' => ['nullable', Rule::in(array_keys(SchoolFollowUpReport::STATUSES))],
             'assessment_ids' => ['nullable', 'array', 'max:20'], 'assessment_ids.*' => ['integer', 'distinct'],
             'page' => ['nullable', 'integer', 'min:1'],
+            'per_page' => ['nullable', 'integer', Rule::in([25, 50, 100])],
         ]);
         $assessments = Assessment::query()->where('status', AssessmentStatus::Published)->where('grade_level', 6)
             ->where('settings->type', Assessment::TYPE_TOGETHER)->orderBy('id')->get(['id', 'title', 'grade_level', 'starts_at', 'ends_at']);
@@ -54,13 +55,14 @@ class SchoolFollowUpController extends Controller
             $filtered = $filtered->where('status', $data['status'])->values();
         }
         $page = $request->integer('page', 1);
+        $perPage = (int) ($data['per_page'] ?? 25);
 
         return Inertia::render('Admin/SchoolFollowUp/Index', [
-            'schools' => new LengthAwarePaginator($filtered->forPage($page, 25)->values(), $filtered->count(), 25, $page,
+            'schools' => new LengthAwarePaginator($filtered->forPage($page, $perPage)->values(), $filtered->count(), $perPage, $page,
                 ['path' => $request->url(), 'query' => $request->query()]),
             'stats' => $stats, 'statuses' => SchoolFollowUpReport::STATUSES,
             'assessments' => $assessments, 'selectedAssessments' => $selected, 'subdistricts' => $subdistricts,
-            'filters' => ['school_type' => $data['school_type'] ?? 'all', 'search' => $data['search'] ?? '', 'subdistrict' => $data['subdistrict'] ?? '', 'status' => $data['status'] ?? '', 'assessment_ids' => $selected->modelKeys()],
+            'filters' => ['per_page' => $perPage, 'school_type' => $data['school_type'] ?? 'all', 'search' => $data['search'] ?? '', 'subdistrict' => $data['subdistrict'] ?? '', 'status' => $data['status'] ?? '', 'assessment_ids' => $selected->modelKeys()],
             'directory' => [
                 'available' => $snapshot['available'], 'synced_at' => $snapshot['synced_at'],
                 'stale' => $snapshot['synced_at'] ? CarbonImmutable::parse($snapshot['synced_at'])->lt(now()->subDay()) : false,

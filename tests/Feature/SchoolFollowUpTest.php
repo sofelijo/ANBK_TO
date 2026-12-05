@@ -20,6 +20,32 @@ class SchoolFollowUpTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_page_size_options_preserve_filters_and_pagination_and_reject_other_sizes(): void
+    {
+        Storage::fake('local');
+        $this->saveDirectory(array_map(fn ($index) => [
+            'source_id' => $index + 1, 'npsn' => (string) (20110000 + $index),
+            'name' => 'SD TOA '.$index, 'jenjang' => 'SD', 'subdistrict' => 'KOJA',
+        ], range(0, 119)));
+        $this->actingAs(User::factory()->create(['role' => UserRole::Admin]));
+        $url = route('admin.school-follow-up.index');
+        $this->get($url)->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('filters.per_page', 25)->where('schools.per_page', 25)->has('schools.data', 25));
+        foreach ([25, 50, 100] as $size) {
+            $this->get($url.'?per_page='.$size.'&search=SD&subdistrict=KOJA')->assertOk()
+                ->assertInertia(fn (Assert $page) => $page->where('filters.per_page', $size)
+                    ->where('schools.per_page', $size)->where('schools.total', 120)->has('schools.data', $size)
+                    ->where('schools.next_page_url', fn ($value) => str_contains($value, 'per_page='.$size)
+                        && str_contains($value, 'search=SD') && str_contains($value, 'subdistrict=KOJA')));
+        }
+        $this->get($url.'?per_page=50&page=2')->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('schools.current_page', 2)->where('schools.from', 51)->where('schools.to', 100)
+            ->has('schools.data', 50));
+        foreach ([0, 20, 101, 'invalid'] as $size) {
+            $this->get($url.'?per_page='.$size)->assertRedirect()->assertSessionHasErrors('per_page');
+        }
+    }
+
     public function test_missing_snapshot_does_not_emit_php_deprecations(): void
     {
         Storage::fake('local');

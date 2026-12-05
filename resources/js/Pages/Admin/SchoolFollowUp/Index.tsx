@@ -5,7 +5,7 @@ import { Head, Link, router, useForm } from '@inertiajs/react';
 import { FormEvent, useEffect, useState } from 'react';
 
 type Assessment = { id: number; title: string };
-type Filters = { school_type: 'all' | 'negeri' | 'swasta'; search: string; subdistrict: string; status: string; assessment_ids: number[] };
+type Filters = { per_page: number; school_type: 'all' | 'negeri' | 'swasta'; search: string; subdistrict: string; status: string; assessment_ids: number[] };
 type School = {
     npsn: string; name: string; subdistrict: string; ownership: string | null; school_id: number | null;
     operators_count: number; students_count: number; primary_quota: number; session_count: number;
@@ -46,7 +46,7 @@ const tones: Record<string, string> = {
 export default function Index({ schools, stats, statuses, assessments, selectedAssessments, subdistricts, filters, directory, canSync, askaPortalUrl }: Props) {
     const [form, setForm] = useState(filters);
     const selectedKey = filters.assessment_ids.join(',');
-    useEffect(() => { setForm(filters); }, [filters.search, filters.subdistrict, filters.status, filters.school_type, selectedKey]);
+    useEffect(() => { setForm(filters); }, [filters.search, filters.subdistrict, filters.status, filters.school_type, filters.per_page, selectedKey]);
     const sync = useForm({});
     const [pdfOpen, setPdfOpen] = useState(false);
     const [pdfStatuses, setPdfStatuses] = useState<string[]>([]);
@@ -144,7 +144,7 @@ export default function Index({ schools, stats, statuses, assessments, selectedA
                     </tr>)}
                     {schools.data.length === 0 && <tr role="row"><td role="cell" colSpan={9 + selectedAssessments.length} className="px-5 py-12 text-center text-slate-500">{directory.available ? 'Tidak ada sekolah yang sesuai filter.' : 'Perbarui daftar SD dari ASKA untuk menampilkan analisis.'}</td></tr>}
                 </tbody></table></div>
-                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 p-4"><p className="text-sm text-slate-500">Menampilkan {schools.from ?? 0}–{schools.to ?? 0} dari {number(schools.total)} SD.</p><nav aria-label="Halaman sekolah" className="flex flex-wrap gap-2">{schools.links.map((link, index) => <button key={index} disabled={!link.url} onClick={() => link.url && router.get(link.url, {}, { preserveState: true, preserveScroll: true })} className={`rounded-lg border px-3 py-2 text-sm ${link.active ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-200 text-slate-600'} disabled:opacity-40`} dangerouslySetInnerHTML={{ __html: link.label }} />)}</nav></div>
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 p-4"><div className="flex flex-wrap items-center gap-3"><p className="text-sm text-slate-500">Menampilkan {schools.from ?? 0}–{schools.to ?? 0} dari {number(schools.total)} SD.</p><label className="flex items-center gap-2 text-sm text-slate-600">Tampilkan<select aria-label="Jumlah data per halaman" value={filters.per_page} onChange={event => apply({ per_page: Number(event.target.value) })} className="rounded-lg border-slate-300 text-sm">{[25, 50, 100].map(size => <option key={size} value={size}>{size} data</option>)}</select></label></div><nav aria-label="Halaman sekolah" className="flex flex-wrap gap-2">{schools.links.map((link, index) => <button key={index} disabled={!link.url} onClick={() => link.url && router.get(link.url, {}, { preserveState: true, preserveScroll: true })} className={`rounded-lg border px-3 py-2 text-sm ${link.active ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-200 text-slate-600'} disabled:opacity-40`} dangerouslySetInnerHTML={{ __html: link.label }} />)}</nav></div>
             </section>
             <section className="toa-panel rounded-xl border border-slate-200 bg-white p-5 text-sm leading-6 text-slate-600"><h2 className="font-semibold text-slate-900">Cara membaca analisis</h2><p className="mt-2">Terdaftar berarti memiliki minimal satu akun operator TOA yang belum dihapus. Siswa diinput mencakup akun aktif dan nonaktif yang belum dihapus; kolom Siswa menampilkan siswa aktif kelas 6 sebagai kuota utama setiap paket.</p><p className="mt-2">Kekurangan dihitung per paket: maksimum 0 atau kuota utama dikurangi kuota terpesan, lalu dijumlahkan. Kelebihan kuota satu paket tidak menutup kekurangan paket lain. Kuota tambahan tidak menambah target kuota utama. Seluruh pemesanan yang masih tersimpan, termasuk sesi lampau, tetap dihitung.</p><p className="mt-2">Urutan prioritas mengikuti laporan Follow Up SD: belum daftar, belum input siswa, belum ambil sesi, kuota belum penuh, lalu lengkap. Pada kuota belum penuh, sekolah dengan pemenuhan terendah ditampilkan lebih dahulu.</p></section>
         </div>
