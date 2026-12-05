@@ -133,6 +133,8 @@ export default function Index({ specialDays, schoolQuotas, assessments, schedule
     const [expandedScheduleId, setExpandedScheduleId] = useState<number | null>(null);
     const [expandedSessionNumber, setExpandedSessionNumber] = useState<number | null>(null);
     const [sessionDetail, setSessionDetail] = useState<{ date: string; number: number } | null>(null);
+    const [sessionDetailSearch, setSessionDetailSearch] = useState('');
+    useEffect(() => setSessionDetailSearch(''), [sessionDetail?.date, sessionDetail?.number]);
     const [removalSchedule, setRemovalSchedule] = useState<Schedule | null>(null);
     const removalForm = useForm({ student_count: 0 });
     const openRemoval = (schedule: Schedule) => {
@@ -148,6 +150,13 @@ export default function Index({ specialDays, schoolQuotas, assessments, schedule
         return groups;
     }, new Map<string, Schedule[]>())).sort(([first], [second]) =>
         (schools.find(school => school.npsn === first)?.name ?? first).localeCompare(schools.find(school => school.npsn === second)?.name ?? second, 'id'));
+    const sessionDetailSearchTerms = sessionDetailSearch.trim().toLocaleLowerCase('id-ID').split(/\s+/).filter(Boolean);
+    const filteredSessionDetailSchools = sessionDetailSchools.filter(([npsn, bookings]) => {
+        const searchable = [schools.find(school => school.npsn === npsn)?.name ?? '', npsn,
+            ...bookings.map(schedule => `${schedule.assessment.title} Kelas ${schedule.assessment.grade_level}`),
+        ].join(' ').toLocaleLowerCase('id-ID');
+        return sessionDetailSearchTerms.every(term => searchable.includes(term));
+    });
     const [addScheduleModalOpen, setAddScheduleModalOpen] = useState(false);
     const [scheduleListDate, setScheduleListDate] = useState(canChooseNpsn ? dateKey(new Date()) : nextWeekday(holidays, calendarYears));
     const [calendarMonth, setCalendarMonth] = useState(`${scheduleListDate.slice(0, 7)}-01`);
@@ -454,34 +463,48 @@ export default function Index({ specialDays, schoolQuotas, assessments, schedule
             </button>}
 
             {canChooseNpsn && <Modal show={sessionDetail !== null} maxWidth="4xl" onClose={() => setSessionDetail(null)}>
-                <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-6 py-5">
-                    <div>
-                        <DialogTitle className="text-lg font-bold text-slate-900">Detail sekolah · Sesi {sessionDetail?.number}</DialogTitle>
-                        {sessionDetail && <p className="mt-1 text-sm text-slate-500">{new Date(`${sessionDetail.date}T00:00:00`).toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} · {slots.find(slot => slot.number === sessionDetail.number)?.label} WIB</p>}
-                        <p className="mt-1 text-xs text-slate-500">Mencakup seluruh paket yang diambil pada tanggal dan sesi ini.</p>
+                <div className="flex max-h-[calc(100dvh-3rem)] flex-col sm:max-h-[85dvh]">
+                    <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-200 px-4 py-3">
+                        <div>
+                            <DialogTitle className="text-base font-bold text-slate-900">Detail sekolah · Sesi {sessionDetail?.number}</DialogTitle>
+                            {sessionDetail && <p className="mt-0.5 text-xs text-slate-500">{new Date(`${sessionDetail.date}T00:00:00`).toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} · {slots.find(slot => slot.number === sessionDetail.number)?.label} WIB</p>}
+                        </div>
+                        <button type="button" onClick={() => setSessionDetail(null)} aria-label="Tutup detail sesi" className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-xl text-slate-500 hover:bg-slate-100">×</button>
                     </div>
-                    <button type="button" onClick={() => setSessionDetail(null)} aria-label="Tutup detail sesi" className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-xl text-slate-500 hover:bg-slate-100">×</button>
-                </div>
-                <div className="space-y-5 p-4 sm:p-6">
-                    <div className="grid grid-cols-3 gap-3 rounded-xl bg-indigo-50 p-4 text-sm text-indigo-900">
-                        <div><p className="text-xs">Sekolah</p><p className="mt-1 text-xl font-bold">{sessionDetailSchools.length}</p></div>
-                        <div><p className="text-xs">Kuota diambil</p><p className="mt-1 text-xl font-bold">{sessionDetailBookings.reduce((total, schedule) => total + schedule.student_count, 0).toLocaleString('id-ID')}</p></div>
-                        <div><p className="text-xs">Sudah masuk</p><p className="mt-1 text-xl font-bold">{sessionDetailBookings.reduce((total, schedule) => total + schedule.participants.length, 0).toLocaleString('id-ID')}</p></div>
-                    </div>
-                    {sessionDetailSchools.length === 0 ? <p role="status" className="toa-panel rounded-xl border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">Belum ada sekolah yang mengambil sesi ini.</p> : <div className="max-h-[60vh] space-y-3 overflow-y-auto">
-                        {sessionDetailSchools.map(([npsn, bookings]) => <article key={npsn} className="rounded-xl border border-slate-200 p-4">
-                            <div className="flex flex-wrap items-start justify-between gap-3">
-                                <div><h3 className="font-semibold text-slate-900">{schools.find(school => school.npsn === npsn)?.name ?? `NPSN ${npsn}`}</h3><p className="mt-1 text-xs text-slate-500">NPSN {npsn}</p></div>
-                                <p className="rounded-full bg-emerald-50 px-3 py-1 text-sm font-semibold text-emerald-700">{bookings.reduce((total, schedule) => total + schedule.student_count, 0).toLocaleString('id-ID')} peserta</p>
+                    <div className="shrink-0 space-y-3 px-4 py-3">
+                        <div className="grid grid-cols-3 gap-2 rounded-lg bg-indigo-50 px-3 py-2 text-indigo-900">
+                            <div><p className="text-xs">Sekolah</p><p className="text-lg font-bold">{sessionDetailSchools.length}</p></div>
+                            <div><p className="text-xs">Kuota diambil</p><p className="text-lg font-bold">{sessionDetailBookings.reduce((total, schedule) => total + schedule.student_count, 0).toLocaleString('id-ID')}</p></div>
+                            <div><p className="text-xs">Sudah masuk</p><p className="text-lg font-bold">{sessionDetailBookings.reduce((total, schedule) => total + schedule.participants.length, 0).toLocaleString('id-ID')}</p></div>
+                        </div>
+                        <div>
+                            <label htmlFor="session-school-search" className="sr-only">Cari nama sekolah, NPSN, atau paket</label>
+                            <div className="relative">
+                                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4 4" /></svg>
+                                <input id="session-school-search" type="search" value={sessionDetailSearch} onChange={event => setSessionDetailSearch(event.target.value)} placeholder="Cari nama sekolah, NPSN, atau paket…" className="block w-full rounded-lg border-slate-300 py-2 pl-9 text-sm focus:border-indigo-500 focus:ring-indigo-500" />
                             </div>
-                            <div className="mt-3 divide-y divide-slate-100 border-t border-slate-100">{bookings.map(schedule => <div key={schedule.id} className="flex flex-wrap justify-between gap-2 py-2 text-sm">
-                                <span className="text-slate-700">{schedule.assessment.title} · Kelas {schedule.assessment.grade_level}</span>
-                                <span className="text-slate-600">{schedule.student_count.toLocaleString('id-ID')} kuota · {schedule.participants.length.toLocaleString('id-ID')} sudah masuk</span><button type="button" onClick={() => openRemoval(schedule)} className="rounded-lg border border-rose-200 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50">Hapus</button>
-                            </div>)}</div>
-                        </article>)}
-                    </div>}
+                            <p role="status" className="mt-1.5 text-xs text-slate-500">{filteredSessionDetailSchools.length} dari {sessionDetailSchools.length} sekolah · Seluruh paket pada sesi ini</p>
+                        </div>
+                    </div>
+                    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-3">
+                        {sessionDetailSchools.length === 0 ? <p className="rounded-lg border border-dashed border-slate-300 p-4 text-center text-sm text-slate-500">Belum ada sekolah yang mengambil sesi ini.</p> : filteredSessionDetailSchools.length === 0 ? <div className="rounded-lg border border-dashed border-slate-300 p-4 text-center text-sm text-slate-500"><p>Tidak ada sekolah yang cocok dengan pencarian.</p><button type="button" onClick={() => setSessionDetailSearch('')} className="mt-2 font-semibold text-indigo-700 hover:underline">Hapus pencarian</button></div> : <div className="space-y-2">
+                            {filteredSessionDetailSchools.map(([npsn, bookings]) => <article key={npsn} className="rounded-lg border border-slate-200 px-3 py-2">
+                                <div className="flex items-start justify-between gap-2">
+                                    <div className="min-w-0"><h3 className="break-words text-sm font-semibold text-slate-900">{schools.find(school => school.npsn === npsn)?.name ?? `NPSN ${npsn}`}</h3><p className="text-xs text-slate-500">NPSN {npsn}</p></div>
+                                    <p className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">{bookings.reduce((total, schedule) => total + schedule.student_count, 0).toLocaleString('id-ID')} peserta</p>
+                                </div>
+                                <div className="mt-1.5 divide-y divide-slate-100 border-t border-slate-100">{bookings.map(schedule => <div key={schedule.id} className="flex items-center justify-between gap-2 py-1.5">
+                                    <div className="min-w-0 flex-1 text-xs sm:flex sm:flex-wrap sm:items-center sm:justify-between sm:gap-x-3">
+                                        <span className="block break-words text-slate-700">{schedule.assessment.title} · Kelas {schedule.assessment.grade_level}</span>
+                                        <span className="block text-slate-500">{schedule.student_count.toLocaleString('id-ID')} kuota · {schedule.participants.length.toLocaleString('id-ID')} sudah masuk</span>
+                                    </div>
+                                    <button type="button" onClick={() => openRemoval(schedule)} aria-label={`Hapus kuota ${schedule.assessment.title} sekolah ${schools.find(school => school.npsn === npsn)?.name ?? npsn}`} className="shrink-0 rounded-md border border-rose-200 px-2 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50">Hapus</button>
+                                </div>)}</div>
+                            </article>)}
+                        </div>}
+                    </div>
+                    <div className="flex shrink-0 justify-end border-t border-slate-200 px-4 py-2"><button type="button" onClick={() => setSessionDetail(null)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Tutup</button></div>
                 </div>
-                <div className="flex justify-end border-t border-slate-200 px-6 py-4"><button type="button" onClick={() => setSessionDetail(null)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Tutup</button></div>
             </Modal>}
 
             {canChooseNpsn && <Modal show={removalSchedule !== null} maxWidth="md" closeable={!removalForm.processing} onClose={() => setRemovalSchedule(null)}>
