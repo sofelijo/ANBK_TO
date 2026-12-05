@@ -4,6 +4,7 @@ x-app: &app
   image: toa-app:latest
   build:
     context: .
+    target: app
   env_file:
     - .env.docker
   restart: unless-stopped
@@ -17,7 +18,10 @@ x-app: &app
 
 services:
   caddy:
-    image: caddy:2-alpine
+    image: toa-web:latest
+    build:
+      context: .
+      target: web
     env_file:
       - .env.docker
     restart: unless-stopped
@@ -27,6 +31,7 @@ services:
       - "443:443/udp"
     volumes:
       - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - app_storage:/srv/toa/storage:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
@@ -35,7 +40,7 @@ services:
 
   app:
     <<: *app
-    command: ["sh", "-c", "php artisan storage:link --force && php artisan migrate --force && apache2-foreground"]
+    command: ["sh", "scripts/start-app.sh"]
     expose:
       - "80"
     healthcheck:
@@ -46,7 +51,7 @@ services:
 
   queue:
     <<: *app
-    command: ["php", "artisan", "queue:work", "--sleep=1", "--tries=2", "--timeout=120", "--max-time=3600"]
+    command: ["php", "artisan", "queue:work", "--queue=default", "--sleep=1", "--tries=2", "--timeout=120", "--max-time=3600"]
     stop_grace_period: 2m
     depends_on:
       app:

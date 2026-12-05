@@ -4,7 +4,10 @@ namespace App\Http\Middleware;
 
 use App\Enums\UserRole;
 use App\Models\School;
+use App\Services\NotificationSummary;
+use App\Services\PeakTrafficAccess;
 use App\Services\SubAdminAccess;
+use Closure;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -16,6 +19,17 @@ class HandleInertiaRequests extends Middleware
      * @var string
      */
     protected $rootView = 'app';
+
+    public function handle(Request $request, Closure $next)
+    {
+        $response = parent::handle($request, $next);
+        if ($request->routeIs('attempts.prepare', 'attempts.show', 'exam-packets.*')) {
+            // Only ciphertext artifacts may be cached; authorization material and answers may not.
+            $response->headers->set('Cache-Control', 'private, no-store');
+        }
+
+        return $response;
+    }
 
     /**
      * Determine the current asset version.
@@ -37,6 +51,8 @@ class HandleInertiaRequests extends Middleware
 
         return [
             ...parent::share($request),
+            'askaPeakPolicy' => $user?->role === UserRole::Student ? app(PeakTrafficAccess::class)->schedulePolicy() : null,
+            'peakTrafficPolicy' => app(PeakTrafficAccess::class)->policyFor($user?->role),
             'auth' => [
                 'user' => $user,
                 'writePaths' => $user?->hasRole(UserRole::SubAdmin)
@@ -50,17 +66,9 @@ class HandleInertiaRequests extends Middleware
                 'npsn' => $school->npsn,
                 'subdistricts' => School::SUBDISTRICTS,
             ] : null,
-            'notifications' => fn () => $user && ! $request->routeIs('attempts.show', 'attempts.grading-status') ? [
-                'unread_count' => $user->unreadNotifications()->count(),
-                'items' => $user->notifications()->latest()->limit(8)->get()->map(fn ($notification): array => [
-                    'id' => $notification->id,
-                    'title' => data_get($notification->data, 'title', 'Notifikasi'),
-                    'message' => data_get($notification->data, 'message', ''),
-                    'kind' => data_get($notification->data, 'kind', 'info'),
-                    'read_at' => $notification->read_at?->toISOString(),
-                    'created_at' => $notification->created_at?->toISOString(),
-                ]),
-            ] : ['unread_count' => 0, 'items' => []],
+            'notifications' => fn () => $user && ! $request->routeIs('attempts.show', 'attempts.grading-status')
+                ? app(NotificationSummary::class)->for($user)
+                : ['unread_count' => 0, 'items' => []],
             'flash' => [
                 'success' => fn () => $request->session()->get('success'),
                 'error' => fn () => $request->session()->get('error'),

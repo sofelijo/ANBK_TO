@@ -1,0 +1,25 @@
+{
+    "descriptor": {
+        "hash": "796166ae8d0d0bd412eec6f8712e6571f7c9b3d4d3391ec3e952ade951dc6bb9",
+        "version": "7eae9b01b6d82b6bd56b1c5ae2b8370e071edae8fb85a2766bba7967b2e6aba3",
+        "key": "mI9gH13E5brfH+xGLCb9J4QdbndBjEGO2Mp69t48YTc=",
+        "iv": "aawI5m9kRBZn4anN",
+        "url": "/storage/exam-packets/v1/796166ae8d0d0bd412eec6f8712e6571f7c9b3d4d3391ec3e952ade951dc6bb9.bin",
+        "bytes": 238,
+        "slotUrl": "/assessments/1/packet-slot",
+        "order": [
+            1
+        ],
+        "choices": {
+            "1": {
+                "options": [
+                    12,
+                    11
+                ],
+                "matching": [],
+                "matrix": []
+            }
+        }
+    },
+    "ciphertext": "HhX7algv3nxEgX6BrK7po9yKKCSAupsMRDmk3weIQlmG3Zjpo+kGb/rLIJ8iNpApashGjuqA51WYWq7xGk8MPXb5uYwv1VWi1ytelEfnDbJSSQbFLIjQEkpWkfviO1gdMM3d6/KxbhQHzRenjE8Jea5JPtxTbzdTvbLRhqCR5AHyRstHegHlwsSR3uHy4wxnitaVsKgEnVJRVkJOu8Hel1bSkSkpIEQMTtSY27BZl3EhTd0kMNwdhpIPYKgr9+AX08LO+2lFD++ryuDu+fq1I/5occmrfHcfuuJ/dAwqyJrXrKW4B34NT+cu2viS3w=="
+}

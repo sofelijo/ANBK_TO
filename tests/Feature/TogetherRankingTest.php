@@ -10,6 +10,8 @@ use App\Models\Attempt;
 use App\Models\School;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
@@ -128,6 +130,34 @@ class TogetherRankingTest extends TestCase
 
         $this->actingAs($student)->get(route('rankings.index'))->assertForbidden();
         $this->actingAs($operator)->get(route('rankings.index'))->assertForbidden();
+    }
+
+    public function test_warm_rankings_reuse_serializable_snapshot_without_querying_attempts(): void
+    {
+        [$teacher, $assessment, $student] = $this->scenario();
+        $this->completedAttempt($assessment, $student, 8, 10, 1000);
+        config(['cache.stores.array.serialize' => true]);
+        Cache::purge('array');
+        $this->actingAs($teacher)->get(route('rankings.index'))->assertOk();
+
+        DB::enableQueryLog();
+        DB::flushQueryLog();
+        $response = $this->get(route('rankings.index'));
+        $queries = DB::getQueryLog();
+        DB::disableQueryLog();
+        $response->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('rankings.0.averageScore', 80)
+            ->missing('rankings.0.attempts'));
+        foreach ($queries as $query) {
+            $this->assertDoesNotMatchRegularExpression('/\b(?:from|join)\s+["`]*(?:attempts|assessments|schools)\b/i', $query['query']);
+        }
+
+        Attempt::where('assessment_id', $assessment->id)->update(['score' => 9]);
+        $this->get(route('rankings.index'))->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('rankings.0.averageScore', 80));
+        $this->travel(121)->seconds();
+        $this->get(route('rankings.index'))->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('rankings.0.averageScore', 90));
     }
 
     /** @return array{User, Assessment, User, User} */

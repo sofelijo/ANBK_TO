@@ -1,5 +1,6 @@
+import { loadExamPacket, type PersonalizedPacket } from '@/Lib/ExamPackets';
 import useStudentPresence from '@/Hooks/useStudentPresence';
-import { AnswerQueue, AnswerSaveError, type AnswerResponse } from '@/Lib/AnswerQueue';
+import { AnswerQueue, AnswerSaveError, finalAutosaveDelay, type AnswerResponse } from '@/Lib/AnswerQueue';
 import { submitWithRetry, type SubmissionReceipt } from '@/Lib/SubmitAttempt';
 import Processing from './Processing';
 import ExamHeader from '@/Components/ExamHeader';
@@ -47,6 +48,8 @@ export type Attempt = {
         require_all_answers: boolean;
     };
     questions: ExamQuestion[];
+    packet?: PersonalizedPacket | null;
+    responses?: Record<number, ResponseValue> | null;
     answer_versions?: Record<number, number>;
 };
 type TextScale = 90 | 100 | 115;
@@ -91,7 +94,33 @@ const storedHighContrast = (): boolean => {
     }
 };
 
-export default function Show({ attempt, preview = false, timedPreview = false, previewSubmitUrl, previewSaveUrl, onClosePreview }: { attempt: Attempt; preview?: boolean; timedPreview?: boolean; previewSubmitUrl?: string; previewSaveUrl?: string; onClosePreview?: () => void }) {
+type ShowProps = { attempt: Attempt; preview?: boolean; timedPreview?: boolean; previewSubmitUrl?: string; previewSaveUrl?: string; onClosePreview?: () => void };
+
+export default function Show(props: ShowProps) {
+    const packet = props.attempt.packet;
+    const identity = packet ? `${packet.hash}:${JSON.stringify(packet.order)}:${JSON.stringify(packet.choices)}` : 'inline';
+    return <PacketExam key={`${props.attempt.public_id}:${identity}`} {...props} />;
+}
+
+function PacketExam(props: ShowProps) {
+    const [questions, setQuestions] = useState<ExamQuestion[] | null>(null);
+    const [failed, setFailed] = useState(false);
+    const receivedAt = useRef(performance.now());
+    useEffect(() => {
+        if (!props.attempt.packet) return;
+        const controller = new AbortController();
+        void loadExamPacket(props.attempt.packet, props.attempt.responses ?? {}, controller.signal)
+            .then(rows => { if (!controller.signal.aborted) setQuestions(rows as unknown as ExamQuestion[]); })
+            .catch(() => { if (!controller.signal.aborted) setFailed(true); });
+        return () => controller.abort();
+    }, [props.attempt.public_id, props.attempt.packet?.hash]);
+    if (!props.attempt.packet) return <Exam {...props} />;
+    if (!questions) return <main className="grid min-h-screen place-items-center bg-slate-50 p-6"><Head title="Menyiapkan soal" /><section role="status" className="max-w-lg rounded-2xl bg-white p-8 shadow-sm"><h1 className="text-xl font-bold">{failed ? 'Soal belum selesai dimuat' : 'Menyiapkan soal…'}</h1><p className="mt-3 text-sm text-slate-600">{failed ? 'Gunakan pemuatan biasa untuk melanjutkan pengerjaan.' : 'Menggunakan paket yang sudah disiapkan pada browser ini.'}</p>{failed && <button type="button" className="mt-5 font-semibold text-emerald-700" onClick={() => router.get(route('attempts.show', props.attempt.public_id), {}, { headers: { 'X-TOA-Packet': '0' }, replace: true, preserveState: false })}>Muat soal dengan cara biasa →</button>}</section></main>;
+    const elapsed = (performance.now() - receivedAt.current) / 1000;
+    return <Exam {...props} attempt={{ ...props.attempt, questions, remaining_seconds: Math.max(0, props.attempt.remaining_seconds - elapsed) }} />;
+}
+
+function Exam({ attempt, preview = false, timedPreview = false, previewSubmitUrl, previewSaveUrl, onClosePreview }: ShowProps) {
     useStudentPresence(preview ? undefined : attempt.public_id, !preview);
     const closePreview = () => onClosePreview ? onClosePreview() : window.close();
     const storageKey = `toa-attempt-${attempt.public_id}`;
@@ -123,6 +152,7 @@ export default function Show({ attempt, preview = false, timedPreview = false, p
     const [backupAvailable, setBackupAvailable] = useState(true);
     const [syncWarning, setSyncWarning] = useState<string | null>(null);
     // Spread final synchronization across students instead of creating one deadline burst.
+    const [autosaveJitter] = useState(() => Math.floor(Math.random() * 801));
     const [finalSaveThreshold] = useState(() => 60 + Math.floor(Math.random() * 61));
     const remainingRef = useRef(remaining);
     remainingRef.current = remaining;
@@ -133,7 +163,8 @@ export default function Show({ attempt, preview = false, timedPreview = false, p
         return new AnswerQueue(initialResponses, attempt.answer_versions ?? {}, {
             online: () => window.navigator.onLine,
             batchSize: 5,
-            delay: () => remainingRef.current > finalSaveThreshold ? 10 * 60 * 1000 : 1200,
+            thresholdDelay: autosaveJitter,
+            delay: () => remainingRef.current > finalSaveThreshold ? 10 * 60 * 1000 : finalAutosaveDelay(),
             retryDelay: attempt.scheduled ? (failures) => Math.min(20000, 1000 * 2 ** Math.min(failures, 5)) + Math.random() * 4000 : undefined,
             send: async (answers) => {
                 try {
@@ -173,8 +204,10 @@ export default function Show({ attempt, preview = false, timedPreview = false, p
     }, [currentIndex, persistentAnswers, storageKey]);
     const savingBeforeDeadline = remaining <= finalSaveThreshold;
     useEffect(() => {
-        if (persistentAnswers && savingBeforeDeadline && editorReady.current && !submitted.current) void queue.flush(false);
-    }, [persistentAnswers, savingBeforeDeadline, queue]);
+        if (!persistentAnswers || !savingBeforeDeadline || !editorReady.current || submitted.current) return;
+        const timer = setTimeout(() => { if (!submitted.current) void queue.flush(false); }, autosaveJitter);
+        return () => clearTimeout(timer);
+    }, [persistentAnswers, savingBeforeDeadline, queue, autosaveJitter]);
     const usedFullscreen = useRef(false);
     const questionHeading = useRef<HTMLHeadingElement>(null);
     const current = attempt.questions[currentIndex];

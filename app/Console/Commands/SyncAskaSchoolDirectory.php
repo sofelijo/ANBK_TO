@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Services\AskaSchoolDirectory;
+use App\Services\PeakTrafficAccess;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\File;
 use Throwable;
@@ -15,6 +16,12 @@ class SyncAskaSchoolDirectory extends Command
 
     public function handle(AskaSchoolDirectory $directory): int
     {
+        if (app(PeakTrafficAccess::class)->peakWindow()) {
+            $this->info('Pekerjaan non-ujian dijeda sampai pukul 12.30 WIB.');
+
+            return self::SUCCESS;
+        }
+
         try {
             if ($path = $this->option('ownership-from')) {
                 $records = json_decode(File::get($path), true, flags: JSON_THROW_ON_ERROR);

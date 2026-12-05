@@ -94,7 +94,7 @@ class StudentChatController extends Controller
                 'status' => 'pending',
             ]);
             $room->update(['last_message_at' => now()]);
-            GenerateStudentChatReply::dispatchAfterResponse($generation->id, $assistantMessage->id);
+            GenerateStudentChatReply::dispatch($generation->id, $assistantMessage->id)->afterCommit();
 
             return false;
         });

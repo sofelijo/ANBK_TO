@@ -24,6 +24,7 @@ use App\Http\Controllers\CensoredWordController;
 use App\Http\Controllers\ChatMessageController;
 use App\Http\Controllers\CompetencyController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\ExamPacketController;
 use App\Http\Controllers\ManualIndonesianBundleController;
 use App\Http\Controllers\MonitoringAiAnalysisController;
 use App\Http\Controllers\NotificationController;
@@ -54,6 +55,9 @@ Route::get('/', function () {
         'phpVersion' => PHP_VERSION,
     ]);
 });
+
+Route::get('/akses-dibatasi', fn () => redirect()->route(auth()->check() ? 'dashboard' : 'login'))
+    ->name('access.restricted');
 
 Route::get('/dashboard', DashboardController::class)
     ->middleware(['auth', 'verified'])
@@ -207,6 +211,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
 
     Route::middleware('role:student')->group(function () {
+        Route::post('/assessments/{assessment}/packet-slot', [ExamPacketController::class, 'assessmentSlot'])->middleware('throttle:30,1')->name('exam-packets.assessment-slot');
+        Route::post('/attempts/{attempt:public_id}/packet-slot', [ExamPacketController::class, 'attemptSlot'])->middleware('throttle:30,1')->name('exam-packets.attempt-slot');
+        Route::delete('/student/packet-slots/{lease}', [ExamPacketController::class, 'release'])->whereUuid('lease')->name('exam-packets.release');
         Route::post('/student/presence', StudentPresenceController::class)->middleware('throttle:6,1')->name('student.presence');
         Route::get('/assessments/{assessment}/prepare', [AttemptController::class, 'prepare'])->name('attempts.prepare');
         Route::get('/chat', [StudentChatController::class, 'show'])->name('student-chat.show');

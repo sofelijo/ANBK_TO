@@ -344,6 +344,50 @@ REDIS_QUEUE_RETRY_AFTER=180
 
 `REDIS_QUEUE_RETRY_AFTER` harus lebih besar daripada timeout worker (`120` detik pada `compose.yaml`) untuk mencegah job yang masih berjalan diambil ulang.
 
+### Beban statistik saat sesi ramai
+
+- Dashboard admin dan subadmin membuka akses cepat terlebih dahulu. Rekap wilayah dan ranking baru dimuat setelah **Tampilkan data** diklik.
+- Rekap wilayah, ranking, ringkasan laporan, dan capaian kompetensi memakai cache bersama selama 120 detik. Analisis butir memakai cache 300 detik dan baru dihitung setelah **Tampilkan analisis butir** diklik. Waktu perhitungan rekap ditampilkan pada halaman.
+- `AnalyticsCache` memakai atomic lock agar permintaan bersamaan tidak mengulang perhitungan yang sama. Selama penyegaran, pembaca lain dapat memakai salinan lama hingga satu periode cache tambahan. Jika salinan belum tersedia dan perhitungan lain masih berjalan setelah tiga detik, permintaan mendapat HTTP 503 dengan `Retry-After: 3`.
+- Gunakan `CACHE_STORE=redis` yang sama untuk semua instance aplikasi. Snapshot menyimpan array dan nilai sederhana; cache tidak memerlukan izin deserialisasi model PHP. Jangan menghapus seluruh cache saat sesi berjalan karena itu juga menghapus data operasional lain dan membuat semua rekap perlu dihitung ulang.
+- Laporan menunggu pemilihan paket, menampilkan maksimal 50 hasil peserta per halaman, dan menghitung ringkasan melalui agregasi SQL. **Cetak halaman / PDF** mencetak halaman aktif; **Ekspor CSV** tetap menyertakan seluruh peserta yang diizinkan dengan pembacaan bertahap 200 hasil.
+- Cache ringkasan dan kompetensi laporan dipisahkan berdasarkan cakupan sekolah. Pembatasan konten Sub Admin diperiksa sebelum mengambil analisis butir dari cache.
+- Ringkasan notifikasi disimpan per pengguna selama 30 detik. Pengiriman notifikasi database dan aksi baca melalui aplikasi menghapus cache pengguna tersebut. Tandai semua dibaca memakai satu pembaruan SQL.
+
+### Pembatasan akses pada sesi padat 7–10 Desember 2026
+
+`config/peak_traffic.php` membatasi role `sub_admin` dan `teacher` pada **7, 8, 9, dan 10 Desember 2026, pukul 06.30 sampai sebelum 12.30 WIB** (sesi 1–3). Admin utama, operator, dan siswa tetap diizinkan. Pembatasan berakhir setiap pukul 12.30, tidak mencakup sesi 4, dan tidak berulang pada bulan atau tahun lain.
+
+Middleware memeriksa pembatasan setelah sesi dikenali, sebelum route model binding, controller, dan shared props Inertia. HTML yang ditolak memakai halaman statis tanpa aset eksternal atau polling; request JSON mendapat HTTP 423. Request Inertia diarahkan ke halaman statis. Login guru/subadmin ditolak sebelum pemeriksaan hash password dan penulisan sesi login. Logout juga ditutup selama periode pembatasan.
+
+Aplikasi yang sudah memuat versi ini memakai waktu server untuk menghentikan halaman, navigasi Inertia, Axios, dan fetch pada awal periode. Pengguna membuka kembali TOA secara manual sesudah pembatasan berakhir. Pemeriksaan waktu browser berlangsung lokal tanpa request berkala. Request yang sudah terlanjur dikirim, tab dengan versi aplikasi lama, refresh manual, dan akses langsung tetap mencapai server untuk dikenali, lalu ditolak sebelum query halaman. Pembatasan berdasarkan role di aplikasi tidak dapat menjamin nol koneksi HTTP masuk.
+
+### Prioritas ujian dan aset statis
+
+Pada periode padat yang sama, ASKA siswa (halaman, kirim pesan, polling, dan latihan dari hasil ujian) dijeda; akses paket ujian, autosave, submit, hasil, serta pekerjaan penilaian tetap berjalan. Tab ASKA versi baru berhenti polling saat periode dimulai; tab tersembunyi tidak melakukan polling, dan request tidak ditumpuk jika respons sebelumnya belum selesai.
+
+Semua enam jenis job AI memakai penundaan sampai 12.30 ditambah jeda acak 1–300 detik jika dibuat saat padat. Worker **default** juga berhenti sebelum mengambil job selama periode tersebut, sehingga job lama dan jumlah percobaan ulang tetap utuh. Worker **grading** berjalan terpisah tanpa penundaan ini. Gunakan dua worker terpisah sebagaimana `compose.yaml`; jangan menggabungkan `grading,default` dalam satu worker. Driver produksi tetap Redis; `PEAK_BACKGROUND_CONNECTION=redis` menjadi koneksi tahan lama untuk job AI tertunda jika driver default memakai `sync`. Balasan ASKA menggunakan dispatch antrean setelah commit, bukan proses AI di akhir respons HTTP.
+
+Sinkronisasi direktori dan polling batch gambar dilewati saat padat. Sinkronisasi sekolah diulang pukul 12.35 WIB; polling gambar dilanjutkan pada jadwal lima menit berikutnya setelah periode berakhir. Pengambilan status gambar melalui halaman juga dijeda. Job atau request yang sudah berjalan sebelum periode dimulai tidak dibatalkan paksa.
+
+Autosave mempertahankan batch lima soal dan cadangan browser. Jeda kecil acak menyebarkan pengiriman batch dan sinkronisasi akhir; **submit tetap langsung menunggu seluruh jawaban tersinkron** tanpa menunggu jeda autosave. Interval maksimum penyimpanan yang sudah ada tidak diperpanjang.
+
+Image `toa-web` (target Docker `web`) membawa hasil frontend yang sama dengan image aplikasi. JavaScript, CSS, dan SVG hasil build diprakompresi sekali saat image dibangun. Caddy melayani `/build/assets/*` langsung dengan cache immutable satu tahun dan memakai gzip yang sudah tersedia, serta favicon dan robots dengan cache satu jam. `/storage/*` dibaca langsung dari `app_storage` yang dipasang read-only, hanya pada direktori publik `storage/app/public`; volume data lama dipertahankan. Konfigurasi mengikuti [file server Caddy](https://caddyserver.com/docs/caddyfile/directives/file_server). Aset yang tidak ditemukan mendapat 404 tanpa masuk Laravel. Route dinamis dan prioritas koneksi submit tetap diteruskan ke aplikasi.
+
+Saat deploy, bangun **kedua image** dengan `docker compose build --pull`, lalu jalankan layanan sesuai prosedur backup dan Git di atas. Jangan hanya membangun image aplikasi karena Caddy juga membutuhkan aset frontend versi baru. Dockerfile tetap memakai target `app` sebagai hasil default untuk kompatibilitas perintah `docker build` yang sudah ada. Jumlah worker belum dinaikkan; pengujian beban dan penyesuaian kapasitas dilakukan terpisah setelah diminta.
+
+### Cache paket soal antar-siswa pada komputer yang sama
+
+Paket tetap (`selection_mode=manual`) disiapkan menjadi berkas terenkripsi sekali per versi. Startup aplikasi memperbarui cache konfigurasi, lalu menjalankan `php artisan exams:cache-packets` setelah migrasi dan sebelum menerima trafik. Jika persiapan gagal, aplikasi tetap berjalan memakai pemuatan biasa. Untuk menyiapkan ulang paket tertentu sebelum sesi, jalankan `php artisan exams:cache-packets --assessment=ID` (opsi dapat diulang). Revisi paket juga dapat dibuat sesuai kebutuhan dengan pengunci agar permintaan bersamaan tidak membangun versi yang sama berulang kali.
+
+Login tidak mengunduh isi paket. Pada halaman persiapan, setelah pemeriksaan kelas, status terbit, periode, dan sesi sekolah, browser HTTPS memeriksa Cache Storage. Cache yang sesuai langsung dipakai; cache yang belum ada diisi dengan jeda acak 1,5–8 detik dan giliran unduhan dari server. `config/exam_packets.php` menyediakan delapan lease unduhan bersamaan yang kedaluwarsa setelah 45 detik. Browser membatalkan transfer setelah 20 detik dan mencoba giliran paling lama sekitar satu menit; pengguna dapat melanjutkan dengan pemuatan biasa bila persiapan gagal. Pembatasan lease mengatur klien aplikasi, bukan pengganti pengujian kapasitas atau pembatas koneksi jaringan.
+
+Berkas `/storage/exam-packets/v1/<hash>.bin` dilayani Caddy langsung dari volume publik, tanpa PHP. Isinya hanya hasil presenter siswa (tanpa kunci jawaban, pembahasan, nilai, atau jawaban siswa) yang dienkripsi AES-256-GCM. Identitas konten, tag autentikasi, dan hash berkas diperiksa browser. Materi pembuka paket hanya dikirim melalui halaman persiapan/pengerjaan yang berizin dan memakai `private, no-store`; Cache Storage hanya menyimpan ciphertext. Browser menyimpan maksimal delapan versi selama sekitar 14 hari, termasuk setelah pergantian akun; Web Locks mencegah dua tab mengisi versi yang sama bersamaan.
+
+Saat Mulai ditekan, server tetap memeriksa jadwal/kuota, memilih soal, membuat snapshot pengerjaan, dan memulai timer seperti sebelumnya. Klien yang mendukung cache menerima susunan ID soal/pilihan dan jawaban miliknya, lalu membuka berkas lokal. Urutan soal (termasuk kelompok cerita), pilihan, pasangan menjodohkan, dan kolom matriks tetap memakai ID pengerjaan sebagai seed. Label tampilan dapat berubah, tetapi ID untuk penyimpanan dan penilaian tetap sama. Waktu membuka cache dikurangi dari sisa waktu; cache tidak memperpanjang deadline.
+
+Identitas versi berasal dari snapshot yang benar-benar digunakan. Perubahan isi atau tampilan yang dikirim ke siswa menghasilkan artefak baru; pengerjaan yang sudah dimulai tetap memakai snapshot lamanya. Pemilihan adaptif/acak yang memilih kumpulan soal berbeda tetap memakai alur sebelumnya. Browser tanpa Cache Storage/Web Crypto, protokol HTTP biasa, versi klien lama, atau permintaan fallback tetap menerima soal secara inline. `EXAM_PACKET_CACHE=false` menonaktifkan optimasi tanpa migrasi data. Berkas versi lama di server tidak dihapus otomatis agar pengerjaan yang belum selesai tetap bisa dilanjutkan.
+
 ### Gemini
 
 ```dotenv

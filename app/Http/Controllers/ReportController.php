@@ -6,9 +6,11 @@ use App\Enums\AttemptStatus;
 use App\Models\Assessment;
 use App\Models\Attempt;
 use App\Models\CompetencyResult;
+use App\Services\AnalyticsCache;
 use App\Services\AuditLogger;
 use App\Services\ItemAnalysisService;
 use App\Services\SubAdminContentAccess;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Inertia\Inertia;
@@ -19,10 +21,15 @@ class ReportController extends Controller
 {
     public function index(Request $request, ItemAnalysisService $itemAnalysisService): Response
     {
+        $request->validate([
+            'assessment_id' => ['nullable', 'integer', 'min:1'],
+            'page' => ['nullable', 'integer', 'min:1'],
+            'show_analysis' => ['nullable', 'boolean'],
+        ]);
         $assessments = Assessment::query()
             ->latest()
             ->get(['id', 'title', 'grade_level']);
-        $assessment = $this->selectedAssessment($request, $assessments);
+        $assessment = $this->selectedAssessment($request);
 
         if (! $assessment) {
             return Inertia::render('Reports/Index', [
@@ -36,33 +43,45 @@ class ReportController extends Controller
             ]);
         }
 
-        $attempts = Attempt::query()
-            ->where('assessment_id', $assessment->id)
-            ->when(
-                ! $request->user()->canReadAdminData(),
-                fn ($query) => $query->whereHas('student', fn ($students) => $students->where('school_id', $request->user()->school_id)),
-            )
-            ->where('status', AttemptStatus::Submitted)
-            ->with(['student:id,name,email,student_identifier,grade_level'])
+        $attemptsQuery = $this->attemptsQuery($request, $assessment);
+        $scope = $request->user()->canReadAdminData() ? 'all' : 'school:'.($request->user()->school_id ?? 'none');
+        $cache = app(AnalyticsCache::class);
+        $summary = $cache->remember("report:{$assessment->id}:{$scope}:summary", 120, function () use ($attemptsQuery): array {
+            // Calculate the summary in SQL instead of hydrating every student's attempt.
+            $percentage = 'CASE WHEN max_score > 0 THEN ROUND(score * 100.0 / max_score, 2) ELSE 0 END';
+            $metrics = (clone $attemptsQuery)
+                ->selectRaw("COUNT(*) as completed, AVG({$percentage}) as average, MAX({$percentage}) as highest, MIN({$percentage}) as lowest")
+                ->first();
+
+            return [
+                'completed' => (int) $metrics->completed,
+                'average' => round((float) $metrics->average, 2),
+                'highest' => round((float) $metrics->highest, 2),
+                'lowest' => round((float) $metrics->lowest, 2),
+                'updatedAt' => now()->toIso8601String(),
+            ];
+        });
+        $students = (clone $attemptsQuery)
+            ->select(['id', 'user_id', 'score', 'max_score', 'duration_seconds', 'submitted_at'])
+            ->with('student:id,name,student_identifier,grade_level')
             ->withCount('events')
             ->orderByDesc('score')
-            ->get();
-        $percentages = $attempts->map(fn (Attempt $attempt): float => $this->percentage($attempt));
+            ->orderBy('id')
+            ->simplePaginate(50)
+            ->withQueryString();
 
         $access = app(SubAdminContentAccess::class);
-        $itemAnalysis = $access->restricted() && in_array($assessment->id, $access->lockedAssessmentIds(), true)
-            ? ['items' => []] : $itemAnalysisService->analyze($assessment);
+        $analysisAllowed = ! $access->restricted();
+        $analysisLoaded = $analysisAllowed && $request->boolean('show_analysis');
+        $itemAnalysis = $analysisLoaded
+            ? $cache->remember("report:{$assessment->id}:items", 300, fn (): array => collect($itemAnalysisService->analyze($assessment))->toArray())
+            : null;
 
         return Inertia::render('Reports/Index', [
             'assessments' => $assessments,
             'selectedAssessmentId' => $assessment->id,
-            'summary' => [
-                'completed' => $attempts->count(),
-                'average' => round($percentages->avg() ?? 0, 2),
-                'highest' => round($percentages->max() ?? 0, 2),
-                'lowest' => round($percentages->min() ?? 0, 2),
-            ],
-            'students' => $attempts->map(fn (Attempt $attempt): array => [
+            'summary' => $summary,
+            'students' => $students->getCollection()->map(fn (Attempt $attempt): array => [
                 'id' => $attempt->id,
                 'name' => $attempt->student->name,
                 'student_identifier' => $attempt->student->student_identifier,
@@ -74,32 +93,46 @@ class ReportController extends Controller
                 'events_count' => $attempt->events_count,
                 'submitted_at' => $attempt->submitted_at,
             ]),
-            'competencies' => $this->competencyStats($assessment),
-            'items' => $itemAnalysis['items'],
-            'itemAnalysis' => collect($itemAnalysis)->except('items')->all(),
+            'studentPagination' => [
+                'currentPage' => $students->currentPage(),
+                'previousPageUrl' => $students->previousPageUrl(),
+                'nextPageUrl' => $students->nextPageUrl(),
+            ],
+            'competencies' => $cache->remember(
+                "report:{$assessment->id}:{$scope}:competencies", 120,
+                fn (): array => $this->competencyStats($assessment, $request)->toArray(),
+            ),
+            'items' => $itemAnalysis['items'] ?? [],
+            'itemAnalysis' => $itemAnalysis ? collect($itemAnalysis)->except('items')->all() : null,
+            'analysisAllowed' => $analysisAllowed,
+            'analysisLoaded' => $analysisLoaded,
         ]);
+    }
+
+    private function attemptsQuery(Request $request, Assessment $assessment): Builder
+    {
+        return Attempt::query()
+            ->where('assessment_id', $assessment->id)
+            ->when(
+                ! $request->user()->canReadAdminData(),
+                fn ($query) => $query->whereHas('student', fn ($students) => $students->where('school_id', $request->user()->school_id)),
+            )
+            ->where('status', AttemptStatus::Submitted);
     }
 
     public function export(Request $request, AuditLogger $auditLogger): StreamedResponse
     {
         $assessment = Assessment::query()
             ->findOrFail($request->integer('assessment_id'));
-        $attempts = Attempt::query()
-            ->where('assessment_id', $assessment->id)
-            ->when(
-                ! $request->user()->canReadAdminData(),
-                fn ($query) => $query->whereHas('student', fn ($students) => $students->where('school_id', $request->user()->school_id)),
-            )
-            ->where('status', AttemptStatus::Submitted)
-            ->with('student')
-            ->orderBy('user_id')
-            ->get();
+        $attempts = $this->attemptsQuery($request, $assessment)
+            ->select(['id', 'user_id', 'score', 'max_score', 'duration_seconds', 'submitted_at'])
+            ->with('student:id,name,student_identifier,grade_level');
         $auditLogger->log($request, 'report.exported', $assessment, ['format' => 'csv']);
 
         return response()->streamDownload(function () use ($attempts): void {
             $stream = fopen('php://output', 'w');
             fputcsv($stream, ['NIS', 'Nama', 'Kelas', 'Nilai', 'Skor', 'Skor Maksimal', 'Durasi Detik', 'Selesai']);
-            foreach ($attempts as $attempt) {
+            foreach ($attempts->lazyById(200) as $attempt) {
                 fputcsv($stream, [
                     $attempt->student->student_identifier,
                     $attempt->student->name,
@@ -115,9 +148,9 @@ class ReportController extends Controller
         }, "hasil-try-out-{$assessment->id}.csv", ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
-    private function selectedAssessment(Request $request, Collection $assessments): ?Assessment
+    private function selectedAssessment(Request $request): ?Assessment
     {
-        $id = $request->integer('assessment_id') ?: $assessments->first()?->id;
+        $id = $request->integer('assessment_id');
         if (! $id) {
             return null;
         }
@@ -126,7 +159,7 @@ class ReportController extends Controller
             ->findOrFail($id);
     }
 
-    private function competencyStats(Assessment $assessment): Collection
+    private function competencyStats(Assessment $assessment, Request $request): Collection
     {
         return CompetencyResult::query()
             ->select('competency_id')
@@ -134,13 +167,17 @@ class ReportController extends Controller
             ->selectRaw('COUNT(*) as student_count')
             ->whereHas('attempt', fn ($query) => $query
                 ->where('assessment_id', $assessment->id)
-                ->where('status', AttemptStatus::Submitted))
+                ->where('status', AttemptStatus::Submitted)
+                ->when(
+                    ! $request->user()->canReadAdminData(),
+                    fn ($query) => $query->whereHas('student', fn ($students) => $students->where('school_id', $request->user()->school_id)),
+                ))
             ->with('competency:id,code,domain,name')
             ->groupBy('competency_id')
             ->orderBy('average_percentage')
             ->get()
             ->map(fn (CompetencyResult $result): array => [
-                'competency' => $result->competency,
+                'competency' => $result->competency?->only(['id', 'code', 'domain', 'name']),
                 'average_percentage' => round((float) $result->average_percentage, 2),
                 'student_count' => (int) $result->student_count,
             ]);

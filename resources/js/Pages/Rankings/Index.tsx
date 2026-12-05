@@ -53,6 +53,7 @@ type Props = {
     schoolRankings: SchoolRanking[];
     districtRankings: DistrictRanking[];
     cumulativeAssessmentCount: number;
+    updatedAt?: string;
 };
 
 const numberFormatter = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 });
@@ -68,6 +69,7 @@ export default function Index({
     schoolRankings,
     districtRankings,
     cumulativeAssessmentCount,
+    updatedAt,
 }: Props) {
     const [rankOrder, setRankOrder] = useState<RankOrder>('highest');
     const [schoolLimit, setSchoolLimit] = useState(PAGE_SIZE);
@@ -127,6 +129,7 @@ export default function Index({
                     </Link>
                 </div>
 
+                {updatedAt && <p className="text-xs text-slate-500">Ranking diperbarui berkala sekitar 2 menit. Terakhir dihitung: {new Date(updatedAt).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB.</p>}
                 {assessments.length > 0 ? (
                     <>
                         <section className="toa-panel rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">

@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Assessment;
 use App\Services\AskaSchoolDirectory;
 use App\Services\AuditLogger;
+use App\Services\PeakTrafficAccess;
 use App\Services\SchoolFollowUpReport;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
@@ -77,6 +78,9 @@ class SchoolFollowUpController extends Controller
 
     public function sync(Request $request, AskaSchoolDirectory $directory, AuditLogger $auditLogger): RedirectResponse
     {
+        if (app(PeakTrafficAccess::class)->peakWindow()) {
+            return back()->with('error', 'Sinkronisasi direktori dijeda sampai pukul 12.30 WIB selama sesi ujian ramai.');
+        }
         try {
             $snapshot = $directory->sync();
         } catch (Throwable) {

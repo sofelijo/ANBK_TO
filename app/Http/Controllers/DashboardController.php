@@ -10,6 +10,7 @@ use App\Models\Attempt;
 use App\Models\Question;
 use App\Models\School;
 use App\Models\User;
+use App\Services\AnalyticsCache;
 use App\Services\TogetherRankingService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -91,7 +92,14 @@ class DashboardController extends Controller
         }
 
         if ($user->canReadAdminData()) {
-            return $this->adminDashboard($ranking->preview());
+            if (! $request->boolean('show_data')) {
+                return Inertia::render('Dashboard', [
+                    'mode' => 'admin',
+                    'analyticsLoaded' => false,
+                ]);
+            }
+
+            return $this->adminDashboard($ranking);
         }
 
         return Inertia::render('Dashboard', [
@@ -111,8 +119,15 @@ class DashboardController extends Controller
         ]);
     }
 
-    /** @param array<string, mixed>|null $rankingPreview */
-    private function adminDashboard(?array $rankingPreview): Response
+    private function adminDashboard(TogetherRankingService $ranking): Response
+    {
+        return Inertia::render('Dashboard', app(AnalyticsCache::class)->remember(
+            'regional-dashboard', 120, fn (): array => $this->adminDashboardData($ranking),
+        ));
+    }
+
+    /** @return array<string, mixed> */
+    private function adminDashboardData(TogetherRankingService $ranking): array
     {
         $studentCounts = User::query()
             ->where('role', UserRole::Student)
@@ -158,20 +173,22 @@ class DashboardController extends Controller
             ->values();
         $regionalSummary = $this->summarizeSchools($schools);
 
-        return Inertia::render('Dashboard', [
+        return [
             'mode' => 'admin',
+            'analyticsLoaded' => true,
             'stats' => [
                 ...$regionalSummary,
                 'unclassifiedSchools' => $schools->whereNull('subdistrict')->count(),
             ],
-            'districts' => $districts,
+            'districts' => $districts->all(),
             'schools' => $schools->map(function (array $school): array {
                 unset($school['scorePercentageTotal']);
 
                 return $school;
-            })->values(),
-            'rankingPreview' => $rankingPreview,
-        ]);
+            })->values()->all(),
+            'rankingPreview' => $ranking->preview(),
+            'analyticsUpdatedAt' => now()->toIso8601String(),
+        ];
     }
 
     /**

@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Enums\AiGenerationStatus;
 use App\Enums\QuestionStatus;
 use App\Enums\QuestionType;
+use App\Jobs\Concerns\DefersDuringPeakTraffic;
 use App\Models\AiGeneration;
 use App\Models\Competency;
 use App\Models\Question;
@@ -26,11 +27,14 @@ use Throwable;
 
 class GenerateStoryQuestions implements ShouldQueue
 {
-    use Queueable;
+    use DefersDuringPeakTraffic, Queueable;
 
     public int $tries = 2;
 
-    public function __construct(public readonly int $generationId) {}
+    public function __construct(public readonly int $generationId)
+    {
+        $this->deferDuringPeakTraffic();
+    }
 
     public function handle(
         AiManager $manager,

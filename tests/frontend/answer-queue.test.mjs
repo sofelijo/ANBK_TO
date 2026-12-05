@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 const source = readFileSync(new URL('../../resources/js/Lib/AnswerQueue.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
-const { AnswerQueue, AnswerSaveError, hasUnconfirmedBackup } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
+const { AnswerQueue, AnswerSaveError, hasUnconfirmedBackup, finalAutosaveDelay } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
 const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; };
 const make = (send, stored, server = { 1: {}, 2: {}, 3: {} }, versions = {}) => {
     const snapshots = [], states = [];
@@ -284,4 +284,26 @@ test('reverting the fifth question before dispatch returns to the original deadl
     await tick(1);
     assert.equal(sent.length, 1);
     assert.equal(sent[0].length, 4);
+});
+
+
+test('final autosave jitter stays within 1.2–2 seconds', () => {
+    assert.equal(finalAutosaveDelay(() => 0), 1200);
+    assert.equal(finalAutosaveDelay(() => 0.5), 1600);
+    assert.equal(finalAutosaveDelay(() => 0.999999), 2000);
+});
+
+test('an explicit submit flush bypasses autosave jitter and drains every pending answer', async () => {
+    const sent = [];
+    const queue = new AnswerQueue({ 1: {}, 2: {} }, {}, {
+        send: async batch => { sent.push(batch); return { 1: 1, 2: 1 }; },
+        persist: () => {}, changed: () => {}, delay: 600000, batchSize: 2, thresholdDelay: 800,
+    });
+    queue.update(1, a);
+    queue.update(2, b);
+    assert.equal(sent.length, 0);
+    assert.equal(await queue.flush(), true);
+    assert.equal(sent.length, 1);
+    assert.equal(queue.hasPending(), false);
+    queue.dispose();
 });

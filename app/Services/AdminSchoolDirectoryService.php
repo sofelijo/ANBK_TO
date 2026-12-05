@@ -14,6 +14,9 @@ class AdminSchoolDirectoryService
 {
     public function sync(School $school, ?int $actorId = null): string
     {
+        if (app(PeakTrafficAccess::class)->peakWindow()) {
+            return 'deferred';
+        }
         if (! config('admin_sso.enabled') || ! app(AdminSsoService::class)->enabled()) {
             return 'disabled';
         }

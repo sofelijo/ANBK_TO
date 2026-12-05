@@ -1601,6 +1601,27 @@ class AttemptWorkflowTest extends TestCase
         $this->assertSame($after, $question->fresh()->getRawOriginal());
     }
 
+    public function test_peak_sessions_keep_autosave_submission_and_scoring_while_only_ai_summary_waits(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-07 08:00:00', 'Asia/Jakarta'));
+        Queue::fake([GenerateAttemptSummary::class]);
+        [$student, $assessment, $question] = $this->scenario();
+        $this->actingAs($student)->post(route('attempts.start', $assessment))->assertSessionHasNoErrors();
+        $attempt = Attempt::sole();
+        $this->putJson(route('attempts.answers.batch', $attempt->public_id), ['answers' => [[
+            'question_id' => $question->id, 'expected_version' => 0,
+            'response' => ['option_ids' => [$question->options()->where('is_correct', true)->firstOrFail()->id]],
+        ]]])->assertOk()->assertJsonPath('versions.'.$question->id, 1);
+        $this->post(route('attempts.submit', $attempt->public_id), ['answer_versions' => [$question->id => 1]])
+            ->assertSessionHasNoErrors()->assertRedirect(route('attempts.result', $attempt->public_id));
+        $this->assertSame(AttemptStatus::Submitted, $attempt->fresh()->status);
+        $this->assertGreaterThan(0, (float) $attempt->fresh()->score);
+        Queue::assertPushed(GenerateAttemptSummary::class, fn ($job) => $job->attemptId === $attempt->id
+            && $job->delay->greaterThan('2026-12-07 12:30:00+07:00'));
+        $this->assertSame(0, AiGeneration::where('type', AiGenerationType::AttemptSummary)->count());
+        $this->get(route('attempts.result', $attempt->public_id))->assertOk();
+    }
+
     private function scenario(): array
     {
         $school = School::create(['name' => 'Sekolah Uji', 'npsn' => '10000001']);

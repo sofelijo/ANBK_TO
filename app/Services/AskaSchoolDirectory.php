@@ -39,6 +39,9 @@ class AskaSchoolDirectory
 
     public function sync(?callable $progress = null): array
     {
+        if (app(PeakTrafficAccess::class)->peakWindow()) {
+            throw new RuntimeException('Sinkronisasi direktori dijeda sampai pukul 12.30 WIB agar sesi ujian tetap lancar.');
+        }
         $url = $this->url();
         if (parse_url($url, PHP_URL_SCHEME) !== 'https') {
             throw new RuntimeException('Sumber direktori ASKA harus menggunakan HTTPS.');

@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Enums\AiGenerationStatus;
 use App\Enums\AiGenerationType;
+use App\Jobs\Concerns\DefersDuringPeakTraffic;
 use App\Models\AiGeneration;
 use App\Models\Attempt;
 use App\Services\AI\AiManager;
@@ -16,11 +17,14 @@ use Throwable;
 
 class GenerateAttemptSummary implements ShouldQueue
 {
-    use Queueable;
+    use DefersDuringPeakTraffic, Queueable;
 
     public int $tries = 2;
 
-    public function __construct(public readonly int $attemptId) {}
+    public function __construct(public readonly int $attemptId)
+    {
+        $this->deferDuringPeakTraffic();
+    }
 
     public function handle(AiManager $manager, StudentChatService $chatService): void
     {

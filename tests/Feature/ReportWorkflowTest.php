@@ -12,7 +12,10 @@ use App\Models\Competency;
 use App\Models\Question;
 use App\Models\School;
 use App\Models\User;
+use App\Services\ItemAnalysisService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
@@ -26,7 +29,7 @@ class ReportWorkflowTest extends TestCase
         [$teacher, $assessment] = $this->scenario();
 
         $this->actingAs($teacher)
-            ->get(route('reports.index', ['assessment_id' => $assessment->id]))
+            ->get(route('reports.index', ['assessment_id' => $assessment->id, 'show_analysis' => 1]))
             ->assertOk()
             ->assertInertia(fn ($page) => $page
                 ->component('Reports/Index')
@@ -69,7 +72,7 @@ class ReportWorkflowTest extends TestCase
         [$teacher, $assessment] = $this->analysisScenario();
 
         $this->actingAs($teacher)
-            ->get(route('reports.index', ['assessment_id' => $assessment->id]))
+            ->get(route('reports.index', ['assessment_id' => $assessment->id, 'show_analysis' => 1]))
             ->assertOk()
             ->assertInertia(fn ($page) => $page
                 ->component('Reports/Index')
@@ -89,6 +92,100 @@ class ReportWorkflowTest extends TestCase
                 ->where('items.1.status', 'healthy')
                 ->where('items.2.correct_percentage', 0)
                 ->where('items.2.status', 'review'));
+    }
+
+    public function test_report_waits_for_a_package_and_does_not_compute_item_analysis_by_default(): void
+    {
+        [$teacher, $assessment] = $this->scenario();
+        $this->mock(ItemAnalysisService::class)->shouldNotReceive('analyze');
+
+        DB::enableQueryLog();
+        DB::flushQueryLog();
+        $response = $this->actingAs($teacher)->get(route('reports.index'));
+        $queries = DB::getQueryLog();
+        DB::disableQueryLog();
+        $response->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('selectedAssessmentId', null)
+            ->where('summary', null)
+            ->has('students', 0));
+        foreach ($queries as $query) {
+            $this->assertDoesNotMatchRegularExpression('/\bfrom\s+["`]*attempts\b/i', $query['query']);
+        }
+
+        $this->get(route('reports.index', ['assessment_id' => $assessment->id]))
+            ->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('summary.completed', 1)
+            ->where('analysisLoaded', false)
+            ->where('itemAnalysis', null)
+            ->has('items', 0));
+    }
+
+    public function test_report_paginates_results_but_keeps_summary_and_export_complete(): void
+    {
+        [$teacher, $assessment] = $this->scenario();
+        $original = Attempt::where('assessment_id', $assessment->id)->firstOrFail();
+        foreach (range(1, 54) as $index) {
+            $student = User::factory()->create([
+                'school_id' => $teacher->school_id,
+                'role' => UserRole::Student,
+                'student_identifier' => 'PAGE-'.$index,
+                'grade_level' => 6,
+            ]);
+            $copy = $original->replicate();
+            $copy->public_id = (string) Str::uuid();
+            $copy->user_id = $student->id;
+            $copy->save();
+        }
+
+        $this->actingAs($teacher)->get(route('reports.index', ['assessment_id' => $assessment->id]))
+            ->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('summary.completed', 55)
+            ->has('students', 50)
+            ->where('studentPagination.currentPage', 1)
+            ->where('studentPagination.previousPageUrl', null)
+            ->where('studentPagination.nextPageUrl', fn ($url) => str_contains($url, 'page=2')));
+        $this->get(route('reports.index', ['assessment_id' => $assessment->id, 'page' => 2]))
+            ->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('summary.completed', 55)
+            ->has('students', 5)
+            ->where('studentPagination.currentPage', 2)
+            ->where('studentPagination.nextPageUrl', null));
+
+        $csv = $this->get(route('reports.export', ['assessment_id' => $assessment->id]))->streamedContent();
+        $this->assertCount(56, array_filter(explode("\n", trim($csv))));
+    }
+
+    public function test_cached_reports_keep_school_scope_and_sub_admin_content_restrictions(): void
+    {
+        [$teacher, $assessment] = $this->scenario();
+        config(['cache.stores.array.serialize' => true]);
+        Cache::purge('array');
+        $otherSchool = School::create(['name' => 'Sekolah Kedua TOA', 'npsn' => '10000013']);
+        $otherTeacher = User::factory()->create(['school_id' => $otherSchool->id, 'role' => UserRole::Teacher]);
+        $subAdmin = User::factory()->create(['role' => UserRole::SubAdmin]);
+
+        // Warm the unrestricted analysis before a Sub Admin requests the same package.
+        $this->actingAs($teacher)->get(route('reports.index', ['assessment_id' => $assessment->id, 'show_analysis' => 1]))
+            ->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('summary.completed', 1)
+            ->where('itemAnalysis.sample_size', 1)
+            ->has('competencies', 1));
+        $this->get(route('reports.index', ['assessment_id' => $assessment->id, 'show_analysis' => 1]))
+            ->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('itemAnalysis.sample_size', 1)
+            ->where('competencies.0.competency.name', 'Kompetensi laporan'));
+        $this->actingAs($otherTeacher)->get(route('reports.index', ['assessment_id' => $assessment->id]))
+            ->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('summary.completed', 0)
+            ->has('students', 0)
+            ->has('competencies', 0));
+        $this->actingAs($subAdmin)->get(route('reports.index', ['assessment_id' => $assessment->id, 'show_analysis' => 1]))
+            ->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('summary.completed', 1)
+            ->where('analysisAllowed', false)
+            ->where('analysisLoaded', false)
+            ->where('itemAnalysis', null)
+            ->has('items', 0));
     }
 
     private function scenario(): array

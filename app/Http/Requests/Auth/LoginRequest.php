@@ -4,6 +4,7 @@ namespace App\Http\Requests\Auth;
 
 use App\Enums\UserRole;
 use App\Models\User;
+use App\Services\PeakTrafficAccess;
 use App\Services\StudentLoginAccess;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Contracts\Validation\ValidationRule;
@@ -60,6 +61,10 @@ class LoginRequest extends FormRequest
             RateLimiter::hit($this->throttleKey());
 
             throw ValidationException::withMessages(['email' => User::OPERATOR_SSO_MESSAGE]);
+        }
+
+        if (app(PeakTrafficAccess::class)->activeWindow($user->role)) {
+            throw ValidationException::withMessages(['email' => PeakTrafficAccess::MESSAGE]);
         }
 
         if (! Hash::check($this->string('password')->toString(), $user->password)) {

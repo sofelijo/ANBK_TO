@@ -5,12 +5,14 @@ use App\Http\Middleware\EnsureRole;
 use App\Http\Middleware\EnsureStudentSession;
 use App\Http\Middleware\EnsureSubAdminReadOnly;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\RestrictPeakTrafficAccess;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Middleware\AddLinkHeadersForPreloadedAssets;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\SubstituteBindings;
+use Illuminate\Session\Middleware\StartSession;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -21,6 +23,7 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->trustProxies(at: '*');
         $middleware->trimStrings(except: ['students.*.password']);
+        $middleware->appendToPriorityList(StartSession::class, RestrictPeakTrafficAccess::class);
         $middleware->prependToPriorityList(
             SubstituteBindings::class,
             EnsureSubAdminReadOnly::class,
@@ -31,6 +34,7 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
 
         $middleware->web(append: [
+            RestrictPeakTrafficAccess::class,
             EnsureOperatorSso::class,
             EnsureStudentSession::class,
             EnsureSubAdminReadOnly::class,

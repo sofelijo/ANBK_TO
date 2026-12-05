@@ -1,3 +1,4 @@
+import { createPeakTrafficClock, type PeakTrafficPolicy } from '@/Lib/PeakTraffic';
 import { useEffect, useRef, useState } from 'react';
 
 export type ChatMessage = {
@@ -10,28 +11,38 @@ export type ChatMessage = {
     created_at: string;
 };
 
-export default function ChatThread({ roomId, initialMessages, teacherView = false }: { roomId: number; initialMessages: ChatMessage[]; teacherView?: boolean }) {
+export default function ChatThread({ roomId, initialMessages, teacherView = false, pausePolicy = null }: { pausePolicy?: PeakTrafficPolicy | null; roomId: number; initialMessages: ChatMessage[]; teacherView?: boolean }) {
     const [messages, setMessages] = useState(initialMessages);
+    const pauseClock = useRef(createPeakTrafficClock(pausePolicy));
+    pauseClock.current.updatePolicy(pausePolicy);
     const bottomRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
         setMessages(initialMessages);
     }, [initialMessages]);
     useEffect(() => {
+        let inFlight = false;
+        let controller: AbortController | undefined;
         const poll = window.setInterval(async () => {
+            if (document.hidden || inFlight || pauseClock.current.currentWindow()) return;
+            inFlight = true;
+            controller = new AbortController();
+            const requestController = controller;
+            const timeout = setTimeout(() => requestController.abort(), 10000);
             try {
                 const response = await fetch(
                     route('chat.messages.index', roomId),
-                    { headers: { Accept: 'application/json' } },
+                    { headers: { Accept: 'application/json' }, signal: requestController.signal },
                 );
+                if ([401, 403, 419, 423].includes(response.status)) window.clearInterval(poll);
                 if (response.ok) {
                     const payload = await response.json();
                     setMessages(payload.messages);
                 }
-            } catch {}
+            } catch {} finally { clearTimeout(timeout); inFlight = false; }
         }, 4000);
 
-        return () => window.clearInterval(poll);
+        return () => { window.clearInterval(poll); controller?.abort(); };
     }, [roomId]);
     useEffect(() => {
         bottomRef.current?.scrollIntoView({ behavior: 'smooth' });

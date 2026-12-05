@@ -64,7 +64,7 @@ class TogetherRankingService
                 'student:id,school_id,name,student_identifier,grade_level',
                 'student.school:id,name,npsn,subdistrict',
             ])
-            ->get()
+            ->get(['id', 'assessment_id', 'user_id', 'score', 'max_score', 'duration_seconds', 'submitted_at'])
             ->map(fn (Attempt $attempt): array => [
                 'attemptId' => $attempt->id,
                 'assessment' => [
@@ -108,7 +108,7 @@ class TogetherRankingService
                     'averageScore' => round((float) $rows->avg('percentage'), 2),
                     'highestScore' => round((float) $rows->max('percentage'), 2),
                     'averageDurationSeconds' => (int) round((float) $rows->avg('durationSeconds')),
-                    'attempts' => $rows->sortBy('assessment.title')->values(),
+                    'attempts' => $rows->sortBy('assessment.title')->values()->all(),
                 ];
             })
             ->sortBy([
@@ -199,6 +199,11 @@ class TogetherRankingService
     /** @return array<string, mixed>|null */
     public function preview(): ?array
     {
+        return app(AnalyticsCache::class)->remember('ranking-preview', 120, fn (): ?array => $this->buildPreview());
+    }
+
+    private function buildPreview(): ?array
+    {
         $assessments = $this->assessments();
 
         if ($assessments->isEmpty()) {
@@ -211,7 +216,7 @@ class TogetherRankingService
             'assessmentCount' => $assessments->count(),
             'participantCount' => $attempts->pluck('student.id')->unique()->count(),
             'schoolCount' => $attempts->pluck('school.npsn')->filter()->unique()->count(),
-            'schools' => $this->schools($attempts)->take(5)->values(),
+            'schools' => $this->schools($attempts)->take(5)->values()->all(),
         ];
     }
 

@@ -15,6 +15,7 @@ use App\Services\AssessmentScheduleCapacityService;
 use App\Services\AssessmentStartQueue;
 use App\Services\AttemptGradingService;
 use App\Services\AttemptQuestionSelector;
+use App\Services\ExamPacketService;
 use App\Services\GradingWaitEstimate;
 use App\Services\QuestionOrderService;
 use App\Services\QuestionReviewPresenter;
@@ -32,6 +33,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class AttemptController extends Controller
 {
@@ -70,7 +72,16 @@ class AttemptController extends Controller
             }
         }
 
+        $packet = null;
+        try {
+            ExamPacketController::authorizePreparation($request, $assessment);
+            $packet = app(ExamPacketService::class)->packet($assessment);
+        } catch (HttpException) {
+            // Preserve the preparation screen while withholding the packet on invalid sessions.
+        }
+
         return Inertia::render('Attempts/Prepare', [
+            'packet' => $packet ? [...$packet['descriptor'], 'slotUrl' => route('exam-packets.assessment-slot', $assessment)] : null,
             'assessment' => [
                 'id' => $assessment->id,
                 'title' => $assessment->title,
@@ -150,9 +161,12 @@ class AttemptController extends Controller
             $scheduleId = $schedule->id;
         }
 
-        $snapshotService->snapshotAssessment($assessment);
+        $preparedPacket = app(ExamPacketService::class)->packet($assessment);
+        if (! $preparedPacket) {
+            $snapshotService->snapshotAssessment($assessment);
+        }
 
-        $attempt = DB::transaction(function () use ($assessment, $user, $questionSelector, $snapshotService, $attemptStartedAt, $scheduleId, $deadline): Attempt {
+        $attempt = DB::transaction(function () use ($assessment, $user, $questionSelector, $snapshotService, $attemptStartedAt, $scheduleId, $deadline, $preparedPacket): Attempt {
             $attempt = Attempt::query()
                 ->where('assessment_id', $assessment->id)
                 ->where('user_id', $user->id)
@@ -185,7 +199,8 @@ class AttemptController extends Controller
             }
 
             if ($attempt->status === AttemptStatus::InProgress && $attempt->questions()->doesntExist()) {
-                $questions = $questionSelector->select($assessment, $user);
+                // Prepared manual packets already own frozen snapshots, including grading data.
+                $questions = $preparedPacket ? $assessment->questions()->get() : $questionSelector->select($assessment, $user);
                 $attempt->questions()->attach(
                     $questions->values()->mapWithKeys(fn (Question $question, int $index): array => [
                         $question->id => [
@@ -224,14 +239,19 @@ class AttemptController extends Controller
             return to_route('attempts.result', $attempt->public_id);
         }
 
-        $attempt->load(['assessment', 'questions.options', 'questions.competency.subject', 'answers']);
+        $attempt->load(['assessment', 'answers']);
+        $packet = $request->user()->hasRole(UserRole::Student) && $request->header('X-TOA-Packet') === '1'
+            ? app(ExamPacketService::class)->packet($attempt) : null;
+        if (! $packet) {
+            $attempt->load(['questions.options', 'questions.competency.subject']);
+        }
         $answers = $attempt->answers->keyBy('question_id');
         $settings = $attempt->assessment->settings ?? [];
         $shuffleQuestions = (bool) data_get($settings, 'shuffle_questions', false);
         $shuffleOptions = (bool) data_get($settings, 'shuffle_options', false);
-        $questions = $attempt->questions;
+        $questions = $packet ? collect() : $attempt->questions;
 
-        if ($shuffleQuestions) {
+        if ($shuffleQuestions && ! $packet) {
             $questions = $questionOrder->shuffle($questions, $attempt->public_id);
         }
 
@@ -252,6 +272,8 @@ class AttemptController extends Controller
                     'show_navigation' => (bool) data_get($settings, 'show_navigation', true),
                     'require_all_answers' => (bool) data_get($settings, 'require_all_answers', false),
                 ],
+                'packet' => $packet ? [...app(ExamPacketService::class)->personalized($packet, $attempt), 'slotUrl' => route('exam-packets.attempt-slot', $attempt->public_id)] : null,
+                'responses' => $packet ? $answers->map(fn ($answer) => $answer->response) : null,
                 'answer_versions' => $answers->map(fn ($answer): int => (int) $answer->version),
                 'questions' => $questions->values()->map(fn (Question $question, int $questionIndex): array => app(StudentQuestionPresenter::class)
                     ->present($question, $questionIndex, $attempt->public_id, $shuffleOptions, $answers->get($question->id)?->response)),

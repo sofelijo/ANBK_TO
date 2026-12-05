@@ -134,7 +134,7 @@ class StudentChatService
                 'source_key' => "attempt-practice-reply:{$attempt->id}",
             ]);
             $room->update(['last_message_at' => now()]);
-            GenerateStudentChatReply::dispatchAfterResponse($generation->id, $assistantMessage->id);
+            GenerateStudentChatReply::dispatch($generation->id, $assistantMessage->id)->afterCommit();
         });
 
         return $room;

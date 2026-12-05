@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Enums\AiGenerationStatus;
+use App\Jobs\Concerns\DefersDuringPeakTraffic;
 use App\Models\AiGeneration;
 use App\Models\ChatMessage;
 use App\Services\AI\AiManager;
@@ -13,14 +14,16 @@ use Throwable;
 
 class GenerateStudentChatReply implements ShouldQueue
 {
-    use Queueable;
+    use DefersDuringPeakTraffic, Queueable;
 
     public int $tries = 2;
 
     public function __construct(
         public readonly int $generationId,
         public readonly int $assistantMessageId,
-    ) {}
+    ) {
+        $this->deferDuringPeakTraffic();
+    }
 
     public function handle(AiManager $manager): void
     {

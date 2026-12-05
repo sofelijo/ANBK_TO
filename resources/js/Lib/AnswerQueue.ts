@@ -16,6 +16,7 @@ type Options = {
     delay?: number | (() => number);
     retryDelay?: (attempt: number) => number;
     batchSize?: number;
+    thresholdDelay?: number;
 };
 const same = (a: AnswerResponse | undefined, b: AnswerResponse | undefined) => JSON.stringify(a ?? {}) === JSON.stringify(b ?? {});
 const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value));
@@ -107,7 +108,7 @@ export class AnswerQueue {
         const maxWait = typeof this.options.delay === 'function' ? this.options.delay() : this.options.delay ?? 1200 + Math.random() * 500;
         const delay = retry
             ? (this.options.retryDelay?.(this.failures) ?? Math.min(30000, 1000 * 2 ** Math.min(this.failures, 5)) + Math.random() * 1000)
-            : threshold ? 0 : Math.max(0, maxWait - (Date.now() - (this.firstChangedAt ?? Date.now())));
+            : threshold ? Math.max(0, this.options.thresholdDelay ?? 0) : Math.max(0, maxWait - (Date.now() - (this.firstChangedAt ?? Date.now())));
         this.timerReason = retry ? 'retry' : threshold ? 'threshold' : 'delay';
         this.timer = setTimeout(() => { this.timer = null; this.timerReason = null; void this.flush(false); }, delay);
     }
@@ -174,4 +175,9 @@ export function hasUnconfirmedBackup(stored: string | null): boolean {
         if (backup.format !== 2) return Object.values(backup).some((response) => validResponse(response) && Object.keys(response).length > 0);
         return !!backup.pending?.length || Object.entries(backup.responses ?? {}).some(([id, response]) => !same(response as AnswerResponse, backup.acknowledged?.[id]));
     } catch { return false; }
+}
+
+// Keep the existing maximum wait; only spread the short synchronization window.
+export function finalAutosaveDelay(random = Math.random): number {
+    return 1200 + Math.floor(random() * 801);
 }

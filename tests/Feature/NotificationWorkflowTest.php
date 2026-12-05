@@ -7,7 +7,9 @@ use App\Models\School;
 use App\Models\User;
 use App\Notifications\ActionNotification;
 use App\Services\NotificationAudience;
+use App\Services\NotificationSummary;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -77,6 +79,29 @@ class NotificationWorkflowTest extends TestCase
         }
 
         $this->assertSame(2, $recipient->notifications()->count());
+    }
+
+    public function test_notification_summary_is_cached_per_user_and_invalidated_on_send_and_read(): void
+    {
+        [$user, $otherUser] = $this->users();
+        $summaries = app(NotificationSummary::class);
+        $user->notify(new ActionNotification('Info TOA', 'Informasi pertama.', '/dashboard'));
+        $this->assertSame(1, $summaries->for($user)['unread_count']);
+        $this->assertSame(0, $summaries->for($otherUser)['unread_count']);
+
+        DB::enableQueryLog();
+        DB::flushQueryLog();
+        $this->assertSame(1, $summaries->for($user)['unread_count']);
+        $this->assertSame([], DB::getQueryLog());
+        DB::disableQueryLog();
+
+        $user->notify(new ActionNotification('Info TOA kedua', 'Informasi kedua.', '/dashboard'));
+        $this->assertSame(2, $summaries->for($user)['unread_count']);
+        $notification = $user->notifications()->firstOrFail();
+        $this->actingAs($user)->get(route('notifications.open', $notification))->assertRedirect('/dashboard');
+        $this->assertSame(1, $summaries->for($user)['unread_count']);
+        $this->post(route('notifications.read-all'))->assertRedirect();
+        $this->assertSame(0, $summaries->for($user)['unread_count']);
     }
 
     private function users(): array

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\NotificationSummary;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Notifications\DatabaseNotification;
@@ -33,6 +34,7 @@ class NotificationController extends Controller
     {
         abort_unless((int) $notification->notifiable_id === (int) $request->user()->id, 403);
         $notification->markAsRead();
+        app(NotificationSummary::class)->forget($request->user()->id);
         $url = data_get($notification->data, 'url', route('dashboard'));
 
         return redirect()->to(is_string($url) && str_starts_with($url, '/') ? $url : route('dashboard'));
@@ -40,7 +42,8 @@ class NotificationController extends Controller
 
     public function readAll(Request $request): RedirectResponse
     {
-        $request->user()->unreadNotifications->markAsRead();
+        $request->user()->unreadNotifications()->update(['read_at' => now()]);
+        app(NotificationSummary::class)->forget($request->user()->id);
 
         return back()->with('success', 'Semua notifikasi ditandai sudah dibaca.');
     }

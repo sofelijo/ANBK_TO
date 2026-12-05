@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\School;
 use App\Services\AdminSchoolDirectoryService;
+use App\Services\PeakTrafficAccess;
 use Illuminate\Console\Command;
 
 class SyncAdminSchoolDirectory extends Command
@@ -14,6 +15,12 @@ class SyncAdminSchoolDirectory extends Command
 
     public function handle(AdminSchoolDirectoryService $directory): int
     {
+        if (app(PeakTrafficAccess::class)->peakWindow()) {
+            $this->info('Pekerjaan non-ujian dijeda sampai pukul 12.30 WIB.');
+
+            return self::SUCCESS;
+        }
+
         $counts = [];
         School::query()->where(fn ($query) => $query->whereNull('subdistrict')
             ->orWhereNotIn('subdistrict', School::SUBDISTRICTS)->orWhere('name', 'like', 'Sekolah NPSN %')->orWhere('name', ''))

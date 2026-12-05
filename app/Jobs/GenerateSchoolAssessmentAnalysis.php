@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Enums\AiGenerationStatus;
 use App\Enums\AiGenerationType;
+use App\Jobs\Concerns\DefersDuringPeakTraffic;
 use App\Models\AiGeneration;
 use App\Services\AI\AiManager;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -15,11 +16,14 @@ use Throwable;
 
 class GenerateSchoolAssessmentAnalysis implements ShouldQueue
 {
-    use Queueable;
+    use DefersDuringPeakTraffic, Queueable;
 
     public int $tries = 2;
 
-    public function __construct(public readonly int $generationId) {}
+    public function __construct(public readonly int $generationId)
+    {
+        $this->deferDuringPeakTraffic();
+    }
 
     public function handle(AiManager $manager): void
     {

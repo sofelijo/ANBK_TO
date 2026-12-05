@@ -6,6 +6,7 @@ use App\Enums\AiGenerationStatus;
 use App\Enums\AiGenerationType;
 use App\Models\AiGeneration;
 use App\Services\AI\StoryIllustrationService;
+use App\Services\PeakTrafficAccess;
 use Illuminate\Console\Command;
 
 class PollAiImageBatches extends Command
@@ -16,6 +17,12 @@ class PollAiImageBatches extends Command
 
     public function handle(StoryIllustrationService $service): int
     {
+        if (app(PeakTrafficAccess::class)->peakWindow()) {
+            $this->info('Pekerjaan non-ujian dijeda sampai pukul 12.30 WIB.');
+
+            return self::SUCCESS;
+        }
+
         AiGeneration::query()
             ->where('type', AiGenerationType::StoryIllustration)
             ->where('status', AiGenerationStatus::Processing)

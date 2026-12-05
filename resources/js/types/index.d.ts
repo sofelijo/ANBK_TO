@@ -11,6 +11,8 @@ export interface User {
 export type PageProps<
     T extends Record<string, unknown> = Record<string, unknown>,
 > = T & {
+    askaPeakPolicy: import('@/Lib/PeakTraffic').PeakTrafficPolicy | null;
+    peakTrafficPolicy: import('@/Lib/PeakTraffic').PeakTrafficPolicy | null;
     auth: {
         user: User;
         writePaths: string[];

@@ -1,4 +1,5 @@
 import Modal from '@/Components/Modal';
+import { ensureExamPacket, supportsExamPackets, type PacketDescriptor } from '@/Lib/ExamPackets';
 import { DialogDescription, DialogTitle } from '@headlessui/react';
 import ExamHeader from '@/Components/ExamHeader';
 import { Head, Link, router } from '@inertiajs/react';
@@ -15,7 +16,18 @@ type Assessment = {
     session_limited: boolean;
 };
 
-export default function Prepare({ assessment }: { assessment: Assessment }) {
+export default function Prepare({ assessment, packet }: { assessment: Assessment; packet?: PacketDescriptor | null }) {
+    const [packetReady, setPacketReady] = useState(() => !packet || !supportsExamPackets());
+    const [packetFailed, setPacketFailed] = useState(false);
+    const [inlinePacket, setInlinePacket] = useState(false);
+    useEffect(() => {
+        if (!packet || !supportsExamPackets()) return;
+        const controller = new AbortController();
+        void ensureExamPacket(packet, controller.signal, true)
+            .then(() => { if (!controller.signal.aborted) setPacketReady(true); })
+            .catch(() => { if (!controller.signal.aborted) setPacketFailed(true); });
+        return () => controller.abort();
+    }, [packet?.hash]);
     const [textScale, setTextScale] = useState<90 | 100 | 115>(100);
     const [highContrast, setHighContrast] = useState(false);
     const [starting, setStarting] = useState(false);
@@ -40,18 +52,19 @@ export default function Prepare({ assessment }: { assessment: Assessment }) {
     }, [highContrast]);
 
     const start = useCallback(() => {
-        if (Date.now() < queuedUntil || Date.now() >= startDeadline) {
+        if (!packetReady || Date.now() < queuedUntil || Date.now() >= startDeadline) {
             setNow(Date.now());
             return;
         }
         setStarting(true);
         setError('');
         router.post(route('attempts.start', assessment.id), {}, {
+            headers: { 'X-TOA-Packet': inlinePacket || !supportsExamPackets() ? '0' : '1' },
             onError: (errors) => { setError(Object.values(errors).join(' ')); setShowStart(true); },
             onSuccess: () => setShowStart(false),
             onFinish: () => setStarting(false),
         });
-    }, [assessment.id, queuedUntil, startDeadline]);
+    }, [assessment.id, queuedUntil, startDeadline, packetReady, inlinePacket]);
 
     useEffect(() => {
         if (!queuedUntil || queuedUntil >= startDeadline) return;
@@ -73,10 +86,12 @@ export default function Prepare({ assessment }: { assessment: Assessment }) {
                         : <p className="mt-3 leading-7 text-slate-600">Pengerjaanmu baru dicatat setelah menekan tombol Mulai. Pastikan koneksi internet siap dan baca setiap soal dengan teliti.</p>}
                     {waiting && <p className="mt-3 text-sm font-medium text-slate-700" role="status">Kamu sudah masuk antrean. Perkiraan mulai pukul {formatTime(queuedUntil)} WIB. Biarkan halaman ini tetap terbuka.</p>}
                     {!canStart && <p className="mt-3 text-sm font-medium text-slate-700">Waktu untuk memulai sudah habis.</p>}
-                    <button type="button" disabled={starting || waiting || !canStart} onClick={() => {
+                    {packet && !packetReady && <p className="mt-3 text-sm text-slate-600" role="status">{packetFailed ? 'Persiapan soal belum berhasil.' : 'Menyiapkan soal secara bertahap. Timer ujian belum berjalan.'}</p>}
+                    {packetFailed && !packetReady && <button type="button" onClick={() => { setInlinePacket(true); setPacketReady(true); }} className="mt-3 text-sm font-semibold text-emerald-700 underline">Lanjutkan dengan pemuatan biasa</button>}
+                    <button type="button" disabled={starting || waiting || !canStart || !packetReady} onClick={() => {
                         if (assessment.session_limited) start();
                         else { setNow(Date.now()); setError(''); setShowStart(true); }
-                    }} className="mt-6 min-h-12 w-full rounded-xl bg-emerald-600 px-6 py-3 font-bold text-white hover:bg-emerald-500 disabled:opacity-50">{starting ? 'Menyiapkan ujian…' : waiting ? 'Dalam antrean' : 'Mulai'}</button>
+                    }} className="mt-6 min-h-12 w-full rounded-xl bg-emerald-600 px-6 py-3 font-bold text-white hover:bg-emerald-500 disabled:opacity-50">{!packetReady ? 'Menyiapkan soal…' : starting ? 'Menyiapkan ujian…' : waiting ? 'Dalam antrean' : 'Mulai'}</button>
                     <Link href={route('assessments.index')} className="mt-4 block text-center text-sm font-semibold text-slate-600">Kembali ke daftar try out</Link>
                 </section>
             </main>

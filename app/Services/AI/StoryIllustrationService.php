@@ -5,6 +5,7 @@ namespace App\Services\AI;
 use App\Enums\AiGenerationStatus;
 use App\Models\AiGeneration;
 use App\Models\Question;
+use App\Services\PeakTrafficAccess;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
@@ -75,6 +76,9 @@ class StoryIllustrationService
 
     public function refresh(AiGeneration $generation): void
     {
+        if (app(PeakTrafficAccess::class)->peakWindow()) {
+            return;
+        }
         if ($generation->status !== AiGenerationStatus::Processing
             || config('ai.driver') === 'fake'
             || $generation->provider !== 'gemini') {
@@ -123,6 +127,9 @@ class StoryIllustrationService
 
     public function shouldRefresh(AiGeneration $generation): bool
     {
+        if (app(PeakTrafficAccess::class)->peakWindow()) {
+            return false;
+        }
         if ($generation->provider !== 'gemini') {
             return false;
         }

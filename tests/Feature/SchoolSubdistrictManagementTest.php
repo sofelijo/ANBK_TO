@@ -23,7 +23,7 @@ class SchoolSubdistrictManagementTest extends TestCase
             ->assertOk()->assertInertia(fn (Assert $page) => $page
             ->component('Admin/SchoolSubdistricts/Index')->where('schools.total', 1)
             ->where('schools.data.0.id', $school->id)->where('subdistricts', School::SUBDISTRICTS));
-        $this->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page->where('stats.unclassifiedSchools', 1));
+        $this->get(route('dashboard', ['show_data' => 1]))->assertInertia(fn (Assert $page) => $page->where('stats.unclassifiedSchools', 1));
         $this->from(route('admin.school-subdistricts.index'))->patch(route('admin.school-subdistricts.update', $school), [
             'subdistrict' => 'Cilincing', 'name' => 'Nama lain', 'npsn' => '11111111', 'settings' => [],
         ])->assertRedirect(route('admin.school-subdistricts.index'))->assertSessionHasNoErrors();
@@ -39,7 +39,10 @@ class SchoolSubdistrictManagementTest extends TestCase
         $this->assertSame('Cilincing', $log->metadata['new_subdistrict']);
         $this->get(route('admin.school-subdistricts.index'))
             ->assertInertia(fn (Assert $page) => $page->where('schools.total', 0));
-        $this->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page->where('stats.unclassifiedSchools', 0));
+        // The regional snapshot is shared until its refresh interval expires.
+        $this->get(route('dashboard', ['show_data' => 1]))->assertInertia(fn (Assert $page) => $page->where('stats.unclassifiedSchools', 1));
+        $this->travel(121)->seconds();
+        $this->get(route('dashboard', ['show_data' => 1]))->assertInertia(fn (Assert $page) => $page->where('stats.unclassifiedSchools', 0));
     }
 
     public function test_admin_must_select_a_supported_subdistrict(): void

@@ -28,6 +28,7 @@ class SchoolSubdistrictController extends Controller
         $status = $directory->sync($school, $request->user()->id);
 
         return match ($status) {
+            'deferred' => back()->with('error', 'Sinkronisasi sekolah dijeda sampai pukul 12.30 WIB selama sesi ujian ramai.'),
             'updated' => back()->with('success', 'Data sekolah berhasil dilengkapi dari Admin Sudin.'),
             'unchanged' => back()->with('success', 'Data sekolah sudah sesuai atau kecamatan belum tersedia di Admin Sudin.'),
             'not_found' => back()->with('error', 'NPSN ini tidak ditemukan di direktori Admin Sudin. Periksa NPSN pada Data Sekolah.'),

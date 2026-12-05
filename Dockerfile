@@ -17,7 +17,13 @@ COPY public ./public
 COPY tsconfig.json vite.config.js tailwind.config.js postcss.config.js ./
 RUN npm run build
 
-FROM php:8.4-apache
+# Static assets never enter Apache/PHP. Public uploads use the existing storage volume.
+FROM caddy:2-alpine AS web
+COPY --from=frontend /app/public/build /srv/toa/public/build
+COPY public/favicon.svg public/favicon.ico public/robots.txt /srv/toa/public/
+RUN find /srv/toa/public/build/assets -type f \( -name '*.js' -o -name '*.css' -o -name '*.svg' \) -exec gzip -k -9 {} +
+
+FROM php:8.4-apache AS app
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl libfreetype6-dev libicu-dev libjpeg62-turbo-dev libonig-dev libpng-dev libpq-dev libzip-dev \

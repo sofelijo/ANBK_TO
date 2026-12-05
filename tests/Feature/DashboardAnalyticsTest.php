@@ -10,7 +10,10 @@ use App\Models\AssessmentSchedule;
 use App\Models\Attempt;
 use App\Models\School;
 use App\Models\User;
+use App\Services\TogetherRankingService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
@@ -93,6 +96,49 @@ class DashboardAnalyticsTest extends TestCase
                 ->has('schoolSchedules', 0));
     }
 
+    public function test_admin_and_sub_admin_dashboard_skip_analytics_until_requested(): void
+    {
+        $this->mock(TogetherRankingService::class)
+            ->shouldNotReceive('preview');
+
+        foreach ([UserRole::Admin, UserRole::SubAdmin] as $role) {
+            $user = User::factory()->create([
+                'role' => $role,
+                'is_active' => true,
+                'approved_at' => now(),
+            ]);
+
+            DB::enableQueryLog();
+            DB::flushQueryLog();
+            $response = $this->actingAs($user)->get(route('dashboard'));
+            $queries = DB::getQueryLog();
+            DB::disableQueryLog();
+
+            $response->assertOk()->assertInertia(fn (Assert $page) => $page
+                ->component('Dashboard')
+                ->where('mode', 'admin')
+                ->where('analyticsLoaded', false)
+                ->missing('stats')
+                ->missing('schools')
+                ->missing('districts')
+                ->missing('rankingPreview'));
+
+            foreach ($queries as $query) {
+                $this->assertDoesNotMatchRegularExpression(
+                    '/\b(?:from|join)\s+["`]*(?:schools|attempts|assessments)\b/i',
+                    $query['query'],
+                    'The initial dashboard must not query analytics tables.',
+                );
+            }
+
+            $this->actingAs($user)->get(route('dashboard', ['show_data' => 0]))
+                ->assertOk()
+                ->assertInertia(fn (Assert $page) => $page
+                    ->where('analyticsLoaded', false)
+                    ->missing('stats'));
+        }
+    }
+
     public function test_admin_sees_regional_analytics_for_all_three_subdistricts(): void
     {
         $kelapaGading = School::create([
@@ -124,29 +170,55 @@ class DashboardAnalyticsTest extends TestCase
         $this->completedAttempt($kelapaGading, $admin, $kelapaStudentOne, 8, 10);
         $this->completedAttempt($cilincing, $admin, $cilincingStudent, 5, 10);
 
-        $this->actingAs($admin)
-            ->get(route('dashboard'))
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page
-                ->component('Dashboard')
-                ->where('mode', 'admin')
-                ->where('stats.schools', 4)
-                ->where('stats.students', 4)
-                ->where('stats.participants', 2)
-                ->where('stats.completedAttempts', 2)
-                ->where('stats.participationRate', 50)
-                ->where('stats.averageScore', 65)
-                ->where('stats.unclassifiedSchools', 1)
-                ->has('districts', 3)
-                ->where('districts.0.name', 'Kelapa Gading')
-                ->where('districts.0.students', 2)
-                ->where('districts.0.participationRate', 50)
-                ->where('districts.0.averageScore', 80)
-                ->where('districts.1.name', 'Cilincing')
-                ->where('districts.1.participationRate', 100)
-                ->where('districts.2.name', 'Koja')
-                ->where('districts.2.completedAttempts', 0)
-                ->has('schools', 4));
+        foreach ([UserRole::Admin, UserRole::SubAdmin] as $role) {
+            $admin->update(['role' => $role]);
+            $this->actingAs($admin)
+                ->get(route('dashboard', ['show_data' => 1]))
+                ->assertOk()
+                ->assertInertia(fn (Assert $page) => $page
+                    ->component('Dashboard')
+                    ->where('mode', 'admin')
+                    ->where('analyticsLoaded', true)
+                    ->where('stats.schools', 4)
+                    ->where('stats.students', 4)
+                    ->where('stats.participants', 2)
+                    ->where('stats.completedAttempts', 2)
+                    ->where('stats.participationRate', 50)
+                    ->where('stats.averageScore', 65)
+                    ->where('stats.unclassifiedSchools', 1)
+                    ->has('districts', 3)
+                    ->where('districts.0.name', 'Kelapa Gading')
+                    ->where('districts.0.students', 2)
+                    ->where('districts.0.participationRate', 50)
+                    ->where('districts.0.averageScore', 80)
+                    ->where('districts.1.name', 'Cilincing')
+                    ->where('districts.1.participationRate', 100)
+                    ->where('districts.2.name', 'Koja')
+                    ->where('districts.2.completedAttempts', 0)
+                    ->has('schools', 4));
+        }
+    }
+
+    public function test_warm_regional_dashboard_does_not_repeat_analytics_queries(): void
+    {
+        $school = School::create(['name' => 'Sekolah Cache TOA', 'npsn' => '10000005']);
+        $admin = $this->user($school, 'Admin TOA', UserRole::Admin, 'admin-cache@toa.local');
+        config(['cache.stores.array.serialize' => true]);
+        Cache::purge('array');
+        $this->actingAs($admin)->get(route('dashboard', ['show_data' => 1]))->assertOk();
+
+        DB::enableQueryLog();
+        DB::flushQueryLog();
+        $response = $this->get(route('dashboard', ['show_data' => 1]));
+        $queries = DB::getQueryLog();
+        DB::disableQueryLog();
+        $response->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('stats.schools', 1)
+            ->where('schools.0.name', $school->name)
+            ->has('districts', 3));
+        foreach ($queries as $query) {
+            $this->assertDoesNotMatchRegularExpression('/\b(?:from|join)\s+["`]*(?:schools|attempts|assessments)\b/i', $query['query']);
+        }
     }
 
     public function test_operator_dashboard_exposes_school_subdistrict_and_performance(): void

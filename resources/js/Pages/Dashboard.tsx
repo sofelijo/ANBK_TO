@@ -1,5 +1,5 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import { useMemo, useState } from 'react';
 
 type DashboardMode = 'admin' | 'teacher' | 'operator' | 'student';
@@ -62,7 +62,9 @@ type RankingPreview = {
 
 type DashboardProps = {
     mode: DashboardMode;
-    stats: DashboardStats;
+    stats?: DashboardStats;
+    analyticsLoaded?: boolean;
+    analyticsUpdatedAt?: string;
     districts?: DistrictMetrics[];
     schools?: SchoolMetrics[];
     school?: SchoolIdentity;
@@ -74,7 +76,9 @@ const numberFormatter = new Intl.NumberFormat('id-ID');
 
 export default function Dashboard({
     mode,
-    stats,
+    stats = {},
+    analyticsLoaded = false,
+    analyticsUpdatedAt,
     districts = [],
     schools = [],
     school,
@@ -82,6 +86,7 @@ export default function Dashboard({
     rankingPreview,
 }: DashboardProps) {
     const isRegionalDashboard = mode === 'admin';
+    const [loadingAnalytics, setLoadingAnalytics] = useState(false);
 
     return (
         <AuthenticatedLayout
@@ -94,30 +99,81 @@ export default function Dashboard({
                                 : 'Ringkasan platform'}
                         </p>
                         <h1 className="mt-1 text-2xl font-bold text-slate-900">
-                            {isRegionalDashboard ? 'Analisis Wilayah' : 'Dashboard TOA'}
+                            {isRegionalDashboard && analyticsLoaded ? 'Analisis Wilayah' : 'Dashboard TOA'}
                         </h1>
                         {isRegionalDashboard && (
                             <p className="mt-1 text-sm text-slate-500">
-                                <span className="sm:hidden">Partisipasi dan capaian tiga kecamatan.</span>
-                                <span className="hidden sm:inline">Membandingkan partisipasi dan capaian Kelapa Gading, Cilincing, serta Koja.</span>
+                                {analyticsLoaded
+                                    ? 'Membandingkan partisipasi dan capaian Kelapa Gading, Cilincing, serta Koja.'
+                                    : 'Akses cepat pengelolaan TOA. Tampilkan data saat membutuhkan statistik dan analisis wilayah.'}
                             </p>
                         )}
                     </div>
                     {isRegionalDashboard && (
-                        <div className="hidden w-fit rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 sm:block">
-                            Data hasil try out terkirim
-                        </div>
+                        <button
+                            type="button"
+                            disabled={loadingAnalytics}
+                            onClick={() => router.get(route('dashboard', { show_data: 1 }), {}, {
+                                preserveScroll: true,
+                                onStart: () => setLoadingAnalytics(true),
+                                onFinish: () => setLoadingAnalytics(false),
+                            })}
+                            className="inline-flex min-h-11 w-fit shrink-0 items-center justify-center rounded-xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white hover:bg-emerald-700 disabled:cursor-wait disabled:opacity-60"
+                        >
+                            {loadingAnalytics ? 'Memuat data…' : analyticsLoaded ? 'Perbarui data' : 'Tampilkan data'}
+                        </button>
                     )}
                 </div>
             }
         >
             <Head title="Dashboard" />
             {isRegionalDashboard ? (
-                <RegionalDashboard stats={stats} districts={districts} schools={schools} rankingPreview={rankingPreview} />
+                <>
+                    <AdminQuickAccess />
+                    {analyticsUpdatedAt && <p className="mx-auto max-w-7xl px-4 text-xs text-slate-500 sm:px-6 lg:px-8">Rekap diperbarui berkala sekitar 2 menit. Terakhir dihitung: {new Date(analyticsUpdatedAt).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB.</p>}
+                    {analyticsLoaded ? (
+                        <RegionalDashboard stats={stats} districts={districts} schools={schools} rankingPreview={rankingPreview} />
+                    ) : (
+                        <div role="status" className="mx-auto max-w-7xl px-4 pb-8 sm:px-6 lg:px-8">
+                            <div className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500">
+                                Statistik, ranking, dan analisis wilayah belum dimuat. Klik Tampilkan data untuk melihat rekap terbaru.
+                            </div>
+                        </div>
+                    )}
+                </>
             ) : (
                 <RoleDashboard mode={mode} stats={stats} school={school} schoolSchedules={schoolSchedules} rankingPreview={rankingPreview} />
             )}
         </AuthenticatedLayout>
+    );
+}
+
+function AdminQuickAccess() {
+    const links = [
+        ['Monitoring TO', 'Pantau pelaksanaan dan pengerjaan peserta.', 'monitoring.index'],
+        ['Jadwal sekolah', 'Lihat dan kelola sesi try out sekolah.', 'schedules.index'],
+        ['Pengajuan kuota', 'Tinjau permintaan tambahan kuota sekolah.', 'schedules.quota.index'],
+        ['Data siswa', 'Cari dan periksa data peserta try out.', 'school.students.index'],
+        ['Paket ujian', 'Lihat paket dan pelaksanaan try out.', 'assessments.index'],
+        ['Pengguna', 'Cari akun guru, operator, dan pengguna lainnya.', 'admin.users.index'],
+        ['Ranking sekolah', 'Lihat peringkat hasil Try Out Bersama.', 'rankings.index'],
+        ['Laporan', 'Buka laporan hasil dan capaian peserta.', 'reports.index'],
+    ];
+
+    return (
+        <nav aria-label="Akses cepat dashboard" className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+            <h2 className="mb-4 text-lg font-bold text-slate-900">Akses cepat</h2>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                {links.map(([label, description, routeName]) => (
+                    <Link key={routeName} href={route(routeName)} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-emerald-300 hover:bg-emerald-50">
+                        <div className="flex items-center justify-between gap-3 font-semibold text-slate-900">
+                            {label}<span aria-hidden="true" className="text-emerald-600">→</span>
+                        </div>
+                        <p className="mt-2 text-sm leading-6 text-slate-500">{description}</p>
+                    </Link>
+                ))}
+            </div>
+        </nav>
     );
 }
 
@@ -178,15 +234,6 @@ function RegionalDashboard({
                     <MetricCard label="Rerata nilai" value={stats.completedAttempts > 0 ? formatPercent(stats.averageScore) : '—'} detail="Dari nilai maksimum" tone="rose" wide />
                 </div>
             </section>
-
-            <nav aria-label="Akses cepat dashboard" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                {[
-                    ['Monitoring TO', route('monitoring.index')],
-                    ['Jadwal sekolah', route('schedules.index')],
-                    ['Data siswa', route('school.students.index')],
-                ].map(([label, href]) => <Link key={label} href={href} className="flex min-h-11 items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm font-semibold text-slate-700 hover:border-indigo-300 hover:bg-indigo-50">{label}<span aria-hidden="true" className="text-indigo-600">→</span></Link>)}
-                <a href="#school-analysis" className="flex min-h-11 items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm font-semibold text-slate-700 hover:border-indigo-300 hover:bg-indigo-50">Analisis sekolah<span aria-hidden="true" className="text-indigo-600">↓</span></a>
-            </nav>
 
             {stats.unclassifiedSchools > 0 && (
                 <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between">
