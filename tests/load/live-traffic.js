@@ -45,7 +45,7 @@ export default function () {
     const token = initial.cookies['XSRF-TOKEN']?.[0]?.value;
     if (!token) { failed.add(1); return; }
     const headers = { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': decodeURIComponent(token), Origin: base, Referer: `${base}/login` };
-    const nav = { ...headers, 'X-Inertia': 'true', 'X-TOA-Packet': '0' };
+    const nav = { ...headers, 'X-Inertia': 'true', 'X-Inertia-Version': page(initial)?.version || '', 'X-TOA-Packet': '0' };
     const login = http.post(`${base}/student-login`, JSON.stringify({ nisn: account.nisn, password: fixture.password }), { headers: nav, tags: { step: 'login' }, timeout: '30s' });
     if (!check(login, { authenticated: r => page(r)?.component === 'Dashboard' })) { failed.add(1); return; }
     authenticated.add(1);
