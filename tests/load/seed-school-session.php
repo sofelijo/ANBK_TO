@@ -32,14 +32,14 @@ $hash = Hash::make('load-test-only');
 $owner = User::create(['name' => 'Admin Uji TOA', 'email' => 'admin@load.toa.invalid', 'password' => $hash, 'role' => 'admin', 'is_active' => true, 'email_verified_at' => now(), 'approved_at' => now()]);
 $competency = Competency::create(['code' => 'LOAD6', 'domain' => 'Literasi', 'name' => 'Kompetensi Uji Beban TOA', 'grade_level' => 6]);
 $questionIds = [];
-for ($i = 1; $i <= 30; $i++) {
+for ($i = 1; $i <= 32; $i++) {
     $q = Question::create(['author_id' => $owner->id, 'competency_id' => $competency->id, 'type' => 'single_choice', 'status' => 'published', 'prompt' => "Soal sintetis TOA {$i}: pilih jawaban A.", 'stimulus' => str_repeat('Bacaan sintetis untuk pengujian layanan TOA. ', 20), 'difficulty' => 2, 'grade_level' => 6]);
     foreach (['A', 'B', 'C', 'D'] as $j => $label) {
         $q->options()->create(['label' => $label, 'content' => 'Pilihan '.$label, 'is_correct' => $j === 0, 'position' => $j + 1]);
     }
     $questionIds[] = $q->id;
 }
-$assessment = Assessment::create(['created_by' => $owner->id, 'title' => 'Uji 1200 Siswa dan 57 Operator TOA', 'grade_level' => 6, 'duration_minutes' => 90, 'status' => 'published', 'settings' => ['type' => 'together', 'selection_mode' => 'random', 'question_count' => 30, 'candidate_question_ids' => $questionIds, 'require_all_answers' => true, 'shuffle_questions' => true, 'shuffle_options' => true]]);
+$assessment = Assessment::create(['created_by' => $owner->id, 'title' => 'Uji 1200 Siswa dan 57 Operator TOA', 'grade_level' => 6, 'duration_minutes' => 90, 'status' => 'published', 'settings' => ['type' => 'together', 'selection_mode' => 'automatic', 'question_count' => 30, 'candidate_question_ids' => $questionIds, 'require_all_answers' => true, 'shuffle_questions' => true, 'shuffle_options' => true]]);
 foreach ($questionIds as $i => $id) {
     $assessment->questions()->attach($id, ['position' => $i + 1, 'points' => 1]);
 }

@@ -11,6 +11,7 @@ const bases=(__ENV.BASE_URLS || __ENV.BASE_URL || 'http://127.0.0.1:18085').spli
 const studentCount=Number(__ENV.STUDENTS || 1200), operatorCount=Number(__ENV.OPERATORS || 57);
 const ramp=Number(__ENV.RAMP_SECONDS || 180), submitAfter=Number(__ENV.SUBMIT_AFTER_SECONDS || 1000);
 const startAt=Number(__ENV.START_AT || Date.now());
+if (studentCount < 1 || studentCount > students.length || operatorCount < 1 || operatorCount > operators.length) throw new Error('Workload account count does not match the requested test.');
 const authenticated=new Counter('students_authenticated'), started=new Counter('students_started'), submitted=new Counter('students_submitted'), graded=new Counter('students_graded');
 const monitoring=new Counter('operator_refreshes'), statusChecks=new Counter('individual_status_checks');
 const workflow=new Rate('workflow_success'), integrity=new Rate('answer_integrity'), operatorSuccess=new Rate('operator_success'), gradingSuccess=new Rate('grading_success');
@@ -28,7 +29,7 @@ export const options={
 };
 function page(r){try{if(r.status!==200)return null;if((r.headers['Content-Type']||'').includes('json'))return r.json();const m=r.body.match(/data-page="([^"]+)"/);return m?JSON.parse(m[1].replace(/&quot;/g,'"').replace(/&#039;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&')):null;}catch(_){return null;}}
 function json(r){try{return r.json();}catch(_){return {};}}
-function valid(r,component){const p=page(r),ok=!!p&&p.component===component;check(r,{[component+' valid']:()=>ok});return ok?p:null;}
+function valid(r,component){const p=page(r),ok=!!p&&p.component===component;check(r,{[component+' valid']:()=>ok});if(!ok)console.warn(JSON.stringify({expected:component,status:r.status,component:p?.component,url:r.url,errors:p?.props?.errors}));return ok?p:null;}
 function waitUntil(t){if(t>Date.now())sleep((t-Date.now())/1000);}
 export function student(){
  const index=exec.scenario.iterationInTest, account=students[index], base=bases[index%bases.length];randomSeed(20261205+index);
@@ -104,7 +105,7 @@ export function student(){
   sleep(Math.min(60,10+Math.floor(poll/3)*5)+Math.random()*5);
   const r=http.get(base+'/attempts/'+attempt.public_id+'/grading-status',{headers,tags:{step:'grading-status'},timeout:'20s'});done=r.status===200&&json(r).status==='submitted';
  }
- gradingSuccess.add(done);if(done){graded.add(1);gradeWait.add(Date.now()-acceptedAt);valid(http.get(base+'/attempts/'+attempt.public_id+'/result',{headers:nav,tags:{step:'result'},timeout:'30s'}),'Attempts/Result');}
+ gradingSuccess.add(done);if(done){gradeWait.add(Date.now()-acceptedAt);const result=valid(http.get(base+'/attempts/'+attempt.public_id+'/result',{headers:nav,tags:{step:'result'},timeout:'30s'}),'Attempts/Result');if(result)graded.add(1);else gradingSuccess.add(false);}
 }
 export function operator(){
  const index=exec.scenario.iterationInTest,account=operators[index],base=bases[index%bases.length];randomSeed(57000+index);
