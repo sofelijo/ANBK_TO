@@ -74,7 +74,7 @@ export default function AuthenticatedLayout({
         {
             label: 'Konten',
             items: [
-                { label: 'Bank Soal', href: route('questions.index'), active: 'questions.*' },
+                ...(auth.user.role === 'sub_admin' ? [] : [{ label: 'Bank Soal', href: route('questions.index'), active: 'questions.*' }]),
                 { label: 'Mata Pelajaran', href: route('subjects.index'), active: 'subjects.*' },
                 { label: 'Kompetensi', href: route('competencies.index'), active: 'competencies.*' },
                 { label: 'Tipe Soal B. Indonesia', href: route('question-types.index'), active: 'question-types.*' },

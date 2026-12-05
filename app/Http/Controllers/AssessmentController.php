@@ -190,8 +190,8 @@ class AssessmentController extends Controller
                         ->map->count()
                     : null,
                 'can_manage' => $user->hasRole(UserRole::Admin, UserRole::Teacher),
-                'content_locked' => $user->hasRole(UserRole::SubAdmin) && ! $a->reviewIsReleased(),
-                'content_release_at' => $user->hasRole(UserRole::SubAdmin) ? $a->reviewReleaseAt()?->toIso8601String() : null,
+                'content_locked' => $user->hasRole(UserRole::SubAdmin),
+                'content_release_at' => null,
             ]),
             'canManage' => $user->hasRole(UserRole::Admin, UserRole::Teacher),
             'subCompetencies' => $user->hasRole(UserRole::Admin, UserRole::SubAdmin, UserRole::Teacher)

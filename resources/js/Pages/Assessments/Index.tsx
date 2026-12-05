@@ -288,9 +288,7 @@ export default function Index({
                                     {assessment.content_locked ? (
                                         <div role="status" className="mt-4 rounded-lg bg-amber-50 px-3 py-3 text-sm text-amber-900">
                                             <p className="font-semibold">Soal dan pembahasan terkunci</p>
-                                            <p className="mt-1">{assessment.content_release_at
-                                                ? `Dibuka pada ${new Date(assessment.content_release_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'long', timeStyle: 'short' })} WIB`
-                                                : 'Menunggu jadwal rilis pembahasan dari Admin.'}</p>
+                                            <p className="mt-1">Sub Admin tidak memiliki akses ke soal, kunci jawaban, dan pembahasan.</p>
                                         </div>
                                     ) : canManageAssessment ? (
                                         <div className="mt-4 grid grid-cols-2 gap-2">

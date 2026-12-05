@@ -326,10 +326,10 @@ export default function Index({
                 {!monitor ? (
                     <section className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center">
                         <p className="font-semibold text-slate-800">
-                            {contentLocked ? 'Rincian soal belum dirilis' : <>Belum ada aktivitas Try Out{selectedSchool ? ` di ${selectedSchool.name}` : ''}</>}
+                            {contentLocked ? 'Akses rincian soal dibatasi' : <>Belum ada aktivitas Try Out{selectedSchool ? ` di ${selectedSchool.name}` : ''}</>}
                         </p>
                         <p className="mt-2 text-sm text-slate-500">
-                            {contentLocked ? 'Rincian soal dan analisis tersedia untuk Sub Admin setelah jadwal rilis pembahasan paket. Rekap nilai tetap tersedia di Laporan.' : canChooseSchool ? 'Pilih sekolah lain atau tunggu sampai siswa sekolah ini mulai mengerjakan.' : 'Ambil jadwal sekolah terlebih dahulu. Peserta akan muncul setelah mulai mengerjakan.'}
+                            {contentLocked ? 'Sub Admin tidak memiliki akses ke rincian soal dan analisis. Rekap nilai tetap tersedia di Laporan.' : canChooseSchool ? 'Pilih sekolah lain atau tunggu sampai siswa sekolah ini mulai mengerjakan.' : 'Ambil jadwal sekolah terlebih dahulu. Peserta akan muncul setelah mulai mengerjakan.'}
                         </p>
                     </section>
                 ) : (

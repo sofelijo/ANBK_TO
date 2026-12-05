@@ -60,8 +60,8 @@ class SubAdminAccessTest extends TestCase
         foreach (['dashboard', 'admin.school-subdistricts.index', 'admin.ai-quotas.edit', 'admin.question-types.edit',
             'admin.indonesian-bundles.edit', 'admin.verification-setting.edit', 'admin.teacher-questions.index',
             'admin.teacher-verifications.index', 'school.edit', 'schedules.index', 'schedules.quota.index',
-            'monitoring.index', 'subjects.index', 'competencies.index', 'question-types.index', 'questions.index',
-            'assessments.index', 'questions.create', 'reports.index', 'teacher-chat.index', 'censored-words.index'] as $name) {
+            'monitoring.index', 'subjects.index', 'competencies.index', 'question-types.index',
+            'assessments.index', 'reports.index', 'teacher-chat.index', 'censored-words.index'] as $name) {
             $this->get(route($name))->assertOk();
         }
     }
@@ -93,7 +93,7 @@ class SubAdminAccessTest extends TestCase
         $this->get(route('student-chat.show'))->assertForbidden();
     }
 
-    public function test_sub_admin_can_read_private_drafts_and_expired_attempt_without_changing_them(): void
+    public function test_sub_admin_cannot_read_private_drafts_or_expired_attempts(): void
     {
         $school = School::create(['name' => 'Sekolah TOA', 'npsn' => '10000103']);
         $teacher = User::factory()->create(['role' => UserRole::Teacher, 'school_id' => $school->id]);
@@ -109,16 +109,16 @@ class SubAdminAccessTest extends TestCase
             'public_id' => (string) Str::uuid(), 'assessment_id' => $assessment->id,
             'user_id' => $student->id, 'status' => AttemptStatus::InProgress, 'started_at' => now()->subDay(),
         ]);
-        $this->actingAs($this->subAdmin())->get(route('questions.show', $question))->assertOk();
-        $this->get(route('assessments.show', $assessment))->assertOk();
+        $this->actingAs($this->subAdmin())->get(route('questions.show', $question))->assertForbidden();
+        $this->get(route('assessments.show', $assessment))->assertForbidden();
         $this->get(route('subjects.index'))->assertInertia(fn (Assert $page) => $page->has('subjects', 1));
-        $this->get(route('attempts.show', $attempt->public_id))->assertInertia(fn (Assert $page) => $page->where('preview', true));
+        $this->get(route('attempts.show', $attempt->public_id))->assertForbidden();
         $this->assertSame(AttemptStatus::InProgress, $attempt->fresh()->status);
         $this->patch(route('admin.users.update', $teacher), ['role' => 'admin'])->assertForbidden();
         $this->assertSame(UserRole::Teacher, $teacher->fresh()->role);
     }
 
-    public function test_together_content_is_hidden_from_sub_admin_until_release_across_all_read_paths(): void
+    public function test_all_question_content_stays_hidden_from_sub_admin_even_after_release(): void
     {
         $this->travelTo(now()->startOfMinute());
         $school = School::create(['name' => 'Sekolah Rilis TOA', 'npsn' => '10000104']);
@@ -160,7 +160,7 @@ class SubAdminAccessTest extends TestCase
         $subAdmin = $this->subAdmin();
         $this->actingAs($subAdmin);
         foreach ([$revision, $candidate, $snapshotOnly] as $protectedQuestion) {
-            $this->get(route('questions.show', $protectedQuestion))->assertNotFound();
+            $this->get(route('questions.show', $protectedQuestion))->assertForbidden();
         }
         $this->get(route('assessments.index'))->assertOk()->assertInertia(fn (Assert $page) => $page
             ->where('assessments', fn ($packages) => collect($packages)->firstWhere('id', $assessment->id)['content_locked'] === true));
@@ -168,14 +168,14 @@ class SubAdminAccessTest extends TestCase
             $this->get(route($route, $assessment))->assertForbidden();
         }
         $this->get(route('assessments.preview.result', [$assessment, (string) Str::uuid()]))->assertForbidden();
-        $this->get(route('questions.show', $question))->assertNotFound();
-        $this->get(route('questions.edit', $question))->assertNotFound();
-        $this->get(route('story-questions.show', $generation))->assertNotFound();
+        $this->get(route('questions.show', $question))->assertForbidden();
+        $this->get(route('questions.edit', $question))->assertForbidden();
+        $this->get(route('story-questions.show', $generation))->assertForbidden();
         $this->get(route('attempts.show', $attempt->public_id))->assertForbidden();
         $this->get(route('attempts.result', $attempt->public_id))->assertForbidden();
-        $this->get(route('questions.index'))->assertOk()->assertDontSee('SOAL RAHASIA TOA');
-        $this->get(route('assessments.show', $regular))->assertOk()->assertDontSee('SOAL RAHASIA TOA');
-        $this->get(route('assessments.create'))->assertOk()->assertDontSee('SOAL RAHASIA TOA');
+        $this->get(route('questions.index'))->assertForbidden()->assertDontSee('SOAL RAHASIA TOA');
+        $this->get(route('assessments.show', $regular))->assertForbidden()->assertDontSee('SOAL RAHASIA TOA');
+        $this->get(route('assessments.create'))->assertForbidden()->assertDontSee('SOAL RAHASIA TOA');
         $this->get(route('reports.index', ['assessment_id' => $assessment->id]))->assertOk()
             ->assertInertia(fn (Assert $page) => $page->has('items', 0));
         $this->get(route('monitoring.index', ['school_id' => $school->id, 'assessment_id' => $assessment->id]))->assertOk()
@@ -186,14 +186,55 @@ class SubAdminAccessTest extends TestCase
         $this->travel(61)->minutes();
         $this->actingAs($subAdmin)->get(route('assessments.show', $assessment))->assertForbidden();
         $this->travel(59)->minutes();
-        $this->get(route('assessments.show', $assessment))->assertOk();
-        $this->get(route('questions.show', $question))->assertOk();
+        $this->get(route('assessments.show', $assessment))->assertForbidden();
+        $this->get(route('questions.show', $question))->assertForbidden();
         // Reusing the question in a second locked package keeps it protected.
         $regular->update(['ends_at' => now()->addDay(), 'settings' => ['type' => 'together']]);
-        $this->get(route('questions.show', $question))->assertNotFound();
+        $this->get(route('questions.show', $question))->assertForbidden();
         $regular->update(['ends_at' => null]);
         $this->travel(2)->days();
-        $this->get(route('questions.show', $question))->assertNotFound();
+        $this->get(route('questions.show', $question))->assertForbidden();
+    }
+
+    public function test_questions_without_packages_are_hidden_in_every_status_and_generation_payloads_are_hidden(): void
+    {
+        $school = School::create(['name' => 'Sekolah Akses TOA', 'npsn' => '10000105']);
+        $admin = User::factory()->create(['role' => UserRole::Admin, 'school_id' => $school->id]);
+        $subject = Subject::create(['code' => 'MTK', 'name' => 'Matematika']);
+        $competency = Competency::create(['subject_id' => $subject->id, 'code' => 'MTK-TOA', 'name' => 'Bilangan', 'domain' => 'Bilangan', 'grade_level' => 6]);
+        $questions = collect(['draft', 'review', 'published', 'archived'])->map(fn ($status) => Question::create([
+            'author_id' => $admin->id, 'competency_id' => $competency->id, 'type' => 'single_choice',
+            'status' => $status, 'prompt' => 'SOAL TERBATAS TOA', 'difficulty' => 1, 'grade_level' => 6,
+        ]));
+        $generation = AiGeneration::create([
+            'school_id' => $admin->school_id, 'requested_by' => $admin->id, 'type' => 'story_questions', 'status' => 'completed',
+            'provider' => 'test', 'model' => 'test', 'input_hash' => hash('sha256', 'toa-hidden-generation'),
+            'request_payload' => ['format' => 'direct'], 'result_payload' => ['story' => 'STIMULUS TERBATAS TOA'],
+        ]);
+
+        $this->actingAs($this->subAdmin());
+        config(['permissions.sub_admin_write_routes' => ['questions.update-status']]);
+        foreach ($questions as $question) {
+            $this->get(route('questions.show', $question))->assertForbidden();
+            $this->get(route('questions.edit', $question))->assertForbidden();
+            $this->post(route('questions.update-status', $question), ['status' => 'published'])->assertForbidden();
+        }
+        foreach (['questions.index', 'questions.create', 'questions.import.create', 'questions.import.template',
+            'manual-story-bundles.create', 'json-questions.create', 'story-questions.create', 'ai-questions.create'] as $name) {
+            $this->get(route($name))->assertForbidden();
+        }
+        foreach (['story-questions.show', 'ai-questions.show'] as $name) {
+            $this->get(route($name, $generation))->assertForbidden();
+        }
+        $this->assertSame(0, Question::query()->count());
+        $this->assertSame(0, AiGeneration::query()->count());
+        $this->get(route('assessments.index'))->assertOk()->assertDontSee('SOAL TERBATAS TOA');
+        $this->actingAs($admin);
+        $this->assertSame(4, Question::query()->count());
+        $this->assertSame(1, AiGeneration::query()->count());
+        foreach ($questions as $question) {
+            $this->get(route('questions.show', $question))->assertOk();
+        }
     }
 
     public function test_sub_admin_can_log_in_change_own_password_and_log_out_but_cannot_delete_account(): void
