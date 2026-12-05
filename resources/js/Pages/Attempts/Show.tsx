@@ -122,6 +122,8 @@ export default function Show({ attempt, preview = false, timedPreview = false, p
     const editorReady = useRef(!persistentAnswers);
     const [backupAvailable, setBackupAvailable] = useState(true);
     const [syncWarning, setSyncWarning] = useState<string | null>(null);
+    // Spread final synchronization across students instead of creating one deadline burst.
+    const [finalSaveThreshold] = useState(() => 60 + Math.floor(Math.random() * 61));
     const remainingRef = useRef(remaining);
     remainingRef.current = remaining;
     const submitLatest = useRef<(expired?: boolean) => Promise<void>>(async () => {});
@@ -130,7 +132,8 @@ export default function Show({ attempt, preview = false, timedPreview = false, p
         try { stored = !persistentAnswers ? null : window.localStorage.getItem(storageKey) ?? window.localStorage.getItem(legacyStorageKey); } catch { /* Server answers remain available. */ }
         return new AnswerQueue(initialResponses, attempt.answer_versions ?? {}, {
             online: () => window.navigator.onLine,
-            delay: attempt.scheduled ? () => remainingRef.current > 45 ? 6000 + Math.random() * 10000 : 1200 : undefined,
+            batchSize: 5,
+            delay: () => remainingRef.current > finalSaveThreshold ? 10 * 60 * 1000 : 1200,
             retryDelay: attempt.scheduled ? (failures) => Math.min(20000, 1000 * 2 ** Math.min(failures, 5)) + Math.random() * 4000 : undefined,
             send: async (answers) => {
                 try {
@@ -168,6 +171,10 @@ export default function Show({ attempt, preview = false, timedPreview = false, p
         if (!persistentAnswers) return;
         try { window.localStorage.setItem(`${storageKey}-position`, String(currentIndex)); } catch { /* Navigation still works without browser storage. */ }
     }, [currentIndex, persistentAnswers, storageKey]);
+    const savingBeforeDeadline = remaining <= finalSaveThreshold;
+    useEffect(() => {
+        if (persistentAnswers && savingBeforeDeadline && editorReady.current && !submitted.current) void queue.flush(false);
+    }, [persistentAnswers, savingBeforeDeadline, queue]);
     const usedFullscreen = useRef(false);
     const questionHeading = useRef<HTMLHeadingElement>(null);
     const current = attempt.questions[currentIndex];

@@ -7,7 +7,7 @@ export class AnswerSaveError extends Error {
     retryable: boolean;
     constructor(message: string, retryable = true) { super(message); this.retryable = retryable; }
 }
-export type AnswerBackup = { format: 2; responses: Responses; acknowledged: Responses; versions: Versions; pending: QueuedAnswer[] | null };
+export type AnswerBackup = { format: 2; responses: Responses; acknowledged: Responses; versions: Versions; pending: QueuedAnswer[] | null; firstChangedAt?: number | null };
 type Options = {
     send: (answers: QueuedAnswer[]) => Promise<Versions>;
     persist: (backup: AnswerBackup) => void;
@@ -15,6 +15,7 @@ type Options = {
     online?: () => boolean;
     delay?: number | (() => number);
     retryDelay?: (attempt: number) => number;
+    batchSize?: number;
 };
 const same = (a: AnswerResponse | undefined, b: AnswerResponse | undefined) => JSON.stringify(a ?? {}) === JSON.stringify(b ?? {});
 const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value));
@@ -29,6 +30,8 @@ export class AnswerQueue {
     private pending: QueuedAnswer[] | null = null;
     private active: Promise<boolean> | null = null;
     private timer: ReturnType<typeof setTimeout> | null = null;
+    private timerReason: 'delay' | 'threshold' | 'retry' | null = null;
+    private firstChangedAt: number | null = null;
     private options: Options;
     private failures = 0;
     private blocked: string | undefined;
@@ -59,6 +62,10 @@ export class AnswerQueue {
                     if (pending.length) this.pending = copy(pending);
                 }
             }
+            if (this.hasPending()) {
+                this.firstChangedAt = modern && Number.isFinite(parsed.firstChangedAt) && parsed.firstChangedAt > 0
+                    ? Math.min(Date.now(), parsed.firstChangedAt) : Date.now();
+            }
         } catch { /* Invalid local data never changes the server answers. */ }
     }
 
@@ -68,32 +75,49 @@ export class AnswerQueue {
         this.responses[id] = copy(response);
         if (same(response, this.acknowledged[id])) this.dirty.delete(id);
         else this.dirty.add(id);
+        if (!this.hasPending()) this.firstChangedAt = null;
+        else this.firstChangedAt ??= Date.now();
         this.persist();
         this.publish();
         this.schedule();
     }
     getVersions(): Versions { return { ...this.versions }; }
     hasPending(): boolean { return this.dirty.size > 0 || !!this.pending?.length; }
-    getBackup(): AnswerBackup { return copy({ format: 2, responses: this.responses, acknowledged: this.acknowledged, versions: this.versions, pending: this.pending }); }
+    getBackup(): AnswerBackup { return copy({ format: 2, responses: this.responses, acknowledged: this.acknowledged, versions: this.versions, pending: this.pending, firstChangedAt: this.firstChangedAt }); }
     dispose() { this.disposed = true; this.clearTimer(); }
     private persist() { this.options.persist(this.getBackup()); }
-    private clearTimer() { if (this.timer !== null) clearTimeout(this.timer); this.timer = null; }
+    private clearTimer() { if (this.timer !== null) clearTimeout(this.timer); this.timer = null; this.timerReason = null; }
     private publish(status?: QueueState['status'], message?: string) {
         if (this.disposed) return;
         const pendingIds = [...new Set([...this.dirty, ...(this.pending ?? []).map((item) => item.question_id)])];
         this.options.changed({ status: this.blocked ? 'blocked' : status ?? (pendingIds.length ? 'queued' : 'saved'), pendingIds, message: this.blocked ?? message });
     }
     private schedule(retry = false) {
-        if (this.disposed || this.blocked || this.active || this.timer !== null || !this.hasPending()) return;
+        if (this.disposed || this.blocked || this.active) return;
+        if (!this.hasPending()) { this.clearTimer(); return; }
+        retry = retry || this.failures > 0 || this.pending !== null;
+        const threshold = !retry && this.options.batchSize !== undefined && this.dirty.size >= this.options.batchSize;
+        // A fifth distinct question may bring forward the timer, but edits never bypass retry backoff.
+        if (this.timer !== null) {
+            const reachedThreshold = threshold && this.timerReason === 'delay';
+            const revertedThreshold = !threshold && this.timerReason === 'threshold';
+            if (!reachedThreshold && !revertedThreshold) return;
+            this.clearTimer();
+        }
+        const maxWait = typeof this.options.delay === 'function' ? this.options.delay() : this.options.delay ?? 1200 + Math.random() * 500;
         const delay = retry
             ? (this.options.retryDelay?.(this.failures) ?? Math.min(30000, 1000 * 2 ** Math.min(this.failures, 5)) + Math.random() * 1000)
-            : (typeof this.options.delay === 'function' ? this.options.delay() : this.options.delay ?? 1200 + Math.random() * 500);
-        this.timer = setTimeout(() => { this.timer = null; void this.flush(); }, delay);
+            : threshold ? 0 : Math.max(0, maxWait - (Date.now() - (this.firstChangedAt ?? Date.now())));
+        this.timerReason = retry ? 'retry' : threshold ? 'threshold' : 'delay';
+        this.timer = setTimeout(() => { this.timer = null; this.timerReason = null; void this.flush(false); }, delay);
     }
-    async flush(): Promise<boolean> {
+    async flush(drain = true): Promise<boolean> {
         this.clearTimer();
         if (this.disposed || this.blocked) return false;
-        if (this.active) return this.active;
+        if (this.active) {
+            const saved = await this.active;
+            return drain && saved && this.hasPending() ? this.flush() : saved;
+        }
         // Start on the next microtask so even an immediate transport failure has one active owner.
         this.active = Promise.resolve().then(async () => {
             while (this.hasPending() && !this.disposed) {
@@ -121,7 +145,9 @@ export class AnswerQueue {
                     }
                     this.pending = null;
                     this.failures = 0;
+                    if (!this.hasPending()) this.firstChangedAt = null;
                     this.persist();
+                    if (!drain) break;
                 } catch (error) {
                     if (this.disposed) return false;
                     this.failures++;

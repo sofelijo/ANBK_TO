@@ -148,3 +148,140 @@ test('missing acknowledgement never marks an answer saved', async () => {
     assert.equal(states.at(-1).status, 'blocked');
     queue.dispose();
 });
+
+const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
+const batchClock = (t, send, stored) => {
+    let now = 1000000, nextId = 0;
+    const timers = new Map(), sent = [], snapshots = [];
+    t.mock.method(Date, 'now', () => now);
+    t.mock.method(globalThis, 'setTimeout', (callback, delay) => {
+        const id = ++nextId; timers.set(id, { callback, at: now + delay }); return id;
+    });
+    t.mock.method(globalThis, 'clearTimeout', (id) => timers.delete(id));
+    const queue = new AnswerQueue(Object.fromEntries(Array.from({ length: 8 }, (_, i) => [i + 1, {}])), {}, {
+        batchSize: 5, delay: 600000, retryDelay: () => 5000,
+        send: async (batch) => {
+            sent.push(batch);
+            return send ? send(batch, sent.length) : Object.fromEntries(batch.map(item => [item.question_id, item.expected_version + 1]));
+        },
+        persist: backup => snapshots.push(backup), changed: () => {},
+    }, stored);
+    const tick = async (ms) => {
+        const target = now + ms;
+        while (true) {
+            const next = [...timers.entries()].filter(([, timer]) => timer.at <= target).sort((a, b) => a[1].at - b[1].at)[0];
+            if (!next) break;
+            now = next[1].at; timers.delete(next[0]); next[1].callback(); await settle();
+        }
+        now = target; await settle();
+    };
+    t.after(() => queue.dispose());
+    return { queue, sent, snapshots, tick };
+};
+
+test('five distinct changed questions send one batch before the ten-minute limit', async (t) => {
+    const { queue, sent, snapshots, tick } = batchClock(t);
+    queue.start();
+    for (let id = 1; id <= 4; id++) queue.update(id, a);
+    await tick(1000);
+    assert.equal(sent.length, 0);
+    queue.update(5, b);
+    assert.equal(snapshots.at(-1).responses[5].option_ids[0], 12);
+    await tick(0);
+    assert.equal(sent.length, 1);
+    assert.deepEqual(sent[0].map(item => item.question_id), [1, 2, 3, 4, 5]);
+    await tick(600000);
+    assert.equal(sent.length, 1);
+});
+
+test('repeated edits do not count as five questions or restart the ten-minute timer', async (t) => {
+    const { queue, sent, tick } = batchClock(t);
+    queue.update(1, a);
+    await tick(300000);
+    for (let i = 0; i < 6; i++) queue.update(1, i % 2 ? b : a);
+    await tick(299999);
+    assert.equal(sent.length, 0);
+    await tick(1);
+    assert.equal(sent.length, 1);
+    assert.deepEqual(sent[0][0].response, b);
+});
+
+test('reverting all changes cancels autosave and starts a fresh timer on the next edit', async (t) => {
+    const { queue, sent, tick } = batchClock(t);
+    queue.update(1, a); await tick(300000); queue.update(1, {});
+    await tick(600000);
+    assert.equal(sent.length, 0);
+    queue.update(2, b); await tick(599999);
+    assert.equal(sent.length, 0);
+    await tick(1);
+    assert.equal(sent.length, 1);
+});
+
+test('reload preserves the original first-change deadline', async (t) => {
+    const backup = JSON.stringify({ format: 2, responses: { 1: a }, acknowledged: { 1: {} }, versions: { 1: 0 }, pending: null, firstChangedAt: 700000 });
+    const { queue, sent, tick } = batchClock(t, undefined, backup);
+    queue.start(); await tick(299999);
+    assert.equal(sent.length, 0);
+    await tick(1);
+    assert.equal(sent.length, 1);
+});
+
+test('a fifth-question save failure retries promptly and edits cannot skip the backoff', async (t) => {
+    const { queue, sent, tick } = batchClock(t, (batch, call) => {
+        if (call === 1) throw new Error('temporary failure');
+        return Object.fromEntries(batch.map(item => [item.question_id, 1]));
+    });
+    for (let id = 1; id <= 5; id++) queue.update(id, a);
+    await tick(0); assert.equal(sent.length, 1);
+    queue.update(6, b);
+    await tick(4999); assert.equal(sent.length, 1);
+    await tick(1); assert.equal(sent.length, 2);
+    assert.deepEqual(sent[0], sent[1]);
+    assert.equal(queue.hasPending(), true);
+});
+
+test('edits during automatic save wait for their own batch and submit still drains them', async (t) => {
+    const response = deferred();
+    const { queue, sent, tick } = batchClock(t, (batch, call) => call === 1 ? response.promise : Object.fromEntries(batch.map(item => [item.question_id, item.expected_version + 1])));
+    for (let id = 1; id <= 5; id++) queue.update(id, a);
+    await tick(0);
+    queue.update(6, b);
+    response.resolve({ 1: 1, 2: 1, 3: 1, 4: 1, 5: 1 }); await settle();
+    assert.equal(sent.length, 1);
+    assert.equal(queue.hasPending(), true);
+    assert.equal(await queue.flush(), true);
+    assert.equal(sent.length, 2);
+    assert.equal(queue.hasPending(), false);
+});
+
+test('submit joining an automatic save waits for newer unsent edits too', async (t) => {
+    const response = deferred();
+    const { queue, sent, tick } = batchClock(t, (batch, call) => call === 1 ? response.promise : Object.fromEntries(batch.map(item => [item.question_id, item.expected_version + 1])));
+    for (let id = 1; id <= 5; id++) queue.update(id, a);
+    await tick(0); queue.update(1, b);
+    const submit = queue.flush();
+    response.resolve({ 1: 1, 2: 1, 3: 1, 4: 1, 5: 1 });
+    assert.equal(await submit, true);
+    assert.equal(sent.length, 2);
+    assert.deepEqual(sent[1][0].response, b);
+    assert.equal(queue.hasPending(), false);
+});
+
+test('deadline flush sends fewer than five changes without waiting ten minutes', async (t) => {
+    const { queue, sent } = batchClock(t);
+    queue.update(1, a);
+    assert.equal(await queue.flush(false), true);
+    assert.equal(sent.length, 1);
+    assert.equal(queue.hasPending(), false);
+});
+
+test('reverting the fifth question before dispatch returns to the original deadline', async (t) => {
+    const { queue, sent, tick } = batchClock(t);
+    for (let id = 1; id <= 5; id++) queue.update(id, a);
+    queue.update(5, {});
+    await tick(599999);
+    assert.equal(sent.length, 0);
+    await tick(1);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].length, 4);
+});
