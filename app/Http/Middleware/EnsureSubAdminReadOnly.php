@@ -15,7 +15,7 @@ class EnsureSubAdminReadOnly
         if ($request->user()?->hasRole(UserRole::SubAdmin)) {
             abort_if($request->routeIs('questions.*', 'story-questions.*', 'ai-questions.*', 'generated-questions.*',
                 'json-questions.*', 'manual-story-bundles.*', 'assessments.create', 'attempts.*') || $request->route('assessment'),
-                403, 'Sub Admin tidak memiliki akses ke soal, kunci jawaban, dan pembahasan.');
+                404);
             // The student chat page creates a room.
             abort_if($request->routeIs('student-chat.show'), 403, 'Sub Admin hanya memiliki akses baca.');
             if (! $request->isMethodSafe()) {

@@ -76,7 +76,7 @@ class SubAdminAccessTest extends TestCase
             }
             foreach (array_diff($route->methods(), ['GET', 'HEAD', 'OPTIONS']) as $method) {
                 $uri = preg_replace('/\{[^}]+\}/', '999999', $route->uri());
-                $this->call($method, '/'.$uri)->assertForbidden();
+                $this->assertContains($this->call($method, '/'.$uri)->status(), [403, 404]);
                 $checked++;
             }
         }
@@ -109,10 +109,10 @@ class SubAdminAccessTest extends TestCase
             'public_id' => (string) Str::uuid(), 'assessment_id' => $assessment->id,
             'user_id' => $student->id, 'status' => AttemptStatus::InProgress, 'started_at' => now()->subDay(),
         ]);
-        $this->actingAs($this->subAdmin())->get(route('questions.show', $question))->assertForbidden();
-        $this->get(route('assessments.show', $assessment))->assertForbidden();
+        $this->actingAs($this->subAdmin())->get(route('questions.show', $question))->assertNotFound();
+        $this->get(route('assessments.show', $assessment))->assertNotFound();
         $this->get(route('subjects.index'))->assertInertia(fn (Assert $page) => $page->has('subjects', 1));
-        $this->get(route('attempts.show', $attempt->public_id))->assertForbidden();
+        $this->get(route('attempts.show', $attempt->public_id))->assertNotFound();
         $this->assertSame(AttemptStatus::InProgress, $attempt->fresh()->status);
         $this->patch(route('admin.users.update', $teacher), ['role' => 'admin'])->assertForbidden();
         $this->assertSame(UserRole::Teacher, $teacher->fresh()->role);
@@ -160,22 +160,23 @@ class SubAdminAccessTest extends TestCase
         $subAdmin = $this->subAdmin();
         $this->actingAs($subAdmin);
         foreach ([$revision, $candidate, $snapshotOnly] as $protectedQuestion) {
-            $this->get(route('questions.show', $protectedQuestion))->assertForbidden();
+            $this->get(route('questions.show', $protectedQuestion))->assertNotFound();
         }
         $this->get(route('assessments.index'))->assertOk()->assertInertia(fn (Assert $page) => $page
             ->where('assessments', fn ($packages) => collect($packages)->firstWhere('id', $assessment->id)['content_locked'] === true));
         foreach (['assessments.show', 'assessments.edit', 'assessments.preview'] as $route) {
-            $this->get(route($route, $assessment))->assertForbidden();
+            $this->get(route($route, $assessment))->assertNotFound();
         }
-        $this->get(route('assessments.preview.result', [$assessment, (string) Str::uuid()]))->assertForbidden();
-        $this->get(route('questions.show', $question))->assertForbidden();
-        $this->get(route('questions.edit', $question))->assertForbidden();
-        $this->get(route('story-questions.show', $generation))->assertForbidden();
-        $this->get(route('attempts.show', $attempt->public_id))->assertForbidden();
-        $this->get(route('attempts.result', $attempt->public_id))->assertForbidden();
-        $this->get(route('questions.index'))->assertForbidden()->assertDontSee('SOAL RAHASIA TOA');
-        $this->get(route('assessments.show', $regular))->assertForbidden()->assertDontSee('SOAL RAHASIA TOA');
-        $this->get(route('assessments.create'))->assertForbidden()->assertDontSee('SOAL RAHASIA TOA');
+        $this->get(route('assessments.preview.result', [$assessment, (string) Str::uuid()]))->assertNotFound();
+        $this->get(route('questions.show', $question))->assertNotFound();
+        $this->get(route('questions.edit', $question))->assertNotFound();
+        $this->get(route('story-questions.show', $generation))->assertNotFound();
+        $this->get(route('attempts.show', $attempt->public_id))->assertNotFound();
+        $this->get(route('attempts.result', $attempt->public_id))->assertNotFound();
+        $this->get(route('questions.index'))->assertNotFound()->assertDontSee('SOAL RAHASIA TOA')
+            ->assertDontSee('Sub Admin')->assertDontSee('kunci jawaban');
+        $this->get(route('assessments.show', $regular))->assertNotFound()->assertDontSee('SOAL RAHASIA TOA');
+        $this->get(route('assessments.create'))->assertNotFound()->assertDontSee('SOAL RAHASIA TOA');
         $this->get(route('reports.index', ['assessment_id' => $assessment->id]))->assertOk()
             ->assertInertia(fn (Assert $page) => $page->has('items', 0));
         $this->get(route('monitoring.index', ['school_id' => $school->id, 'assessment_id' => $assessment->id]))->assertOk()
@@ -184,16 +185,16 @@ class SubAdminAccessTest extends TestCase
         $this->actingAs($admin)->get(route('questions.show', $question))->assertOk();
         $this->get(route('assessments.show', $assessment))->assertOk();
         $this->travel(61)->minutes();
-        $this->actingAs($subAdmin)->get(route('assessments.show', $assessment))->assertForbidden();
+        $this->actingAs($subAdmin)->get(route('assessments.show', $assessment))->assertNotFound();
         $this->travel(59)->minutes();
-        $this->get(route('assessments.show', $assessment))->assertForbidden();
-        $this->get(route('questions.show', $question))->assertForbidden();
+        $this->get(route('assessments.show', $assessment))->assertNotFound();
+        $this->get(route('questions.show', $question))->assertNotFound();
         // Reusing the question in a second locked package keeps it protected.
         $regular->update(['ends_at' => now()->addDay(), 'settings' => ['type' => 'together']]);
-        $this->get(route('questions.show', $question))->assertForbidden();
+        $this->get(route('questions.show', $question))->assertNotFound();
         $regular->update(['ends_at' => null]);
         $this->travel(2)->days();
-        $this->get(route('questions.show', $question))->assertForbidden();
+        $this->get(route('questions.show', $question))->assertNotFound();
     }
 
     public function test_questions_without_packages_are_hidden_in_every_status_and_generation_payloads_are_hidden(): void
@@ -215,16 +216,16 @@ class SubAdminAccessTest extends TestCase
         $this->actingAs($this->subAdmin());
         config(['permissions.sub_admin_write_routes' => ['questions.update-status']]);
         foreach ($questions as $question) {
-            $this->get(route('questions.show', $question))->assertForbidden();
-            $this->get(route('questions.edit', $question))->assertForbidden();
-            $this->post(route('questions.update-status', $question), ['status' => 'published'])->assertForbidden();
+            $this->get(route('questions.show', $question))->assertNotFound();
+            $this->get(route('questions.edit', $question))->assertNotFound();
+            $this->post(route('questions.update-status', $question), ['status' => 'published'])->assertNotFound();
         }
         foreach (['questions.index', 'questions.create', 'questions.import.create', 'questions.import.template',
             'manual-story-bundles.create', 'json-questions.create', 'story-questions.create', 'ai-questions.create'] as $name) {
-            $this->get(route($name))->assertForbidden();
+            $this->get(route($name))->assertNotFound();
         }
         foreach (['story-questions.show', 'ai-questions.show'] as $name) {
-            $this->get(route($name, $generation))->assertForbidden();
+            $this->get(route($name, $generation))->assertNotFound();
         }
         $this->assertSame(0, Question::query()->count());
         $this->assertSame(0, AiGeneration::query()->count());
