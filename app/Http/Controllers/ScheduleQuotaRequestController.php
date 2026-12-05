@@ -93,7 +93,7 @@ class ScheduleQuotaRequestController extends Controller
             }
             throw $exception;
         }
-        $audience->send($audience->administrators(), new ActionNotification(
+        $audience->send(User::query()->whereIn('role', [UserRole::Admin, UserRole::SubAdmin])->where('is_active', true), new ActionNotification(
             'Pengajuan tambahan kuota sesi', "{$school->name} mengajukan tambahan {$submission->requested_count} peserta untuk {$assessment->title}.",
             route('schedules.quota.index', absolute: false), 'info',
         ));
@@ -103,11 +103,11 @@ class ScheduleQuotaRequestController extends Controller
 
     public function review(Request $request, ScheduleQuotaRequest $quotaRequest, AssessmentScheduleCapacityService $capacity, NotificationAudience $audience, AuditLogger $audit): RedirectResponse
     {
-        abort_unless($request->user()->hasRole(UserRole::Admin), 403);
+        abort_unless($request->user()->hasRole(UserRole::Admin, UserRole::SubAdmin), 403);
         $data = $request->validate([
             'status' => ['required', Rule::in(['approved', 'rejected'])],
             'approved_count' => ['required_if:status,approved', 'nullable', 'integer', 'min:1', 'max:100000'],
-            'review_note' => ['required_if:status,rejected', 'nullable', 'string', 'max:5000'],
+            'review_note' => ['required', 'string', 'max:5000'],
         ]);
         DB::transaction(function () use ($request, $quotaRequest, $capacity, $data, $audit): void {
             $capacity->lockCapacitySetting();

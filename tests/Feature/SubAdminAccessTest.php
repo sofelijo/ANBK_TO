@@ -66,11 +66,15 @@ class SubAdminAccessTest extends TestCase
         }
     }
 
-    public function test_every_role_protected_mutation_is_denied_even_with_direct_requests(): void
+    public function test_other_role_protected_mutations_are_denied_even_with_direct_requests(): void
     {
         $this->actingAs($this->subAdmin());
+        $this->assertSame(['schedules.quota.review'], config('permissions.sub_admin_write_routes'));
         $checked = 0;
         foreach (Route::getRoutes() as $route) {
+            if ($route->getName() === 'schedules.quota.review') {
+                continue;
+            }
             if (! collect($route->gatherMiddleware())->contains(fn ($middleware) => str_starts_with($middleware, 'role:'))) {
                 continue;
             }

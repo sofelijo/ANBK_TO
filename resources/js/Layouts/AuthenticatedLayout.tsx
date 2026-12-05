@@ -286,7 +286,7 @@ export default function AuthenticatedLayout({
                 </div>
             )}
 
-            {auth.user.role === 'sub_admin' && <div role="status" className="mx-auto mt-6 max-w-7xl px-4 sm:px-6 lg:px-8"><p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">Sub Admin · Akses baca. Perubahan data hanya tersedia jika diberikan izin oleh Admin.</p></div>}
+            {auth.user.role === 'sub_admin' && <div role="status" className="mx-auto mt-6 max-w-7xl px-4 sm:px-6 lg:px-8"><p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">Sub Admin · Dapat meninjau dan memutuskan pengajuan tambahan kuota. Data lainnya memiliki akses baca.</p></div>}
             {writeBlocked && <p role="alert" className="mx-auto mt-3 max-w-7xl px-4 text-sm font-semibold text-rose-700 sm:px-6 lg:px-8">Tindakan tidak diizinkan. Sub Admin hanya dapat membaca data pada bagian ini.</p>}
             <main className="toa-workspace min-w-0">{children}</main>
             {schoolSubdistrictRequirement && <RequiredSchoolSubdistrict requirement={schoolSubdistrictRequirement} />}

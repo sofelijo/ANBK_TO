@@ -106,13 +106,74 @@ class SchoolAssessmentQuotaTest extends TestCase
         [$operator, $admin, $assessment, $school] = $this->scenario();
         $submission = $this->submit($operator, $assessment, 2);
         $this->actingAs($operator)->post(route('schedules.store'), $this->booking($assessment, 4))->assertSessionHasErrors('student_count');
-        $this->actingAs($admin)->patch(route('schedules.quota.review', $submission), ['status' => 'approved', 'approved_count' => 5])->assertSessionHasNoErrors();
+        $this->actingAs($admin)->patch(route('schedules.quota.review', $submission), ['status' => 'approved', 'approved_count' => 5, 'review_note' => 'Tambahan peserta disetujui.'])->assertSessionHasNoErrors();
         $this->assertSame(8, app(SchoolAssessmentQuotaService::class)->summary($school, $assessment)['limit']);
-        $this->patch(route('schedules.quota.review', $submission), ['status' => 'approved', 'approved_count' => 5])->assertSessionHasErrors('status');
+        $this->patch(route('schedules.quota.review', $submission), ['status' => 'approved', 'approved_count' => 5, 'review_note' => 'Tambahan peserta disetujui.'])->assertSessionHasErrors('status');
         $this->actingAs($operator)->post(route('schedules.store'), $this->booking($assessment, 8))->assertSessionHasNoErrors();
         $this->post(route('schedules.store'), $this->booking($assessment, 1, 2))->assertSessionHasErrors('student_count');
         $this->assertSame(1, $admin->notifications()->count());
         $this->assertSame(1, $operator->notifications()->count());
+    }
+
+    public function test_sub_admin_without_school_can_review_requests_and_operator_can_use_approved_quota(): void
+    {
+        [$operator, , $assessment, $school] = $this->scenario();
+        $subAdmin = User::factory()->create(['role' => UserRole::SubAdmin, 'school_id' => null, 'is_active' => true]);
+        $submission = $this->submit($operator, $assessment);
+        $this->assertSame(1, $subAdmin->notifications()->count());
+        $this->actingAs($subAdmin)->get(route('schedules.quota.index'))->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->where('isAdmin', true)
+                ->where('quotaRequests.0.id', $submission->id)
+                ->where('auth.writePaths', fn ($paths) => collect($paths)->contains('schedules/quota-requests/{quotaRequest}')));
+        $this->patch(route('schedules.quota.review', $submission), [
+            'status' => 'approved', 'approved_count' => 2, 'review_note' => 'Disetujui untuk sesi pengganti.',
+        ])->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertDatabaseHas('schedule_quota_requests', [
+            'id' => $submission->id, 'status' => 'approved', 'approved_count' => 2, 'reviewed_by' => $subAdmin->id,
+            'review_note' => 'Disetujui untuk sesi pengganti.',
+        ]);
+        $this->assertNotNull($submission->fresh()->reviewed_at);
+        $this->assertDatabaseHas('audit_logs', ['actor_id' => $subAdmin->id, 'action' => 'schedule_quota.reviewed']);
+        $this->assertSame(5, app(SchoolAssessmentQuotaService::class)->summary($school, $assessment)['limit']);
+        $this->patch(route('schedules.quota.review', $submission), [
+            'status' => 'approved', 'approved_count' => 2, 'review_note' => 'Ulangi persetujuan.',
+        ])->assertSessionHasErrors('status');
+        $this->assertSame(1, $operator->notifications()->count());
+        $this->actingAs($operator)->post(route('schedules.store'), $this->booking($assessment, 5))->assertSessionHasNoErrors();
+        $rejected = $this->submit($operator, $assessment);
+        $this->actingAs($subAdmin)->patch(route('schedules.quota.review', $rejected), [
+            'status' => 'rejected', 'review_note' => 'Kuota tambahan sebelumnya masih cukup.',
+        ])->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('schedule_quota_requests', [
+            'id' => $rejected->id, 'status' => 'rejected', 'approved_count' => 0, 'reviewed_by' => $subAdmin->id,
+        ]);
+        $this->assertSame(5, app(SchoolAssessmentQuotaService::class)->summary($school, $assessment)['limit']);
+        $this->post(route('schedules.quota.store'), [
+            'assessment_id' => $assessment->id, 'requested_count' => 2, 'reason' => 'Pengajuan baru.',
+        ])->assertForbidden();
+        $this->patch(route('schedules.capacity.update'), [])->assertForbidden();
+    }
+
+    public function test_admin_and_sub_admin_must_provide_notes_for_both_approval_and_rejection(): void
+    {
+        [$operator, $admin, $assessment] = $this->scenario();
+        $subAdmin = User::factory()->create(['role' => UserRole::SubAdmin, 'school_id' => null, 'is_active' => true]);
+        $submission = $this->submit($operator, $assessment);
+        foreach ([$admin, $subAdmin] as $reviewer) {
+            foreach (['approved', 'rejected'] as $status) {
+                foreach ([null, '', '   '] as $note) {
+                    $payload = ['status' => $status, 'approved_count' => 2];
+                    if ($note !== null) {
+                        $payload['review_note'] = $note;
+                    }
+                    $this->actingAs($reviewer)->patch(route('schedules.quota.review', $submission), $payload)
+                        ->assertSessionHasErrors('review_note');
+                    $this->assertSame('pending', $submission->fresh()->status);
+                }
+            }
+        }
+        $this->assertDatabaseMissing('audit_logs', ['action' => 'schedule_quota.reviewed']);
+        $this->assertSame(0, $operator->notifications()->count());
     }
 
     public function test_smaller_approvals_accumulate_only_on_the_requested_school_and_package(): void
@@ -120,7 +181,7 @@ class SchoolAssessmentQuotaTest extends TestCase
         [$operator, $admin, $assessment, $school] = $this->scenario();
         foreach ([2, 1] as $approved) {
             $submission = $this->submit($operator, $assessment, 10);
-            $this->actingAs($admin)->patch(route('schedules.quota.review', $submission), ['status' => 'approved', 'approved_count' => $approved])->assertSessionHasNoErrors();
+            $this->actingAs($admin)->patch(route('schedules.quota.review', $submission), ['status' => 'approved', 'approved_count' => $approved, 'review_note' => 'Tambahan peserta disetujui.'])->assertSessionHasNoErrors();
         }
         $this->assertSame(6, app(SchoolAssessmentQuotaService::class)->summary($school, $assessment)['limit']);
         $other = School::create(['name' => 'Sekolah Lain', 'npsn' => '33333333']);
