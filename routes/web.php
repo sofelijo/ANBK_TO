@@ -39,6 +39,7 @@ use App\Http\Controllers\SchoolStudentController;
 use App\Http\Controllers\StudentAccountActionController;
 use App\Http\Controllers\StudentChatController;
 use App\Http\Controllers\StudentLoginCardController;
+use App\Http\Controllers\StudentPresenceController;
 use App\Http\Controllers\SubjectController;
 use App\Http\Controllers\TeacherChatController;
 use Illuminate\Foundation\Application;
@@ -165,6 +166,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/school/students', [SchoolStudentController::class, 'store'])->name('school.students.store');
         Route::get('/school/students/template', [SchoolStudentController::class, 'template'])->name('school.students.template');
         Route::post('/school/students/import', [SchoolStudentController::class, 'import'])->name('school.students.import');
+        Route::get('/school/students/{student}/presence', [SchoolStudentController::class, 'presence'])->middleware('throttle:30,1')->name('school.students.presence');
         Route::patch('/school/students/{student}/approve', [SchoolStudentController::class, 'approve'])->name('school.students.approve');
         Route::patch('/school/students/{student}/login-access', [SchoolStudentController::class, 'updateLoginAccess'])->name('school.students.login-access.update');
     });
@@ -205,7 +207,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
 
     Route::middleware('role:student')->group(function () {
-        Route::post('/student/presence', \App\Http\Controllers\StudentPresenceController::class)->middleware('throttle:6,1')->name('student.presence');
+        Route::post('/student/presence', StudentPresenceController::class)->middleware('throttle:6,1')->name('student.presence');
         Route::get('/assessments/{assessment}/prepare', [AttemptController::class, 'prepare'])->name('attempts.prepare');
         Route::get('/chat', [StudentChatController::class, 'show'])->name('student-chat.show');
         Route::post('/chat/messages', [StudentChatController::class, 'store'])->middleware('throttle:20,1')->name('student-chat.messages.store');

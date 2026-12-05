@@ -12,6 +12,7 @@ use App\Notifications\ActionNotification;
 use App\Services\AuditLogger;
 use App\Services\SchoolStudentImport;
 use App\Services\SchoolStudentProvisioner;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -70,15 +71,8 @@ class SchoolStudentController extends Controller
             ->withQueryString();
         $presenceByStudent = Cache::many($students->getCollection()->map(fn (User $student) => 'student-presence:'.$student->id)->all());
         $students->through(function (User $student) use ($presenceByStudent): array {
-            $presence = $presenceByStudent['student-presence:'.$student->id] ?? null;
-            $online = $student->is_active && $presence
-                && $presence['version'] === (int) $student->student_session_version
-                && $presence['seen_at'] > now()->subMinutes(2)->timestamp;
-            $working = $online ? $student->attempts->first(fn ($attempt) => $attempt->public_id === $presence['attempt_id'] && ! $attempt->isExpired()) : null;
-
             return [
-                'is_online' => (bool) $online,
-                'working_on' => $working?->assessment->title,
+                ...$this->presenceData($student, $presenceByStudent['student-presence:'.$student->id] ?? null),
                 'id' => $student->id,
                 'name' => $student->name,
                 'nisn' => $student->student_identifier,
@@ -150,6 +144,35 @@ class SchoolStudentController extends Controller
         $end = $schedule->ends_at->copy()->setTimezone('Asia/Jakarta')->format('H:i');
 
         return "{$schedule->assessment?->title} · Sesi {$schedule->session_number} · {$start}–{$end} WIB";
+    }
+
+    public function presence(Request $request, User $student): JsonResponse
+    {
+        abort_unless($student->role === UserRole::Student
+            && ($request->user()->hasRole(UserRole::Admin)
+                || ($request->user()->school_id && $student->school_id === $request->user()->school_id)), 404);
+        $student->load(['attempts' => fn ($query) => $query->where('status', AttemptStatus::InProgress)->with('assessment:id,title,duration_minutes')]);
+
+        return response()->json([
+            'student_id' => $student->id,
+            ...$this->presenceData($student, Cache::get('student-presence:'.$student->id)),
+            'last_login_at' => $student->last_login_at?->toIso8601String(),
+            'checked_at' => now()->toIso8601String(),
+        ])->header('Cache-Control', 'private, no-store');
+    }
+
+    private function presenceData(User $student, ?array $presence): array
+    {
+        $valid = $student->is_active && $presence
+            && ($presence['version'] ?? null) === (int) $student->student_session_version;
+        $online = $valid && ($presence['seen_at'] ?? 0) > now()->subMinutes(5)->timestamp;
+        $working = $online ? $student->attempts->first(fn ($attempt) => $attempt->public_id === ($presence['attempt_id'] ?? null) && ! $attempt->isExpired()) : null;
+
+        return [
+            'is_online' => (bool) $online,
+            'working_on' => $working?->assessment->title,
+            'last_seen_at' => $valid && isset($presence['seen_at']) ? now()->setTimestamp($presence['seen_at'])->toIso8601String() : null,
+        ];
     }
 
     public function updateLoginAccess(Request $request, User $student, AuditLogger $auditLogger): RedirectResponse

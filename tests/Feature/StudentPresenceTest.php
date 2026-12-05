@@ -44,6 +44,10 @@ class StudentPresenceTest extends TestCase
         $this->actingAs($student)->postJson(route('student.presence'), ['attempt_id' => $attempt->public_id])->assertNoContent();
         $this->assertActivity($operator, true, 'Simulasi Adaptif');
         $this->travel(121)->seconds();
+        $this->assertActivity($operator, true, 'Simulasi Adaptif');
+        $this->travel(178)->seconds();
+        $this->assertActivity($operator, true, 'Simulasi Adaptif');
+        $this->travel(2)->seconds();
         $this->assertActivity($operator, false, null);
     }
 
@@ -79,5 +83,54 @@ class StudentPresenceTest extends TestCase
         $this->actingAs($operator)->postJson(route('student.presence'))->assertForbidden();
         $student->update(['school_id' => School::create(['name' => 'Sekolah Lain', 'npsn' => '87654321'])->id]);
         $this->get(route('school.students.index'))->assertInertia(fn (Assert $page) => $page->has('students.data', 0));
+    }
+
+    public function test_operator_can_refresh_one_student_without_returning_the_whole_directory(): void
+    {
+        [$operator, $student, $attempt] = $this->scenario();
+        $student->update(['last_login_at' => now()]);
+        $this->actingAs($student)->postJson(route('student.presence'), ['attempt_id' => $attempt->public_id])->assertNoContent();
+        $this->travel(130)->seconds();
+        $response = $this->actingAs($operator)->getJson(route('school.students.presence', $student));
+        $response->assertOk()->assertJsonPath('student_id', $student->id)
+            ->assertJsonPath('is_online', true)->assertJsonPath('working_on', 'Simulasi Adaptif')
+            ->assertJsonStructure(['last_seen_at', 'last_login_at', 'checked_at'])
+            ->assertJsonMissingPath('students')->assertJsonMissingPath('password');
+        $this->assertNotNull($response->json('last_seen_at'));
+        $this->assertNotNull($response->json('last_login_at'));
+        $this->assertStringContainsString('no-store', $response->headers->get('Cache-Control'));
+    }
+
+    public function test_manual_check_does_not_treat_last_login_as_proof_of_online_presence(): void
+    {
+        [$operator, $student] = $this->scenario();
+        $student->update(['last_login_at' => now()]);
+        $this->actingAs($operator)->getJson(route('school.students.presence', $student))->assertOk()
+            ->assertJsonPath('is_online', false)->assertJsonPath('last_seen_at', null);
+    }
+
+    public function test_manual_check_respects_expiry_and_revoked_sessions(): void
+    {
+        [$operator, $student] = $this->scenario();
+        $this->actingAs($student)->postJson(route('student.presence'))->assertNoContent();
+        $student->increment('student_session_version');
+        $this->actingAs($operator)->getJson(route('school.students.presence', $student))->assertOk()
+            ->assertJsonPath('is_online', false)->assertJsonPath('last_seen_at', null);
+        $this->actingAs($student)->withSession(['student_session_version' => $student->student_session_version])
+            ->postJson(route('student.presence'))->assertNoContent();
+        $this->travel(301)->seconds();
+        $this->actingAs($operator)->getJson(route('school.students.presence', $student))->assertOk()
+            ->assertJsonPath('is_online', false)->assertJsonPath('working_on', null);
+    }
+
+    public function test_manual_check_is_scoped_to_the_operators_school_and_student_role(): void
+    {
+        [$operator, $student] = $this->scenario();
+        $foreign = User::factory()->create(['role' => UserRole::Student]);
+        $this->actingAs($operator)->getJson(route('school.students.presence', $foreign))->assertNotFound();
+        $this->getJson(route('school.students.presence', $operator))->assertNotFound();
+        $this->actingAs($student)->getJson(route('school.students.presence', $student))->assertForbidden();
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+        $this->actingAs($admin)->getJson(route('school.students.presence', $foreign))->assertOk();
     }
 }

@@ -16,12 +16,42 @@ use App\Services\AI\AiResponse;
 use App\Services\AssessmentAiAnalysisData;
 use Database\Seeders\MatrixAnalysisDemoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Inertia;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class MonitoringAiAnalysisTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['assessment.monitoring_analysis_enabled' => true]);
+    }
+
+    public function test_disabled_analysis_does_not_build_statistics_on_initial_or_partial_monitoring_requests(): void
+    {
+        config(['assessment.monitoring_analysis_enabled' => false]);
+        [$operator, $assessment] = $this->matrixScenario();
+        $this->mock(AssessmentAiAnalysisData::class)->shouldNotReceive('build');
+        $url = route('monitoring.index', ['assessment_id' => $assessment->id]);
+        $this->actingAs($operator)->get($url)->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('aiAnalysis', null)->where('monitor.assessment.id', $assessment->id));
+        $this->withHeaders(['X-Inertia' => 'true', 'X-Inertia-Version' => Inertia::getVersion(), 'X-Inertia-Partial-Component' => 'Monitoring/Index',
+            'X-Inertia-Partial-Data' => 'monitor,aiAnalysis'])->get($url)->assertOk()
+            ->assertJsonPath('props.aiAnalysis', null);
+    }
+
+    public function test_disabled_analysis_cannot_be_generated_by_calling_the_endpoint_directly(): void
+    {
+        config(['assessment.monitoring_analysis_enabled' => false]);
+        [$operator, $assessment] = $this->matrixScenario();
+        $this->mock(AssessmentAiAnalysisData::class)->shouldNotReceive('build');
+        $before = AiGeneration::count();
+        $this->actingAs($operator)->post(route('monitoring.ai-analysis.store', $assessment))->assertForbidden();
+        $this->assertSame($before, AiGeneration::count());
+    }
 
     public function test_operator_can_generate_school_level_recommendations_and_practice_questions(): void
     {

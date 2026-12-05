@@ -15,7 +15,7 @@ class StudentPresenceController extends Controller
             'seen_at' => now()->timestamp,
             'version' => (int) $request->user()->student_session_version,
             'attempt_id' => $data['attempt_id'] ?? null,
-        ], now()->addMinutes(2));
+        ], now()->addMinutes(5));
 
         return response()->noContent();
     }

@@ -123,6 +123,7 @@ class AssessmentMonitoringWorkflowTest extends TestCase
 
     public function test_difficult_question_preview_uses_the_exam_snapshot_without_answer_keys(): void
     {
+        config(['assessment.monitoring_analysis_enabled' => true]);
         [$operator, $student, , , $assessment, $question] = $this->scenario();
         $question->update(['stimulus' => 'Stimulus saat ujian.', 'prompt' => 'Pertanyaan saat ujian.']);
         $snapshot = app(QuestionSnapshotService::class)->build($question);

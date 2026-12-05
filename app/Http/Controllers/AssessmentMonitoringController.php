@@ -99,7 +99,7 @@ class AssessmentMonitoringController extends Controller
             'monitor' => $selectedAssessmentId && ! $contentLocked
                 ? $this->monitor($selectedAssessmentId, $schoolId, $scorer, $snapshotService)
                 : null,
-            'aiAnalysis' => $selectedAssessmentId && ! $contentLocked
+            'aiAnalysis' => fn () => config('assessment.monitoring_analysis_enabled') && $selectedAssessmentId && ! $contentLocked
                 ? $this->aiAnalysis($selectedAssessmentId, $schoolId, $analysisData)
                 : null,
         ]);

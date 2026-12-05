@@ -23,6 +23,8 @@ class MonitoringAiAnalysisController extends Controller
         AssessmentAiAnalysisData $analysisData,
         AiManager $manager,
     ): RedirectResponse {
+        abort_unless(config('assessment.monitoring_analysis_enabled'), 403, 'Analisis pembelajaran belum tersedia.');
+
         $schoolId = $request->user()->hasRole(UserRole::Admin)
             ? (int) $request->validate(['school_id' => ['required', 'integer', 'exists:schools,id']])['school_id']
             : (int) $request->user()->school_id;

@@ -5,7 +5,7 @@ import QuestionReviewCard from '@/Components/QuestionReviewCard';
 import type { ExamQuestion } from '@/Pages/Attempts/Show';
 import { Combobox, ComboboxButton, ComboboxInput, ComboboxOption, ComboboxOptions, DialogTitle } from '@headlessui/react';
 import { Head, router, useForm } from '@inertiajs/react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 type AssessmentOption = {
     id: number;
@@ -208,17 +208,36 @@ export default function Index({
         ? schools
         : schools.filter((school) => `${school.name} ${school.npsn}`.toLocaleLowerCase('id-ID').includes(schoolQuery.trim().toLocaleLowerCase('id-ID')));
 
+    const [refreshAvailableAt, setRefreshAvailableAt] = useState(() => Date.now() + 120000);
+    const [refreshNow, setRefreshNow] = useState(Date.now);
+    const [refreshing, setRefreshing] = useState(false);
+    const refreshInFlight = useRef(false);
     useEffect(() => {
-        if (!selectedAssessmentId || showDeletion || deletion.processing) return;
-
-        const refreshTimer = window.setInterval(() => {
-            router.reload({
-                only: ['monitor', 'aiAnalysis'],
-            });
-        }, 5000);
-
-        return () => window.clearInterval(refreshTimer);
-    }, [selectedAssessmentId, selectedSchoolId, showDeletion, deletion.processing]);
+        setRefreshAvailableAt(Date.now() + 120000);
+        setRefreshNow(Date.now());
+    }, [selectedSchoolId, selectedAssessmentId, monitor?.refreshed_at]);
+    useEffect(() => {
+        // This clock updates the button only; reaching zero never fetches data.
+        const timer = window.setInterval(() => {
+            const now = Date.now();
+            setRefreshNow(now);
+            if (now >= refreshAvailableAt) window.clearInterval(timer);
+        }, 1000);
+        return () => window.clearInterval(timer);
+    }, [refreshAvailableAt]);
+    const refreshSeconds = Math.max(0, Math.ceil((refreshAvailableAt - refreshNow) / 1000));
+    const refreshCountdown = `${Math.floor(refreshSeconds / 60)}:${String(refreshSeconds % 60).padStart(2, '0')}`;
+    const refreshMonitoring = () => {
+        if (!selectedAssessmentId || showDeletion || deletion.processing || refreshInFlight.current || Date.now() < refreshAvailableAt) return;
+        refreshInFlight.current = true;
+        setRefreshing(true);
+        setRefreshAvailableAt(Date.now() + 120000);
+        setRefreshNow(Date.now());
+        router.reload({
+            only: ['monitor', 'aiAnalysis'],
+            onFinish: () => { refreshInFlight.current = false; setRefreshing(false); },
+        });
+    };
 
     const selectSchool = (schoolId: string) => {
         setSchoolQuery('');
@@ -252,11 +271,15 @@ export default function Index({
                             {canChooseSchool ? 'Monitoring TO Lintas Sekolah' : 'Monitoring TO Serentak'}
                         </h1>
                     </div>
-                    {monitor && (
-                        <p className="text-xs text-slate-500">
-                            Diperbarui otomatis · {formatTime(monitor.refreshed_at)}
-                        </p>
-                    )}
+                    <div className="flex flex-wrap items-center gap-3 sm:justify-end">
+                        <div className="text-xs text-slate-500 sm:text-right">
+                            <p>Monitoring diperbarui manual</p>
+                            {monitor && <p className="mt-1">Terakhir diperbarui · {formatTime(monitor.refreshed_at)}</p>}
+                        </div>
+                        <button type="button" onClick={refreshMonitoring} disabled={!selectedAssessmentId || refreshing || refreshSeconds > 0 || showDeletion || deletion.processing} className="inline-flex min-h-10 items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50">
+                            {refreshing ? 'Memperbarui…' : refreshSeconds > 0 ? `Refresh (${refreshCountdown})` : 'Refresh monitoring'}
+                        </button>
+                    </div>
                 </div>
             }
         >
@@ -497,12 +520,18 @@ export default function Index({
                             )}
                         </section>
 
-                        {aiAnalysis && (
+                        {aiAnalysis ? (
                             <AiAnalysisPanel
                                 key={`${selectedSchoolId}-${selectedAssessmentId}`}
                                 analysis={aiAnalysis}
                             />
-                        )}
+                        ) : <section className="rounded-2xl border border-dashed border-indigo-200 bg-indigo-50/50 p-5 sm:p-6">
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                                <h2 className="font-bold text-slate-900">Analisis pembelajaran sekolah</h2>
+                                <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-indigo-700">Coming soon</span>
+                            </div>
+                            <p className="mt-2 text-sm text-slate-600">Statistik kompetensi, soal sulit, dan rekomendasi pembelajaran akan segera hadir.</p>
+                        </section>}
 
                     </>
                 )}
