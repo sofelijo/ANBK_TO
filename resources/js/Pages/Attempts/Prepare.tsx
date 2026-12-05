@@ -13,6 +13,7 @@ type Assessment = {
     question_count: number;
     start_deadline: string | null;
     queued_until: string | null;
+    queued_at?: string | null;
     session_limited: boolean;
 };
 
@@ -22,6 +23,9 @@ export default function Prepare({ assessment, packet }: { assessment: Assessment
     const [inlinePacket, setInlinePacket] = useState(false);
     useEffect(() => {
         if (!packet || !supportsExamPackets()) return;
+        setPacketReady(false);
+        setPacketFailed(false);
+        setInlinePacket(false);
         const controller = new AbortController();
         void ensureExamPacket(packet, controller.signal, true)
             .then(() => { if (!controller.signal.aborted) setPacketReady(true); })
@@ -38,6 +42,11 @@ export default function Prepare({ assessment, packet }: { assessment: Assessment
     const queuedUntil = assessment.queued_until ? Date.parse(assessment.queued_until) : 0;
     const canStart = now < startDeadline;
     const waiting = canStart && now < queuedUntil;
+    const queueSeconds = Math.max(0, Math.ceil((queuedUntil - now) / 1000));
+    const queueCountdown = `${Math.floor(queueSeconds / 60).toString().padStart(2, '0')}:${(queueSeconds % 60).toString().padStart(2, '0')}`;
+    const queueStartedAt = assessment.queued_at ? Date.parse(assessment.queued_at) : queuedUntil;
+    const queueDuration = Math.max(1, queuedUntil - queueStartedAt);
+    const queueProgress = Math.min(100, Math.max(0, (1 - (queuedUntil - now) / queueDuration) * 100));
     const timeAvailable = Math.max(0, Math.min(assessment.duration_minutes, Math.ceil((startDeadline - now) / 60000)));
     const formatTime = (time: number) => new Date(time).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Asia/Jakarta' });
 
@@ -79,12 +88,23 @@ export default function Prepare({ assessment, packet }: { assessment: Assessment
             <ExamHeader attempt={{ assessment }} remaining={assessment.duration_minutes * 60} preparation saveStatus="Belum dimulai" textScale={textScale} setTextScale={setTextScale} highContrast={highContrast} setHighContrast={setHighContrast} enterFullscreen={() => { void document.documentElement.requestFullscreen?.(); }} />
             <main className="mx-auto max-w-2xl px-4 py-10" style={{ fontSize: `${textScale}%` }}>
                 <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-                    <h2 className="text-xl font-bold text-slate-900">Siap memulai try out?</h2>
+                    <h2 className={`text-xl font-bold text-slate-900 ${waiting ? 'text-center' : ''}`}>{waiting ? 'Kamu sedang dalam antrean' : 'Siap memulai try out?'}</h2>
+                    {waiting ? <p className="mt-3 text-center leading-7 text-slate-600">Peserta masuk secara bertahap. Tempatmu sudah tersimpan, tinggal tunggu giliranmu.</p> : <>
                     <p className="mt-3 text-slate-600">{assessment.question_count} soal · Durasi paket {assessment.duration_minutes} menit.</p>
                     {assessment.session_limited
                         ? <p className="mt-3 leading-7 text-slate-600">Tekan Mulai sekali. Jika ada antrean, soal akan terbuka otomatis saat giliranmu tiba. Timer berjalan setelah ujian dimulai dan berhenti paling lambat pukul {formatTime(startDeadline)} WIB.</p>
                         : <p className="mt-3 leading-7 text-slate-600">Pengerjaanmu baru dicatat setelah menekan tombol Mulai. Pastikan koneksi internet siap dan baca setiap soal dengan teliti.</p>}
-                    {waiting && <p className="mt-3 text-sm font-medium text-slate-700" role="status">Kamu sudah masuk antrean. Perkiraan mulai pukul {formatTime(queuedUntil)} WIB. Biarkan halaman ini tetap terbuka.</p>}
+                    </>}
+                    {waiting && <div className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50 p-5 text-center">
+                        <p className="text-sm font-semibold text-emerald-900" role="status">Perkiraan waktu tunggu</p>
+                        <p className="mt-2 text-5xl font-bold tabular-nums tracking-tight text-emerald-950" role="timer" aria-label={`Sisa antrean ${Math.floor(queueSeconds / 60)} menit ${queueSeconds % 60} detik`}>{queueCountdown}</p>
+                        <p className="mt-1 text-xs font-medium text-emerald-800">menit : detik</p>
+                        <div className="mt-5 h-3 overflow-hidden rounded-full bg-emerald-100" role="progressbar" aria-label="Kemajuan antrean" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.floor(queueProgress)}>
+                            <div className="h-full rounded-full bg-emerald-600 transition-[width] duration-1000 ease-linear motion-reduce:transition-none" style={{ width: `${queueProgress}%` }} />
+                        </div>
+                        <p className="mt-4 text-sm leading-6 text-emerald-800">Biarkan halaman ini tetap terbuka. Kamu akan masuk otomatis saat giliranmu tiba.</p>
+                        <p className="mt-2 text-xs leading-5 text-emerald-700">Waktu pengerjaan ujian belum dimulai.</p>
+                    </div>}
                     {!canStart && <p className="mt-3 text-sm font-medium text-slate-700">Waktu untuk memulai sudah habis.</p>}
                     {packet && !packetReady && <p className="mt-3 text-sm text-slate-600" role="status">{packetFailed ? 'Persiapan soal belum berhasil.' : 'Menyiapkan soal secara bertahap. Timer ujian belum berjalan.'}</p>}
                     {packetFailed && !packetReady && <button type="button" onClick={() => { setInlinePacket(true); setPacketReady(true); }} className="mt-3 text-sm font-semibold text-emerald-700 underline">Lanjutkan dengan pemuatan biasa</button>}

@@ -2,7 +2,7 @@ export type AnswerResponse = { option_ids?: number[]; text?: string; matches?: R
 export type QueuedAnswer = { question_id: number; expected_version: number; response: AnswerResponse };
 type Responses = Record<number, AnswerResponse>;
 type Versions = Record<number, number>;
-export type QueueState = { status: 'saved' | 'queued' | 'saving' | 'retrying' | 'blocked'; pendingIds: number[]; message?: string };
+export type QueueState = { status: 'saved' | 'queued' | 'saving' | 'retrying' | 'blocked'; pendingIds: number[]; savingIds: number[]; message?: string };
 export class AnswerSaveError extends Error {
     retryable: boolean;
     constructor(message: string, retryable = true) { super(message); this.retryable = retryable; }
@@ -30,6 +30,7 @@ export class AnswerQueue {
     private dirty = new Set<number>();
     private pending: QueuedAnswer[] | null = null;
     private active: Promise<boolean> | null = null;
+    private savingIds: number[] = [];
     private timer: ReturnType<typeof setTimeout> | null = null;
     private timerReason: 'delay' | 'threshold' | 'retry' | null = null;
     private firstChangedAt: number | null = null;
@@ -91,7 +92,7 @@ export class AnswerQueue {
     private publish(status?: QueueState['status'], message?: string) {
         if (this.disposed) return;
         const pendingIds = [...new Set([...this.dirty, ...(this.pending ?? []).map((item) => item.question_id)])];
-        this.options.changed({ status: this.blocked ? 'blocked' : status ?? (pendingIds.length ? 'queued' : 'saved'), pendingIds, message: this.blocked ?? message });
+        this.options.changed({ status: this.blocked ? 'blocked' : status ?? (this.savingIds.length ? 'saving' : pendingIds.length ? 'queued' : 'saved'), pendingIds, savingIds: [...this.savingIds], message: this.blocked ?? message });
     }
     private schedule(retry = false) {
         if (this.disposed || this.blocked || this.active) return;
@@ -130,9 +131,11 @@ export class AnswerQueue {
                 this.pending ??= [...this.dirty].slice(0, 100).map((id) => ({ question_id: id, expected_version: this.versions[id] ?? 0, response: copy(this.responses[id]) }));
                 const batch = this.pending;
                 this.persist();
+                this.savingIds = batch.map((item) => item.question_id);
                 this.publish('saving');
                 try {
                     const versions = await this.options.send(copy(batch));
+                    this.savingIds = [];
                     if (this.disposed) return false;
                     if (!versions || typeof versions !== 'object') throw new AnswerSaveError('Balasan penyimpanan tidak valid.', false);
                     for (const item of batch) {
@@ -150,6 +153,7 @@ export class AnswerQueue {
                     this.persist();
                     if (!drain) break;
                 } catch (error) {
+                    this.savingIds = [];
                     if (this.disposed) return false;
                     this.failures++;
                     const message = error instanceof Error ? error.message : 'Penyimpanan belum berhasil.';

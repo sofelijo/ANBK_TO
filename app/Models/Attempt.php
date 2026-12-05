@@ -13,16 +13,22 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
     'public_id', 'assessment_id', 'assessment_schedule_id', 'user_id', 'status', 'started_at', 'deadline_at',
-    'submitted_at', 'grading_queued_at', 'grading_failed_at', 'duration_seconds', 'score', 'max_score', 'summary',
+    'archive_slot', 'archived_at', 'submitted_at', 'grading_queued_at', 'grading_failed_at', 'duration_seconds', 'score', 'max_score', 'summary',
 ])]
 class Attempt extends Model
 {
     use HasFactory;
 
+    protected static function booted(): void
+    {
+        static::addGlobalScope('current', fn ($query) => $query->where('attempts.archive_slot', 0));
+    }
+
     protected function casts(): array
     {
         return [
             'status' => AttemptStatus::class,
+            'archived_at' => 'datetime',
             'started_at' => 'datetime',
             'deadline_at' => 'datetime',
             'submitted_at' => 'datetime',

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\AssessmentScheduleCapacityService;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -35,6 +36,18 @@ class AssessmentSchedule extends Model
             ->where('scheduled_date', $this->scheduled_date->toDateString())
             ->where('session_number', $this->session_number)
             ->sum('student_count') >= 1200;
+    }
+
+    public function isSessionAvailable(): bool
+    {
+        // An explicitly seeded local demo can run outside school operating days.
+        if (app()->environment('local', 'testing')
+            && data_get($this->assessment->settings, 'local_start_queue_demo') === true) {
+            return true;
+        }
+
+        return app(AssessmentScheduleCapacityService::class)
+            ->isSessionAvailableOnDate($this->session_number, $this->scheduled_date->format('Y-m-d'));
     }
 
     protected function sessionLabel(): Attribute

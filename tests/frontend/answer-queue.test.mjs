@@ -13,6 +13,45 @@ const make = (send, stored, server = { 1: {}, 2: {}, 3: {} }, versions = {}) => 
 };
 const a = { option_ids: [11] }, b = { option_ids: [12] }, c = { option_ids: [13] };
 
+test('saving indicators track only the in-flight batch, including edits during a request and retry waits', async () => {
+    const request = deferred();
+    const { queue, states } = make(() => request.promise);
+    try {
+        queue.update(1, a);
+        assert.equal(states.at(-1).status, 'queued');
+        assert.deepEqual(states.at(-1).savingIds, []);
+        const flush = queue.flush(false);
+        await Promise.resolve();
+        assert.equal(states.at(-1).status, 'saving');
+        assert.deepEqual(states.at(-1).savingIds, [1]);
+        queue.update(2, b);
+        queue.update(1, c);
+        assert.equal(states.at(-1).status, 'saving');
+        assert.deepEqual(states.at(-1).savingIds, [1]);
+        request.reject(new Error('Network unavailable'));
+        assert.equal(await flush, false);
+        assert.equal(states.at(-1).status, 'retrying');
+        assert.deepEqual(states.at(-1).savingIds, []);
+        assert.deepEqual(states.at(-1).pendingIds, [1, 2]);
+    } finally { queue.dispose(); }
+});
+
+test('successful save stops indicators while newer answers wait for their batch', async () => {
+    const request = deferred();
+    const { queue, states } = make(() => request.promise);
+    try {
+        queue.update(1, a);
+        const flush = queue.flush(false);
+        await Promise.resolve();
+        queue.update(2, b);
+        request.resolve({ 1: 1 });
+        assert.equal(await flush, true);
+        assert.equal(states.at(-1).status, 'queued');
+        assert.deepEqual(states.at(-1).pendingIds, [2]);
+        assert.deepEqual(states.at(-1).savingIds, []);
+    } finally { queue.dispose(); }
+});
+
 test('coalesces edits and sends only changed questions in one request', async () => {
     const sent = [];
     const { queue } = make(async (batch) => { sent.push(batch); return { 1: 1, 2: 1 }; });

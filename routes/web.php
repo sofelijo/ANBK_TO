@@ -34,6 +34,7 @@ use App\Http\Controllers\QuestionController;
 use App\Http\Controllers\QuestionImportController;
 use App\Http\Controllers\RankingController;
 use App\Http\Controllers\ReportController;
+use App\Http\Controllers\RetakeRequestController;
 use App\Http\Controllers\ScheduleQuotaRequestController;
 use App\Http\Controllers\SchoolProfileController;
 use App\Http\Controllers\SchoolStudentController;
@@ -151,6 +152,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
 
     Route::middleware('role:admin,operator')->group(function () {
+        Route::get('/retake-requests', [RetakeRequestController::class, 'index'])->name('retakes.index');
+        Route::post('/retake-requests', [RetakeRequestController::class, 'store'])->name('retakes.store');
+        Route::get('/retake-requests/{retakeRequest}/evidence', [RetakeRequestController::class, 'evidence'])->name('retakes.evidence');
         Route::get('/monitoring', AssessmentMonitoringController::class)->name('monitoring.index');
         Route::post('/monitoring/{assessment}/ai-analysis', [MonitoringAiAnalysisController::class, 'store'])
             ->middleware('throttle:5,1')
@@ -176,6 +180,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
 
     Route::middleware('role:admin')->group(function () {
+        Route::patch('/retake-requests/{retakeRequest}', [RetakeRequestController::class, 'review'])->name('retakes.review');
         Route::get('/admin/school-follow-up', [SchoolFollowUpController::class, 'index'])->name('admin.school-follow-up.index');
         Route::post('/admin/school-follow-up/sync', [SchoolFollowUpController::class, 'sync'])->middleware('throttle:1,1,aska-directory:')->name('admin.school-follow-up.sync');
         Route::post('/admin/school-subdistricts/{school}/sync', [SchoolSubdistrictController::class, 'sync'])->name('admin.school-subdistricts.sync');

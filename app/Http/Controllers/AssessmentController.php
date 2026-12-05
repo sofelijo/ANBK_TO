@@ -753,7 +753,7 @@ class AssessmentController extends Controller
 
     private function deletionBlockedReason(Assessment $assessment): ?string
     {
-        if ($assessment->attempts()->exists()) {
+        if ($assessment->attempts()->withoutGlobalScope('current')->exists()) {
             return 'Paket tidak dapat dihapus karena sudah memiliki riwayat pengerjaan siswa.';
         }
 

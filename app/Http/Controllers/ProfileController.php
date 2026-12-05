@@ -3,11 +3,14 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\ProfileUpdateRequest;
+use App\Models\RetakeRequest;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Redirect;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -50,6 +53,13 @@ class ProfileController extends Controller
         ]);
 
         $user = $request->user();
+
+        if (RetakeRequest::where('requested_by', $user->id)->exists()
+            || DB::table('retake_request_students')->where('user_id', $user->id)->exists()) {
+            throw ValidationException::withMessages([
+                'password' => 'Akun memiliki riwayat pengajuan try out ulang. Hubungi admin untuk menghapus akun dengan tetap menjaga riwayat.',
+            ]);
+        }
 
         Auth::logout();
 

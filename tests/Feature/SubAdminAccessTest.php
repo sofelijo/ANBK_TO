@@ -59,7 +59,7 @@ class SubAdminAccessTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page->has('students.data', 2));
         foreach (['dashboard', 'admin.school-subdistricts.index', 'admin.ai-quotas.edit', 'admin.question-types.edit',
             'admin.indonesian-bundles.edit', 'admin.verification-setting.edit', 'admin.teacher-questions.index',
-            'admin.teacher-verifications.index', 'school.edit', 'schedules.index', 'schedules.quota.index',
+            'admin.teacher-verifications.index', 'school.edit', 'schedules.index', 'schedules.quota.index', 'retakes.index',
             'monitoring.index', 'subjects.index', 'competencies.index', 'question-types.index',
             'assessments.index', 'reports.index', 'teacher-chat.index', 'censored-words.index'] as $name) {
             $this->get(route($name))->assertOk();
@@ -69,10 +69,10 @@ class SubAdminAccessTest extends TestCase
     public function test_other_role_protected_mutations_are_denied_even_with_direct_requests(): void
     {
         $this->actingAs($this->subAdmin());
-        $this->assertSame(['schedules.quota.review'], config('permissions.sub_admin_write_routes'));
+        $this->assertSame(['schedules.quota.review', 'retakes.review'], config('permissions.sub_admin_write_routes'));
         $checked = 0;
         foreach (Route::getRoutes() as $route) {
-            if ($route->getName() === 'schedules.quota.review') {
+            if (in_array($route->getName(), ['schedules.quota.review', 'retakes.review'], true)) {
                 continue;
             }
             if (! collect($route->gatherMiddleware())->contains(fn ($middleware) => str_starts_with($middleware, 'role:'))) {

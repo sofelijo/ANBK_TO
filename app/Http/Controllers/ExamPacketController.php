@@ -6,7 +6,6 @@ use App\Enums\AssessmentStatus;
 use App\Enums\AttemptStatus;
 use App\Models\Assessment;
 use App\Models\Attempt;
-use App\Services\AssessmentScheduleCapacityService;
 use App\Services\ExamPacketDownloads;
 use App\Services\ExamPacketService;
 use Illuminate\Http\Request;
@@ -28,7 +27,7 @@ class ExamPacketController extends Controller
             $schedule = $assessment->schedules()->where('school_npsn', $request->user()->school()->value('npsn'))
                 ->where('starts_at', '<=', now())->where('ends_at', '>', now())->first();
             abort_unless($schedule && $assessment->scheduleUnavailableReason($schedule->starts_at, $schedule->ends_at) === null
-                && app(AssessmentScheduleCapacityService::class)->isSessionAvailableOnDate($schedule->session_number, $schedule->scheduled_date->format('Y-m-d')), 403);
+                && $schedule->isSessionAvailable(), 403);
         }
     }
 

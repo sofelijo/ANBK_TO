@@ -747,3 +747,11 @@ docker compose exec scheduler php artisan schedule:list
 ```
 
 Deployment dianggap siap setelah migration selesai, health check sukses, queue dan scheduler aktif, login admin/siswa berhasil, autosave bekerja, serta backup telah diuji restore.
+
+### Pengajuan try out ulang
+
+Menu **Pelaksanaan → Try Out Ulang** tersedia untuk operator, admin, dan sub admin. Operator memilih paket yang sudah dikerjakan siswa sekolahnya, memilih satu atau banyak siswa (maksimal 500 per pengajuan), lalu mengisi alasan wajib. Bukti JPG/PNG/WebP/PDF maksimal 10 MB bersifat opsional dan disimpan privat.
+
+Admin atau sub admin menyetujui seluruh siswa dalam pengajuan, atau menolak dengan catatan wajib. Pengajuan ganda untuk pengerjaan yang sama diblokir selama menunggu keputusan. Notifikasi dikirim kepada admin/sub admin saat pengajuan masuk dan kepada operator sekolah setelah keputusan.
+
+Persetujuan mengarsipkan pengerjaan sebelumnya beserta jawaban, nilai, dan data terkait tanpa menghapusnya. Pengerjaan yang diarsipkan tidak masuk laporan aktif dan tidak dapat dilanjutkan melalui tautan lama. Siswa dapat memulai pengerjaan baru dengan tetap mengikuti periode paket, jadwal sekolah, dan kuota sesi yang berlaku; operator perlu memastikan jadwal tersedia. Arsip tersedia melalui model `Attempt::withoutGlobalScope('current')` dan terhubung ke pengajuan melalui `retake_request_students.attempt_id`. Migrasi `2026_12_06_000100_create_retake_requests.php` mempertahankan pengerjaan yang sudah ada; rollback ditolak jika arsip sudah terbentuk agar data tidak terhapus.

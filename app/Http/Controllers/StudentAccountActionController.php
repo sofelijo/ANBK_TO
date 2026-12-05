@@ -50,7 +50,9 @@ class StudentAccountActionController extends Controller
                     case 'deactivate': $student->forceFill(['is_active' => false, 'approved_at' => $student->approved_at ?? now()]);
                         break;
                     case 'delete':
-                        if ($student->attempts()->exists() || AiGeneration::where('requested_by', $student->id)->exists()) {
+                        if ($student->attempts()->withoutGlobalScope('current')->exists()
+                            || DB::table('retake_request_students')->where('user_id', $student->id)->exists()
+                            || AiGeneration::where('requested_by', $student->id)->exists()) {
                             throw ValidationException::withMessages(['student_ids' => 'Siswa memiliki riwayat pengerjaan. Nonaktifkan akun untuk menjaga jawaban dan nilai.']);
                         }
                         break;

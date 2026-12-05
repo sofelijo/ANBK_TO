@@ -11,7 +11,6 @@ use App\Models\AssessmentSchedule;
 use App\Models\Attempt;
 use App\Models\Question;
 use App\Services\AI\AiManager;
-use App\Services\AssessmentScheduleCapacityService;
 use App\Services\AssessmentStartQueue;
 use App\Services\AttemptGradingService;
 use App\Services\AttemptQuestionSelector;
@@ -57,6 +56,7 @@ class AttemptController extends Controller
         abort_if($assessment->ends_at?->lte(now()), 403, 'Try out telah ditutup.');
         $startDeadline = $assessment->ends_at;
         $queuedUntil = null;
+        $queuedAt = null;
         $scheduled = $assessment->requiresSchoolSchedule();
         if ($scheduled) {
             $schedule = $assessment->schedules()
@@ -66,6 +66,7 @@ class AttemptController extends Controller
                 ->first();
             abort_if($schedule === null, 403, 'Sekolah Anda belum memiliki jadwal aktif untuk try out ini.');
             $queuedUntil = $startQueue->readyAt($schedule, $user->id);
+            $queuedAt = $startQueue->joinedAt($schedule, $user->id);
             $sessionStartDeadline = $schedule->ends_at;
             if (! $startDeadline || $sessionStartDeadline->lt($startDeadline)) {
                 $startDeadline = $sessionStartDeadline;
@@ -90,6 +91,7 @@ class AttemptController extends Controller
                 'question_count' => $assessment->questions()->count(),
                 'start_deadline' => $startDeadline?->toISOString(),
                 'queued_until' => $queuedUntil?->toISOString(),
+                'queued_at' => $queuedAt?->toISOString(),
                 'session_limited' => $scheduled,
             ],
         ]);
@@ -100,7 +102,6 @@ class AttemptController extends Controller
         Assessment $assessment,
         AttemptQuestionSelector $questionSelector,
         QuestionSnapshotService $snapshotService,
-        AssessmentScheduleCapacityService $capacityService,
         AssessmentStartQueue $startQueue,
     ): RedirectResponse {
         $user = $request->user();
@@ -131,7 +132,7 @@ class AttemptController extends Controller
                 'Jadwal sekolah berada di luar periode atau tanggal yang diizinkan untuk paket ini. Hubungi operator sekolah.',
             );
             abort_unless(
-                $capacityService->isSessionAvailableOnDate($schedule->session_number, $schedule->scheduled_date->format('Y-m-d')),
+                $schedule->isSessionAvailable(),
                 403,
                 'Jadwal tidak tersedia pada hari libur atau sesi salat Jumat. Hubungi operator sekolah untuk pemindahan jadwal.',
             );

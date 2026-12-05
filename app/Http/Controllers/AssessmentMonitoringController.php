@@ -118,6 +118,7 @@ class AssessmentMonitoringController extends Controller
             ->join('attempts', 'attempts.id', '=', 'attempt_question.attempt_id')
             ->join('users', 'users.id', '=', 'attempts.user_id')
             ->where('attempts.assessment_id', $assessmentId)->where('users.school_id', $schoolId)
+            ->where('attempts.archive_slot', 0)
             ->where('attempts.status', AttemptStatus::Submitted->value)
             ->whereIn('attempt_question.question_id', $ids)
             ->groupBy('attempt_question.question_id')->selectRaw('MIN(attempts.id) as first_attempt_id')->pluck('first_attempt_id');

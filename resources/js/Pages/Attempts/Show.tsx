@@ -138,7 +138,7 @@ function Exam({ attempt, preview = false, timedPreview = false, previewSubmitUrl
     const countdownDeadline = useRef(performance.now() + Math.max(0, attempt.remaining_seconds) * 1000);
     const previewExpired = preview && timedPreview && remaining === 0;
     const [saveStatus, setSaveStatus] = useState(preview ? timedPreview ? 'Mode coba paket' : 'Mode pratinjau · jawaban tidak disimpan' : 'Menyiapkan penyimpanan…');
-    const [pendingSaveCounts, setPendingSaveCounts] = useState<Record<number, number>>({});
+    const [savingQuestionIds, setSavingQuestionIds] = useState<number[]>([]);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [textScale, setTextScale] = useState<TextScale>(storedTextScale);
     const [highContrast, setHighContrast] = useState(storedHighContrast);
@@ -187,13 +187,13 @@ function Exam({ attempt, preview = false, timedPreview = false, previewSubmitUrl
                 } catch { setBackupAvailable(false); }
             },
             changed: (state) => {
-                setPendingSaveCounts(Object.fromEntries(state.pendingIds.map((id) => [id, 1])));
+                setSavingQuestionIds(state.savingIds);
                 setSyncWarning(state.status === 'blocked' ? state.message ?? 'Sinkronisasi perlu diperiksa operator.' : null);
                 if (state.status === 'blocked') {
                     editorReady.current = false;
                     setCanEdit(false);
                 }
-                if (!submitted.current) setSaveStatus(state.status === 'saved' ? 'Tersimpan di server' : state.status === 'saving' ? 'Menyimpan…' : state.status === 'queued' ? 'Menunggu sinkronisasi…' : state.message ?? 'Belum tersimpan ke server; mencoba lagi');
+                if (!submitted.current) setSaveStatus(state.status === 'saved' ? 'Tersimpan di server' : state.status === 'saving' ? 'Menyimpan…' : state.status === 'queued' ? '' : state.message ?? 'Belum tersimpan ke server; mencoba lagi');
             },
         }, stored);
     });
@@ -506,7 +506,7 @@ function Exam({ attempt, preview = false, timedPreview = false, previewSubmitUrl
                     <div className="mt-2 flex gap-2 overflow-x-auto pb-1 lg:grid lg:grid-cols-3 lg:overflow-visible lg:pb-0">
                         {attempt.questions.map((question, index) => {
                             const answered = hasCompleteAnswer(question, responses[question.id]);
-                            const isSaving = Boolean(pendingSaveCounts[question.id]);
+                            const isSaving = savingQuestionIds.includes(question.id);
                             return <button key={question.id} type="button" aria-label={`Buka soal ${index + 1}${answered ? ', sudah dijawab' : ', belum dijawab'}${isSaving ? ', sedang disimpan' : ''}`} aria-current={index === currentIndex ? 'step' : undefined} aria-busy={isSaving} onClick={() => setCurrentIndex(index)} className={`relative aspect-square min-h-11 min-w-11 rounded-lg text-sm font-semibold ${index === currentIndex ? 'bg-indigo-600 text-white ring-2 ring-indigo-300 ring-inset' : answered ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-500'}`}><span>{index + 1}</span>{isSaving && <span aria-hidden="true" className={`absolute right-1 top-1 h-2.5 w-2.5 animate-spin rounded-full border-2 border-current border-r-transparent ${index === currentIndex ? 'text-white' : 'text-amber-600'}`} />}</button>;
                         })}
                     </div>

@@ -16,8 +16,10 @@ use App\Models\School;
 use App\Models\User;
 use App\Services\AssessmentScheduleCapacityService;
 use App\Services\AssessmentSpecialDayService;
+use App\Services\AssessmentStartQueue;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Inertia\Testing\AssertableInertia as Assert;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
@@ -229,24 +231,41 @@ class AssessmentScheduleWorkflowTest extends TestCase
         $this->capacityBooking($assessment, $operator, $otherSchoolStudent->school->npsn, 600, $window);
         $queued = $this->user($student->school, 'Peserta Antrean', 'antrean@toa.local', UserRole::Student);
 
-        foreach ([$student, $otherSchoolStudent] as $first) {
+        $third = $this->user($student->school, 'Peserta Ketiga', 'ketiga@toa.local', UserRole::Student);
+        $fourth = $this->user($student->school, 'Peserta Keempat', 'keempat@toa.local', UserRole::Student);
+        foreach ([$student, $otherSchoolStudent, $third, $fourth] as $first) {
             $this->actingAs($first)->post(route('attempts.start', $assessment))->assertRedirect();
         }
         $this->actingAs($queued)->post(route('attempts.start', $assessment))
             ->assertRedirect(route('attempts.prepare', $assessment));
-        $this->assertDatabaseCount('attempts', 2);
+        $this->assertDatabaseCount('attempts', 4);
 
         $readyAt = CarbonImmutable::parse('2026-08-11 06:30:01');
         $this->get(route('attempts.prepare', $assessment))->assertOk()
             ->assertInertia(fn (Assert $page) => $page->where('assessment.queued_until', $readyAt->toISOString()));
         $this->post(route('attempts.start', $assessment))->assertRedirect(route('attempts.prepare', $assessment));
-        $this->assertDatabaseCount('attempts', 2);
+        $this->assertDatabaseCount('attempts', 4);
 
         $this->travelTo($readyAt);
         $this->post(route('attempts.start', $assessment))->assertSessionHasNoErrors()->assertRedirect();
         $attempt = Attempt::where('user_id', $queued->id)->sole();
         $this->assertSame($readyAt->toIso8601String(), $attempt->started_at->toIso8601String());
         $this->assertSame(5400, (int) $attempt->started_at->diffInSeconds($attempt->expiresAt()));
+    }
+
+    public function test_faster_queue_preserves_tickets_and_reservations_from_the_old_rate(): void
+    {
+        [$operator, $assessment, $student] = $this->scenario();
+        $this->travelTo(CarbonImmutable::parse('2026-08-11 06:30'));
+        $schedule = $this->capacityBooking($assessment, $operator, $student->school->npsn, 1200);
+        $slot = 'assessment-start:2026-08-11:'.$schedule->session_number;
+        Cache::put($slot.':next', now()->addMinute()->timestamp * 2, 3600);
+        $queue = app(AssessmentStartQueue::class);
+        $readyAt = $queue->join($schedule, $student->id);
+        $this->assertSame(60, (int) now()->diffInSeconds($readyAt));
+        $this->travel(10)->seconds();
+        $this->assertTrue($queue->join($schedule, $student->id)->equalTo($readyAt));
+        $this->assertSame($readyAt->timestamp * 4 + 1, Cache::get($slot.':next:240'));
     }
 
     public function test_preparation_does_not_start_attempt_or_expose_questions_and_explains_start_deadline(): void

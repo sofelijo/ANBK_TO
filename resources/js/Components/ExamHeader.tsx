@@ -68,10 +68,10 @@ export default function ExamHeader({ attempt, remaining, preview = false, timedP
                         <h1 className="truncate text-sm font-semibold text-slate-900 sm:text-base">
                             {attempt.assessment.title}
                         </h1>
-                        <p role="status" aria-live="polite" className="mt-0.5 flex items-center gap-1.5 text-[10px] font-medium text-slate-500">
+                        {(saveStatus || (previewExpired && !previewSubmitUrl)) && <p role="status" aria-live="polite" className="mt-0.5 flex items-center gap-1.5 text-[10px] font-medium text-slate-500">
                             <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${preview || saveStatus === 'Tersimpan di server' ? 'bg-emerald-500' : 'bg-amber-500'}`} />
                             {previewExpired && !previewSubmitUrl ? 'Waktu coba habis · jawaban dikunci' : saveStatus}
-                        </p>
+                        </p>}
                     </div>
 
                     <div className="order-3 mt-2 flex basis-full items-center gap-1.5 overflow-x-auto border-t border-slate-100 pt-2 lg:order-2 lg:mt-0 lg:basis-auto lg:border-0 lg:pt-0" role="toolbar" aria-label="Pengaturan aksesibilitas ujian">
