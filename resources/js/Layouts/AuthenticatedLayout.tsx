@@ -1,3 +1,4 @@
+import useStudentPresence from '@/Hooks/useStudentPresence';
 import RequiredSchoolSubdistrict from '@/Components/RequiredSchoolSubdistrict';
 import ApplicationLogo from '@/Components/ApplicationLogo';
 import Dropdown from '@/Components/Dropdown';
@@ -14,6 +15,7 @@ export default function AuthenticatedLayout({
     header,
     children,
 }: PropsWithChildren<{ header?: ReactNode }>) {
+    useStudentPresence();
     const { auth, flash, notifications, schoolSubdistrictRequirement } = usePage().props;
     const [showingNavigationDropdown, setShowingNavigationDropdown] =
         useState(false);

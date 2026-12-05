@@ -1,3 +1,4 @@
+import MatrixAnswerPreview from '@/Components/MatrixAnswerPreview';
 import QuestionStimulus from '@/Components/QuestionStimulus';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import FormattedText from '@/Components/FormattedText';
@@ -313,12 +314,7 @@ export default function Show({
                             </div>
                         )}
                         {question.type === 'category_matrix' && question.metadata?.matrix_columns && question.metadata?.matrix_rows && (
-                            <div className="mt-5 overflow-x-auto rounded-xl border border-slate-200">
-                                <table className="w-full min-w-[560px] text-sm">
-                                    <thead className="bg-slate-100 text-slate-700"><tr><th className="p-4 text-left">Pernyataan</th>{question.metadata.matrix_columns.map((column) => <th key={column.id} className="p-4 text-center">{column.label}</th>)}</tr></thead>
-                                    <tbody>{question.metadata.matrix_rows.map((row, index) => <tr key={row.id} className="border-t border-slate-200"><td className="p-4 text-slate-800">{question.competency.subject?.code === 'BIND' && <span className="mr-2 font-semibold">{index + 1}.</span>}<FormattedText text={row.statement} />{question.matrix_row_image_urls?.[row.id] && <img src={question.matrix_row_image_urls[row.id]} alt={row.illustration?.alt || 'Gambar pernyataan'} className="mt-3 max-h-64 rounded-lg border border-slate-200 bg-white object-contain" />}</td>{question.metadata?.matrix_columns?.map((column) => <td key={column.id} className="p-4 text-center"><span className={`inline-flex h-7 w-7 items-center justify-center rounded-full ${row.correct_column_id === column.id ? 'bg-emerald-600 text-white' : 'border border-slate-300 text-transparent'}`}>✓</span></td>)}</tr>)}</tbody>
-                                </table>
-                            </div>
+                            <MatrixAnswerPreview columns={question.metadata.matrix_columns} rows={question.metadata.matrix_rows} imageUrls={question.matrix_row_image_urls} numbered={question.competency.subject?.code === 'BIND'} />
                         )}
                         {question.metadata?.accepted_answers && <p className="mt-5 text-sm text-emerald-700">Jawaban diterima: {question.metadata.accepted_answers.join(', ')}</p>}
                         {(question.explanation || question.explanation_image_url) && <div className="mt-6 border-t border-slate-100 pt-5"><h3 className="text-sm font-semibold text-slate-900">Pembahasan</h3>{question.explanation && <FormattedText text={question.explanation} className="mt-2 block whitespace-pre-wrap text-sm leading-6 text-slate-600" />}{question.explanation_image_url && <img src={question.explanation_image_url} alt={question.metadata?.explanation_illustration?.alt || 'Gambar pembahasan soal'} className="mt-4 max-h-96 w-full rounded-xl border border-slate-200 bg-white object-contain" />}</div>}

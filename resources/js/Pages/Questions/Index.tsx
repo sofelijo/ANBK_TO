@@ -201,31 +201,37 @@ export default function Index({ questions, subjects, teachers, filters }: Props)
                         placeholder="Cari #ID, judul, stimulus, atau pertanyaan"
                         className="min-w-0 flex-1 rounded-lg border-slate-300 text-sm focus:border-emerald-500 focus:ring-emerald-500"
                     />
-                    <select value={subjectId} onChange={(event) => setSubjectId(event.target.value)} className="rounded-lg border-slate-300 text-sm focus:border-emerald-500 focus:ring-emerald-500">
-                        <option value="">Semua mata pelajaran</option>
-                        {subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.code} · {subject.name}</option>)}
+                    <label className="min-w-0 text-xs font-semibold text-slate-600">Mata pelajaran
+                    <select value={subjectId} onChange={(event) => setSubjectId(event.target.value)} className="mt-1 block w-full rounded-lg border-slate-300 text-sm focus:border-emerald-500 focus:ring-emerald-500">
+                        <option value="">Semua</option>
+                        {subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.name}</option>)}
                     </select>
+                    </label>
+                    <label className="min-w-0 text-xs font-semibold text-slate-600">Status soal
                     <select
                         value={status}
                         onChange={(event) => setStatus(event.target.value)}
-                        className="rounded-lg border-slate-300 text-sm focus:border-emerald-500 focus:ring-emerald-500"
+                        className="mt-1 block w-full rounded-lg border-slate-300 text-sm focus:border-emerald-500 focus:ring-emerald-500"
                     >
-                        <option value="">Semua status aktif</option>
+                        <option value="">Semua aktif</option>
                         <option value="draft">Draft</option>
                         <option value="review">Menunggu verifikasi</option>
                         <option value="published">Terbit</option>
                         <option value="archived">Arsip</option>
                     </select>
+                    </label>
+                    <label className="min-w-0 text-xs font-semibold text-slate-600">Guru pembuat
                     <select
                         aria-label="Guru pembuat soal"
                         value={authorId}
                         onChange={(event) => setAuthorId(event.target.value)}
-                        className="min-w-0 rounded-lg border-slate-300 text-sm focus:border-emerald-500 focus:ring-emerald-500 sm:max-w-xs"
+                        className="mt-1 block w-full min-w-0 rounded-lg border-slate-300 text-sm focus:border-emerald-500 focus:ring-emerald-500 sm:max-w-xs"
                     >
-                        <option value="">Semua guru pembuat soal</option>
+                        <option value="">Semua guru</option>
                         {teachers.map((teacher) => <option key={teacher.id} value={teacher.id}>{teacher.name}</option>)}
                     </select>
-                    <button className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white">Terapkan</button>
+                    </label>
+                    <button className="self-end rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white">Terapkan</button>
                 </form>
 
                 <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
@@ -264,8 +270,8 @@ export default function Index({ questions, subjects, teachers, filters }: Props)
                                                         {question.story_generation.result_payload.title}
                                                     </h2>
                                                 )}
-                                                <p className="mt-2 line-clamp-2 whitespace-pre-line rounded-lg border-l-2 border-indigo-500 bg-indigo-50/80 px-3 py-2 text-sm font-medium leading-6 sm:line-clamp-3 sm:border-l-4 sm:px-4 sm:py-3 sm:text-base sm:leading-relaxed text-slate-900 transition group-hover:bg-indigo-50">
-                                                    {stimulusTextExcerpt(question.stimulus || question.story_generation?.result_payload?.story || '') || 'Stimulus belum tersedia.'}
+                                                <p className="mt-2 whitespace-pre-line rounded-lg border-l-2 border-indigo-500 bg-indigo-50/80 px-3 py-2 text-sm font-medium leading-6 sm:border-l-4 sm:px-4 sm:py-3 sm:text-base sm:leading-relaxed text-slate-900 transition group-hover:bg-indigo-50">
+                                                    <span className="line-clamp-2 sm:line-clamp-3">{stimulusTextExcerpt(question.stimulus || question.story_generation?.result_payload?.story || '') || 'Stimulus belum tersedia.'}</span>
                                                 </p>
                                                 {question.story_generation?.request_payload.theme && (
                                                     <p className="mt-1 line-clamp-1 text-sm text-slate-600">Tema: {question.story_generation.request_payload.theme}</p>
@@ -301,8 +307,8 @@ export default function Index({ questions, subjects, teachers, filters }: Props)
                                                 {question.title && question.title !== question.prompt && (
                                                     <p className="mt-2 line-clamp-1 text-xs font-medium text-slate-500">{question.title}</p>
                                                 )}
-                                                <h2 className="mt-1 line-clamp-2 rounded-lg border-l-2 border-emerald-500 bg-emerald-50/70 px-3 py-2 text-sm font-bold leading-6 text-slate-900 transition group-hover:bg-emerald-50 sm:line-clamp-none sm:border-l-4 sm:px-4 sm:py-3 sm:text-lg sm:leading-relaxed">
-                                                    <FormattedText text={question.prompt} />
+                                                <h2 className="mt-1 rounded-lg border-l-2 border-emerald-500 bg-emerald-50/70 px-3 py-2 text-sm font-bold leading-6 text-slate-900 transition group-hover:bg-emerald-50 sm:border-l-4 sm:px-4 sm:py-3 sm:text-lg sm:leading-relaxed">
+                                                    <span className="line-clamp-2 sm:line-clamp-none"><FormattedText text={question.prompt} /></span>
                                                 </h2>
 
                                                 <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">

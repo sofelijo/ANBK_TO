@@ -1,3 +1,4 @@
+import useStudentPresence from '@/Hooks/useStudentPresence';
 import { AnswerQueue, AnswerSaveError, type AnswerResponse } from '@/Lib/AnswerQueue';
 import { submitWithRetry, type SubmissionReceipt } from '@/Lib/SubmitAttempt';
 import Processing from './Processing';
@@ -91,6 +92,7 @@ const storedHighContrast = (): boolean => {
 };
 
 export default function Show({ attempt, preview = false, timedPreview = false, previewSubmitUrl, previewSaveUrl, onClosePreview }: { attempt: Attempt; preview?: boolean; timedPreview?: boolean; previewSubmitUrl?: string; previewSaveUrl?: string; onClosePreview?: () => void }) {
+    useStudentPresence(preview ? undefined : attempt.public_id, !preview);
     const closePreview = () => onClosePreview ? onClosePreview() : window.close();
     const storageKey = `toa-attempt-${attempt.public_id}`;
     const legacyStorageKey = `tka-attempt-${attempt.public_id}`;

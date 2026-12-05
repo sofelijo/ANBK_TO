@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Enums\AssessmentStatus;
+use App\Enums\AttemptStatus;
 use App\Enums\UserRole;
 use App\Models\AssessmentSchedule;
 use App\Models\School;
@@ -13,6 +14,7 @@ use App\Services\SchoolStudentImport;
 use App\Services\SchoolStudentProvisioner;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -59,12 +61,24 @@ class SchoolStudentController extends Controller
                 'attempts',
                 'attempts as completed_attempts_count' => fn ($query) => $query->where('status', 'submitted'),
             ])
-            ->with(['school:id,name,npsn', 'loginSchedule.assessment:id,title,grade_level'])
+            ->with(['school:id,name,npsn', 'loginSchedule.assessment:id,title,grade_level',
+                'attempts' => fn ($query) => $query->where('status', AttemptStatus::InProgress)->with('assessment:id,title,duration_minutes'),
+            ])
             ->orderBy('grade_level')
             ->orderBy('name')
             ->paginate(25)
-            ->withQueryString()
-            ->through(fn (User $student): array => [
+            ->withQueryString();
+        $presenceByStudent = Cache::many($students->getCollection()->map(fn (User $student) => 'student-presence:'.$student->id)->all());
+        $students->through(function (User $student) use ($presenceByStudent): array {
+            $presence = $presenceByStudent['student-presence:'.$student->id] ?? null;
+            $online = $student->is_active && $presence
+                && $presence['version'] === (int) $student->student_session_version
+                && $presence['seen_at'] > now()->subMinutes(2)->timestamp;
+            $working = $online ? $student->attempts->first(fn ($attempt) => $attempt->public_id === $presence['attempt_id'] && ! $attempt->isExpired()) : null;
+
+            return [
+                'is_online' => (bool) $online,
+                'working_on' => $working?->assessment->title,
                 'id' => $student->id,
                 'name' => $student->name,
                 'nisn' => $student->student_identifier,
@@ -80,7 +94,8 @@ class SchoolStudentController extends Controller
                 'login_schedule_label' => $student->loginSchedule ? $this->loginScheduleLabel($student->loginSchedule) : null,
                 'registered_at' => $student->created_at,
                 'school' => $student->school?->only(['id', 'name', 'npsn']),
-            ]);
+            ];
+        });
 
         return Inertia::render('Schools/Students/Index', [
             'school' => $school ? [...$school->only(['id', 'name', 'npsn']), 'grade_level' => $school->studentGradeLevel()] : null,

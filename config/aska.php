@@ -20,5 +20,10 @@ return [
             'name' => 'KB PAUD AL FAUZANIYYAH', 'level' => 'KB',
             'source' => 'https://referensi.data.kemendikdasmen.go.id/pendidikan/paud/016104/3',
         ],
+        // Verified against the official education reference on 2026-12-05.
+        '69857208' => [
+            'name' => 'KB AL ISTIQOMAH', 'level' => 'KB',
+            'source' => 'https://referensi.data.kemendikdasmen.go.id/pendidikan/npsn/69857208',
+        ],
     ],
 ];

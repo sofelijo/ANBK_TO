@@ -205,6 +205,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
 
     Route::middleware('role:student')->group(function () {
+        Route::post('/student/presence', \App\Http\Controllers\StudentPresenceController::class)->middleware('throttle:6,1')->name('student.presence');
         Route::get('/assessments/{assessment}/prepare', [AttemptController::class, 'prepare'])->name('attempts.prepare');
         Route::get('/chat', [StudentChatController::class, 'show'])->name('student-chat.show');
         Route::post('/chat/messages', [StudentChatController::class, 'store'])->middleware('throttle:20,1')->name('student-chat.messages.store');

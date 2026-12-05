@@ -1,3 +1,4 @@
+import MatrixAnswerPreview from '@/Components/MatrixAnswerPreview';
 import QuestionStimulus, { QuestionStimulusData } from '@/Components/QuestionStimulus';
 import InlineQuestionEditor, { InlineEditableQuestion } from '@/Components/InlineQuestionEditor';
 import FormattedText from '@/Components/FormattedText';
@@ -1087,9 +1088,7 @@ export default function StoryShow({
                                     {storyMode && !manualBundle && <QuestionStimulus question={{ ...question, stimulus: undefined }} className="mt-5" />}
 
                                     {question.type === 'category_matrix' && question.metadata?.matrix_columns && question.metadata?.matrix_rows ? (
-                                        <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200">
-                                            <table className="w-full min-w-[520px] text-sm"><thead className="bg-slate-100"><tr><th className="p-3 text-left">Pernyataan</th>{question.metadata.matrix_columns.map((column) => <th key={column.id} className="p-3 text-center">{column.label}</th>)}</tr></thead><tbody>{question.metadata.matrix_rows.map((row, index) => <tr key={row.id} className="border-t border-slate-200"><td className="p-3">{question.competency.subject?.code === 'BIND' && <span className="mr-2 font-semibold">{index + 1}.</span>}<FormattedText text={row.statement} />{question.matrix_row_image_urls?.[row.id] && <img src={question.matrix_row_image_urls[row.id]} alt={row.illustration?.alt || "Gambar pernyataan"} className="mt-2 max-h-48 rounded-lg object-contain" />}</td>{question.metadata?.matrix_columns?.map((column) => <td key={column.id} className="p-3 text-center">{row.correct_column_id === column.id ? '✓' : '○'}</td>)}</tr>)}</tbody></table>
-                                        </div>
+                                        <MatrixAnswerPreview columns={question.metadata.matrix_columns} rows={question.metadata.matrix_rows} imageUrls={question.matrix_row_image_urls} numbered={question.competency.subject?.code === 'BIND'} />
                                     ) : question.type === 'matching' && question.metadata?.matching_pairs ? (
                                         <div className="mt-4 overflow-hidden rounded-xl border border-slate-200">
                                             {question.metadata.matching_pairs.map((pair) => (

@@ -425,6 +425,16 @@ curl -fsS https://toa.sekolah.id/up
 
 `queue` dan `scheduler` ikut dibuat ulang menggunakan image terbaru. Jangan menjalankan `migrate:fresh`, `db:wipe`, atau `--seed` pada production.
 
+### Direktori analisis SD dari ASKA
+
+Setelah instalasi pertama, isi snapshot direktori agar halaman Analisis Sekolah SD dapat menampilkan daftar sekolah:
+
+```bash
+docker compose exec --user www-data app php artisan schools:sync-aska-directory
+```
+
+Jalankan sebagai `www-data` agar snapshot dapat dibaca aplikasi web. Snapshot disimpan di volume storage dan dipertahankan pada deployment berikutnya. Sinkronisasi membaca seluruh cabang NPSN; kegagalan sementara dicoba ulang dan snapshot sebelumnya tetap dipakai jika pembaruan tidak selesai.
+
 ### Queue
 
 Pembuatan variasi soal, soal cerita, chatbot, ringkasan hasil, dan proses AI lain membutuhkan container `queue`.

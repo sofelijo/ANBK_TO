@@ -176,7 +176,8 @@ class SchoolFollowUpTest extends TestCase
     {
         Storage::fake('local');
         $this->actingAs(User::factory()->create(['role' => UserRole::Admin]))->get(route('admin.school-follow-up.index'))
-            ->assertOk()->assertInertia(fn (Assert $page) => $page->where('directory.available', false)->has('schools.data', 0));
+            ->assertOk()->assertInertia(fn (Assert $page) => $page->where('directory.available', false)->has('schools.data', 0)
+            ->where('schools.links.0.label', '&laquo; Sebelumnya'));
     }
 
     public function test_complete_sd_directory_is_read_beyond_autocomplete_limit_and_demo_is_excluded(): void
@@ -203,9 +204,32 @@ class SchoolFollowUpTest extends TestCase
         $this->assertTrue(app(AskaSchoolDirectory::class)->snapshot()['available']);
     }
 
+    public function test_directory_retries_a_temporary_source_failure_before_saving_complete_data(): void
+    {
+        Storage::fake('local');
+        $calls = 0;
+        Http::fake(function ($request) use (&$calls) {
+            parse_str(parse_url($request->url(), PHP_URL_QUERY), $query);
+            if ($query['q'] !== '2__') {
+                return Http::response([]);
+            }
+            if (++$calls === 1) {
+                return Http::response([], 503);
+            }
+
+            return Http::response([['id' => 1, 'npsn' => '20100001', 'name' => 'SD TOA', 'jenjang' => 'SD', 'kecamatan' => 'KOJA']]);
+        });
+
+        $snapshot = app(AskaSchoolDirectory::class)->sync();
+        $this->assertSame(2, $calls);
+        $this->assertCount(1, $snapshot['schools']);
+        $this->assertTrue(app(AskaSchoolDirectory::class)->snapshot()['available']);
+    }
+
     public function test_verified_paud_records_are_excluded_even_when_aska_labels_them_sd_in_cached_data(): void
     {
         Storage::fake('local');
+        $this->assertSame('KB', config('aska.education_level_corrections.69857208.level'));
         $sources = [['source_id' => 1, 'npsn' => '20100001', 'name' => 'SD TOA', 'subdistrict' => 'KOJA', 'jenjang' => 'SD']];
         foreach (config('aska.education_level_corrections') as $npsn => $correction) {
             $sources[] = ['source_id' => count($sources) + 1, 'npsn' => (string) $npsn, 'name' => $correction['name'], 'jenjang' => 'SD', 'subdistrict' => 'KOJA'];
@@ -215,7 +239,7 @@ class SchoolFollowUpTest extends TestCase
         $this->assertSame(['20100001'], array_column($directory->snapshot()['schools'], 'npsn'));
         $this->actingAs(User::factory()->create(['role' => UserRole::Admin]))->get(route('admin.school-follow-up.index'))
             ->assertOk()->assertInertia(fn (Assert $page) => $page->where('schools.total', 1)
-            ->where('directory.school_count', 1)->has('directory.education_level_corrections', 3));
+            ->where('directory.school_count', 1)->has('directory.education_level_corrections', 4));
     }
 
     public function test_failed_refresh_preserves_complete_previous_directory(): void

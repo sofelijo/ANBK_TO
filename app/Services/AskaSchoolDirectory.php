@@ -6,6 +6,7 @@ use Illuminate\Http\Client\Pool;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use RuntimeException;
@@ -57,12 +58,17 @@ class AskaSchoolDirectory
             // prefix branches with at most five concurrent requests, then split
             // only full branches. Underscores satisfy its three-character minimum.
             $responses = Http::pool(fn (Pool $pool) => array_map(fn ($prefix) => $pool->as($prefix)
-                ->acceptJson()->connectTimeout(2)->timeout(5)->withoutRedirecting()
+                ->acceptJson()->connectTimeout(5)->timeout(15)->retry(3, 500, throw: false)->withoutRedirecting()
                 ->get($url, ['q' => str_pad($prefix, 3, '_')]), $batch), concurrency: 5);
             foreach ($batch as $prefix) {
                 $response = $responses[$prefix] ?? null;
                 if (! $response instanceof Response || ! $response->successful()
                     || ! is_array($rows = $response->json()) || ! array_is_list($rows)) {
+                    Log::warning('ASKA school directory request failed.', [
+                        'prefix' => $prefix,
+                        'status' => $response instanceof Response ? $response->status() : null,
+                        'error' => $response instanceof Throwable ? $response::class : null,
+                    ]);
                     throw new RuntimeException('Direktori ASKA sedang tidak tersedia. Data sebelumnya tetap dipakai.');
                 }
                 $matching = 0;

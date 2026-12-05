@@ -234,31 +234,31 @@ function RegionalDashboard({
             )}
 
             <section id="school-analysis" className="scroll-mt-20 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-                <div className="border-b border-slate-200 p-5 sm:p-6">
+                <div className="border-b border-slate-200 p-3 sm:p-6">
                     <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
                         <div>
                             <h2 className="text-lg font-bold text-slate-900">Analisis per sekolah</h2>
                             <p className="mt-1 text-sm text-slate-500">Urutkan sekolah yang perlu ditindaklanjuti atau cari berdasarkan nama dan NPSN.</p>
                         </div>
-                        <div className="grid gap-3 sm:grid-cols-3">
+                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                             <label className="text-xs font-semibold text-slate-600">
                                 Kecamatan
-                                <select value={subdistrict} onChange={(event) => { setSubdistrict(event.target.value); setSchoolLimit(10); }} className="mt-1 block w-full rounded-lg border-slate-300 text-sm">
-                                    <option value="all">Semua kecamatan</option>
+                                <select value={subdistrict} onChange={(event) => { setSubdistrict(event.target.value); setSchoolLimit(10); }} className="mt-1 block min-h-11 w-full min-w-0 rounded-lg border-slate-300 text-sm">
+                                    <option value="all">Semua</option>
                                     {districts.map((district) => <option key={district.name} value={district.name}>{district.name}</option>)}
                                 </select>
                             </label>
                             <label className="text-xs font-semibold text-slate-600">
                                 Urutkan
-                                <select value={sort} onChange={(event) => { setSort(event.target.value); setSchoolLimit(10); }} className="mt-1 block w-full rounded-lg border-slate-300 text-sm">
+                                <select value={sort} onChange={(event) => { setSort(event.target.value); setSchoolLimit(10); }} className="mt-1 block min-h-11 w-full min-w-0 rounded-lg border-slate-300 text-sm">
                                     <option value="attention">Perlu perhatian</option>
                                     <option value="score">Nilai tertinggi</option>
                                     <option value="name">Nama sekolah</option>
                                 </select>
                             </label>
-                            <label className="text-xs font-semibold text-slate-600">
+                            <label className="col-span-2 text-xs font-semibold text-slate-600 sm:col-span-1">
                                 Cari sekolah
-                                <input value={search} onChange={(event) => { setSearch(event.target.value); setSchoolLimit(10); }} placeholder="Nama / NPSN" className="mt-1 block w-full rounded-lg border-slate-300 text-sm" />
+                                <input value={search} onChange={(event) => { setSearch(event.target.value); setSchoolLimit(10); }} placeholder="Nama / NPSN" className="mt-1 block min-h-11 w-full min-w-0 rounded-lg border-slate-300 text-sm" />
                             </label>
                         </div>
                     </div>
