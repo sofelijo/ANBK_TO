@@ -53,6 +53,7 @@ class ManualRefreshCache
 
     public static function forgetMonitoring(int $schoolId, int $assessmentId): void
     {
+        Cache::forget("monitoring:overview:v1:{$schoolId}");
         Cache::forget("monitoring:matrix:v1:{$schoolId}:{$assessmentId}");
         Cache::forget("monitoring:analysis:v1:{$schoolId}:{$assessmentId}");
     }

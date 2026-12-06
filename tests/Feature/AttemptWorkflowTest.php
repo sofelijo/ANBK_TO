@@ -185,10 +185,10 @@ class AttemptWorkflowTest extends TestCase
                 'created_at' => $receipt->copy()->addSeconds($seconds), 'updated_at' => now(),
             ]);
         }
-        Cache::forget('grading.wait-estimate.v2');
+        Cache::forget(GradingWaitEstimate::CACHE_KEY);
         $this->assertSame(21, $estimator->seconds());
         $this->travel(2)->hours();
-        Cache::forget('grading.wait-estimate.v2');
+        Cache::forget(GradingWaitEstimate::CACHE_KEY);
         $this->assertNull($estimator->seconds());
     }
 

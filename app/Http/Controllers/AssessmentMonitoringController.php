@@ -16,6 +16,7 @@ use App\Services\QuestionScorer;
 use App\Services\QuestionSnapshotService;
 use App\Services\StudentQuestionPresenter;
 use App\Services\SubAdminContentAccess;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Relations\Pivot;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -48,33 +49,18 @@ class AssessmentMonitoringController extends Controller
         $schoolId = $selectedSchool?->id;
         $schoolNpsn = (string) ($selectedSchool?->npsn ?? '');
 
-        $assessments = $schoolId ? Assessment::query()
-            ->where(function ($query) use ($schoolId, $schoolNpsn): void {
-                $query->whereHas('schedules', fn ($schedules) => $schedules->where('school_npsn', $schoolNpsn))
-                    ->orWhereHas('attempts.student', fn ($students) => $students->where('school_id', $schoolId));
-            })
-            ->withCount([
-                'attempts as school_attempts_count' => fn ($attempts) => $attempts
-                    ->whereHas('student', fn ($students) => $students->where('school_id', $schoolId)),
-                'attempts as school_in_progress_count' => fn ($attempts) => $attempts
-                    ->where('status', AttemptStatus::InProgress)
-                    ->whereHas('student', fn ($students) => $students->where('school_id', $schoolId)),
-            ])
-            ->with(['schedules' => fn ($schedules) => $schedules
-                ->where('school_npsn', $schoolNpsn)
-                ->latest('starts_at')])
-            ->latest('updated_at')
-            ->get(['id', 'title', 'grade_level', 'duration_minutes', 'settings'])
-            : collect();
-
+        $assessments = collect($schoolId
+            ? app(ManualRefreshCache::class)->get("monitoring:overview:v1:{$schoolId}", 120,
+                fn (): array => ['assessments' => $this->schoolAssessments($schoolId, $schoolNpsn)], $schoolNpsn)['assessments']
+            : []);
         $selectedAssessmentId = $request->integer('assessment_id');
         if (! $assessments->contains('id', $selectedAssessmentId)) {
-            $selectedAssessmentId = $assessments
-                ->first(fn (Assessment $assessment): bool => $assessment->schedules->contains(
-                    fn ($schedule): bool => $schedule->starts_at->lte(now()) && $schedule->ends_at->gt(now()),
-                ))?->id
-                ?? $assessments->firstWhere('school_in_progress_count', '>', 0)?->id
-                ?? $assessments->first()?->id;
+            $selectedAssessmentId = data_get($assessments->first(fn (array $assessment): bool => collect($assessment['schedules'])->contains(
+                fn (array $schedule): bool => CarbonImmutable::parse($schedule['starts_at'])->lte(now())
+                    && CarbonImmutable::parse($schedule['ends_at'])->gt(now()),
+            )), 'id')
+                ?? data_get($assessments->firstWhere('in_progress_count', '>', 0), 'id')
+                ?? data_get($assessments->first(), 'id');
         }
 
         $contentLocked = app(SubAdminContentAccess::class)->restricted()
@@ -87,15 +73,7 @@ class AssessmentMonitoringController extends Controller
             'schools' => $schools,
             'selectedSchoolId' => $schoolId,
             'selectedSchool' => $selectedSchool?->only(['id', 'name', 'npsn']),
-            'assessments' => $assessments->map(fn (Assessment $assessment): array => [
-                'id' => $assessment->id,
-                'title' => $assessment->title,
-                'grade_level' => $assessment->grade_level,
-                'duration_minutes' => $assessment->duration_minutes,
-                'attempts_count' => $assessment->school_attempts_count,
-                'in_progress_count' => $assessment->school_in_progress_count,
-                'schedule' => $assessment->schedules->first()?->only(['starts_at', 'ends_at', 'session_number']),
-            ]),
+            'assessments' => $assessments->map(fn (array $assessment): array => collect($assessment)->except('schedules')->all()),
             'selectedAssessmentId' => $selectedAssessmentId,
             'monitor' => $selectedAssessmentId && ! $contentLocked
                 ? app(ManualRefreshCache::class)->get("monitoring:matrix:v1:{$schoolId}:{$selectedAssessmentId}", 120,
@@ -106,6 +84,33 @@ class AssessmentMonitoringController extends Controller
                     fn (): array => $this->aiAnalysis($selectedAssessmentId, $schoolId, $analysisData))
                 : null,
         ]);
+    }
+
+    private function schoolAssessments(int $schoolId, string $schoolNpsn): array
+    {
+        return Assessment::query()
+            ->where(function ($query) use ($schoolId, $schoolNpsn): void {
+                $query->whereHas('schedules', fn ($schedules) => $schedules->where('school_npsn', $schoolNpsn))
+                    ->orWhereHas('attempts.student', fn ($students) => $students->where('school_id', $schoolId));
+            })
+            ->withCount([
+                'attempts as school_attempts_count' => fn ($attempts) => $attempts
+                    ->whereHas('student', fn ($students) => $students->where('school_id', $schoolId)),
+                'attempts as school_in_progress_count' => fn ($attempts) => $attempts
+                    ->where('status', AttemptStatus::InProgress)
+                    ->whereHas('student', fn ($students) => $students->where('school_id', $schoolId)),
+            ])
+            ->with(['schedules' => fn ($schedules) => $schedules->where('school_npsn', $schoolNpsn)->latest('starts_at')])
+            ->latest('updated_at')->get(['id', 'title', 'grade_level', 'duration_minutes'])
+            ->map(fn (Assessment $assessment): array => [
+                'id' => $assessment->id, 'title' => $assessment->title,
+                'grade_level' => $assessment->grade_level, 'duration_minutes' => $assessment->duration_minutes,
+                'attempts_count' => $assessment->school_attempts_count,
+                'in_progress_count' => $assessment->school_in_progress_count,
+                'schedule' => $assessment->schedules->first()?->only(['starts_at', 'ends_at', 'session_number']),
+                // Keep every school schedule for choosing the currently active package at request time.
+                'schedules' => $assessment->schedules->map(fn ($schedule): array => $schedule->only(['starts_at', 'ends_at']))->all(),
+            ])->all();
     }
 
     private function aiAnalysis(

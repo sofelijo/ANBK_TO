@@ -26,6 +26,7 @@ use App\Services\AI\AiResponse;
 use App\Services\QuestionSnapshotService;
 use App\Services\StudentChatService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
@@ -353,6 +354,61 @@ class AssessmentMonitoringWorkflowTest extends TestCase
             $this->get($url)->assertOk();
         }
         $this->get($url)->assertStatus(429)->assertHeader('Retry-After');
+    }
+
+    public function test_monitoring_overview_reuses_counts_for_other_operators_and_refreshes_after_two_minutes(): void
+    {
+        [$operator, $student, $secondStudent, , $assessment, $question] = $this->scenario();
+        $attempt = $this->attempt($assessment, $student, $question);
+        $url = route('monitoring.index', ['assessment_id' => $assessment->id]);
+        $this->actingAs($operator)->get($url)->assertInertia(fn (Assert $page) => $page
+            ->where('assessments.0.attempts_count', 1)->where('assessments.0.in_progress_count', 1));
+        $attempt->update(['status' => AttemptStatus::Submitted]);
+        $this->attempt($assessment, $secondStudent, $question);
+        $secondOperator = User::factory()->create(['role' => UserRole::Operator, 'school_id' => $operator->school_id]);
+        DB::enableQueryLog();
+        $this->actingAs($secondOperator)->get($url)->assertInertia(fn (Assert $page) => $page
+            ->where('assessments.0.attempts_count', 1)->where('assessments.0.in_progress_count', 1));
+        $queries = collect(DB::getQueryLog());
+        DB::disableQueryLog();
+        $this->assertFalse($queries->contains(fn (array $query): bool => str_contains($query['query'], 'from "attempts"')
+            || str_contains($query['query'], 'from "assessment_schedules"')));
+        $this->travel(121)->seconds();
+        $this->get($url)->assertInertia(fn (Assert $page) => $page
+            ->where('assessments.0.attempts_count', 2)->where('assessments.0.in_progress_count', 1));
+    }
+
+    public function test_overview_chooses_the_current_session_when_the_clock_crosses_a_schedule_boundary(): void
+    {
+        [$operator, , , , $first] = $this->scenario();
+        $this->travelTo(now()->startOfMinute());
+        $second = $first->replicate();
+        $second->title = 'Paket TOA sesi berikutnya';
+        $second->save();
+        foreach ([$first, $second] as $index => $assessment) {
+            $assessment->schedules()->create(['school_npsn' => $operator->school->npsn, 'scheduled_date' => now()->toDateString(),
+                'session_number' => $index + 1, 'student_count' => 30, 'created_by' => $operator->id,
+                'starts_at' => $index ? now()->addMinute() : now()->subMinute(),
+                'ends_at' => $index ? now()->addHour() : now()->addMinute()]);
+        }
+        $this->actingAs($operator)->get(route('monitoring.index'))->assertInertia(fn (Assert $page) => $page
+            ->where('selectedAssessmentId', $first->id));
+        $cachedAt = Cache::get("monitoring:overview:v1:{$operator->school_id}")['checked_at'];
+        $this->travel(61)->seconds();
+        $this->get(route('monitoring.index'))->assertInertia(fn (Assert $page) => $page->where('selectedAssessmentId', $second->id));
+        $this->assertSame($cachedAt, Cache::get("monitoring:overview:v1:{$operator->school_id}")['checked_at']);
+    }
+
+    public function test_deleting_attempts_invalidates_the_cached_overview_immediately(): void
+    {
+        [$operator, $student, , , $assessment, $question] = $this->scenario();
+        $attempt = $this->attempt($assessment, $student, $question);
+        $admin = User::where('role', UserRole::Admin)->firstOrFail();
+        $url = route('monitoring.index', ['assessment_id' => $assessment->id, 'school_id' => $operator->school_id]);
+        $this->actingAs($admin)->get($url)->assertInertia(fn (Assert $page) => $page->where('assessments.0.attempts_count', 1));
+        $this->delete(route('admin.attempts.destroy', $assessment), ['school_id' => $operator->school_id,
+            'attempt_ids' => [$attempt->id], 'confirmation' => 'HAPUS'])->assertSessionHasNoErrors();
+        $this->get($url)->assertInertia(fn (Assert $page) => $page->has('assessments', 0)->where('monitor', null));
     }
 
     private function scenario(): array

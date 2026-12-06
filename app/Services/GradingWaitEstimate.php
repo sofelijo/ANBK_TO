@@ -3,14 +3,15 @@
 namespace App\Services;
 
 use Carbon\CarbonImmutable;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 class GradingWaitEstimate
 {
+    public const CACHE_KEY = 'grading.wait-estimate.v3';
+
     public function seconds(): ?int
     {
-        $estimate = Cache::remember('grading.wait-estimate.v2', 30, function (): array {
+        $estimate = app(ManualRefreshCache::class)->get(self::CACHE_KEY, 30, function (): array {
             // Result timestamps survive subsequent AI-summary updates to the attempt.
             $samples = DB::table('attempts')
                 ->join('competency_results', 'competency_results.attempt_id', '=', 'attempts.id')

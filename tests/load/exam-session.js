@@ -1,4 +1,5 @@
 import http from 'k6/http';
+import { resultAccessState, nextResultPollSeconds } from './workload-policy.mjs';
 import { check, randomSeed, sleep } from 'k6';
 import { Rate, Counter, Trend } from 'k6/metrics';
 
@@ -10,6 +11,11 @@ const integrity = new Rate('answer_integrity');
 const startedParticipants = new Counter('participants_started');
 const submittedParticipants = new Counter('participants_submitted');
 const gradingSuccess = new Rate('grading_success');
+const admissionSuccess = new Rate('result_admission_success');
+const resultPageSuccess = new Rate('result_page_success');
+const admittedParticipants = new Counter('participants_result_admitted');
+const resultPages = new Counter('result_pages_loaded');
+const admissionWait = new Trend('result_admission_wait_ms', true);
 const gradingWait = new Trend('grading_wait_ms', true);
 const authenticatedParticipants = new Counter('participants_authenticated');
 const queuedParticipants = new Counter('participants_queued');
@@ -22,6 +28,8 @@ export const options = {
         workflow_success: ['rate>0.99'],
         answer_integrity: ['rate==1'],
         grading_success: ['rate==1'],
+        result_admission_success: ['rate==1'],
+        result_page_success: ['rate==1'],
         'http_req_duration{step:autosave}': ['p(95)<1000'],
         'http_req_duration{step:login}': ['p(95)<2000'],
         'http_req_duration{step:start}': ['p(95)<2000'],
@@ -141,16 +149,25 @@ export default function () {
     correctness.add(ok);
     if (!received) { gradingSuccess.add(false); return; }
     const acceptedAt = Date.now();
-    const deadline = acceptedAt + Number(__ENV.GRADING_WAIT_SECONDS || 180) * 1000;
+    const deadline = acceptedAt + Number(__ENV.RESULT_WAIT_SECONDS || __ENV.GRADING_WAIT_SECONDS || 600) * 1000;
     let graded = jsonReceipt ? receipt.status === 'submitted' : result.component === 'Attempts/Result';
-    for (let poll = 0; !graded && Date.now() < deadline; poll++) {
-        sleep(jsonReceipt ? Math.min(60, 10 + Math.floor(poll / 3) * 5) + Math.random() * 5 : Math.min(60, 10 + poll * 2) + Math.random() * 10);
+    let gradeSeenAt = graded ? acceptedAt : null, admitted = false, payload = {};
+    if (graded) gradingWait.add(0);
+    for (let poll = 0; !admitted && Date.now() < deadline; poll++) {
+        sleep(Math.min(nextResultPollSeconds(payload, poll), Math.max(0, (deadline - Date.now()) / 1000)));
+        if (Date.now() >= deadline) break;
         const status = http.get(`${base}/attempts/${attempt.public_id}/grading-status`, { headers, tags: { step: 'grading-status' } });
-        graded = status.status === 200 && status.json('status') === 'submitted';
+        try { payload = status.status === 200 ? status.json() : {}; } catch { payload = {}; }
+        const state = resultAccessState(payload);
+        if (state.graded && !graded) { graded = true; gradeSeenAt = Date.now(); gradingWait.add(gradeSeenAt - acceptedAt); }
+        admitted = state.admitted;
     }
     gradingSuccess.add(graded);
-    if (graded) {
-        gradingWait.add(Date.now() - acceptedAt);
-        if (jsonReceipt || result.component !== 'Attempts/Result') valid(http.get(`${base}/attempts/${attempt.public_id}/result`, { headers: navigation, tags: { step: 'result' } }), 'Attempts/Result');
-    }
+    admissionSuccess.add(admitted);
+    if (admitted) {
+        admittedParticipants.add(1); admissionWait.add(Date.now() - gradeSeenAt);
+        const opened = valid(http.get(`${base}/attempts/${attempt.public_id}/result`, { headers: navigation, tags: { step: 'result' } }), 'Attempts/Result');
+        const lightweight = !!opened && opened.props.summaryOnly === true && opened.props.questionReviews?.length === 0;
+        resultPageSuccess.add(lightweight); if (lightweight) resultPages.add(1);
+    } else resultPageSuccess.add(false);
 }
