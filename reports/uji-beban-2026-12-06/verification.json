@@ -1,0 +1,11 @@
+{
+  "data_consistency": "passed",
+  "javascript_syntax": "passed",
+  "scenario_switch": "passed",
+  "scale_switch": "passed",
+  "timeline_slider": "passed",
+  "criteria_rows": 10,
+  "http_page": 200,
+  "http_data": 200,
+  "browser_visual_inspection": "unavailable"
+}

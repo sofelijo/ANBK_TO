@@ -46,7 +46,7 @@ class AttemptWorkflowTest extends TestCase
         $this->post(route('attempts.submit', $attempt->public_id));
         $end = now()->addHours(2);
         $assessment->update(['settings' => ['type' => 'together'], 'ends_at' => $end]);
-        $url = route('attempts.result', $attempt->public_id);
+        $url = route('attempts.result.details', $attempt->public_id);
         $this->get($url)->assertOk()
             ->assertInertia(fn (Assert $page) => $page->where('reviewRelease.locked', true)
                 ->where('questionReviews', [])->where('attempt.recommendations', [])->missing('attempt.answers')
@@ -86,7 +86,7 @@ class AttemptWorkflowTest extends TestCase
         $end = now()->addMinutes(10);
         $assessment->update(['settings' => ['type' => 'together'], 'ends_at' => $end, 'duration_minutes' => 120]);
         $deadline = $attempt->started_at->copy()->addMinutes(120);
-        $url = route('attempts.result', $attempt->public_id);
+        $url = route('attempts.result.details', $attempt->public_id);
 
         $this->travelTo($end);
         $this->get($url)->assertInertia(fn (Assert $page) => $page
@@ -107,10 +107,10 @@ class AttemptWorkflowTest extends TestCase
         $attempt = Attempt::sole();
         $this->post(route('attempts.submit', $attempt->public_id));
         $assessment->update(['settings' => ['type' => 'together']]);
-        $this->get(route('attempts.result', $attempt->public_id))->assertInertia(fn (Assert $page) => $page
+        $this->get(route('attempts.result.details', $attempt->public_id))->assertInertia(fn (Assert $page) => $page
             ->where('reviewRelease.locked', true)->where('reviewRelease.release_at', null)->has('questionReviews', 0));
         $assessment->update(['settings' => ['type' => 'regular'], 'ends_at' => now()->addDay()]);
-        $this->get(route('attempts.result', $attempt->public_id))->assertInertia(fn (Assert $page) => $page
+        $this->get(route('attempts.result.details', $attempt->public_id))->assertInertia(fn (Assert $page) => $page
             ->where('reviewRelease.locked', false)->has('questionReviews', 2));
     }
 
@@ -152,7 +152,7 @@ class AttemptWorkflowTest extends TestCase
         $wrong->update(['is_correct' => true, 'content' => 'Isi bank berubah']);
         $correct->update(['is_correct' => false]);
         $this->post(route('attempts.submit', $attempt->public_id))->assertRedirect();
-        $review = json_decode(json_encode($this->get(route('attempts.result', $attempt->public_id))
+        $review = json_decode(json_encode($this->get(route('attempts.result.details', $attempt->public_id))
             ->viewData('page')['props']['questionReviews']), true);
         $this->assertSame(array_column($shown, 'id'), array_column($review, 'id'));
         foreach ($shown as $index => $entry) {
@@ -464,7 +464,7 @@ class AttemptWorkflowTest extends TestCase
         $this->assertSame(AttemptStatus::Processing, $attempt->status);
         $this->assertSame(1, $attempt->duration_seconds);
         Queue::assertPushed(GradeAttempt::class, fn ($job) => $job->queue === 'grading');
-        $this->get(route('attempts.result', $attempt->public_id))->assertOk()->assertInertia(fn (Assert $page) => $page
+        $this->get(route('attempts.result.details', $attempt->public_id))->assertOk()->assertInertia(fn (Assert $page) => $page
             ->component('Attempts/Processing')->where('attempt.received_at', $receivedAt));
         $this->getJson(route('attempts.grading-status', $attempt->public_id))->assertOk()->assertJsonPath('status', 'processing');
         $this->putJson(route('attempts.answers.update', [$attempt->public_id, $question]), ['text' => 'Perubahan terlambat'])->assertStatus(409);
@@ -772,7 +772,7 @@ class AttemptWorkflowTest extends TestCase
             ->assertRedirect(route('attempts.result', $attempt->public_id));
 
         $this->actingAs($student)
-            ->get(route('attempts.result', $attempt->public_id))
+            ->get(route('attempts.result.details', $attempt->public_id))
             ->assertInertia(fn (Assert $page) => $page
                 ->component('Attempts/Result')
                 ->where('questionReviews.0.prompt', 'Pilih jawaban yang tepat.')
@@ -1619,7 +1619,7 @@ class AttemptWorkflowTest extends TestCase
         Queue::assertPushed(GenerateAttemptSummary::class, fn ($job) => $job->attemptId === $attempt->id
             && $job->delay->greaterThan('2026-12-07 12:30:00+07:00'));
         $this->assertSame(0, AiGeneration::where('type', AiGenerationType::AttemptSummary)->count());
-        $this->get(route('attempts.result', $attempt->public_id))->assertOk();
+        $this->get(route('attempts.result.details', $attempt->public_id))->assertOk();
     }
 
     private function scenario(): array

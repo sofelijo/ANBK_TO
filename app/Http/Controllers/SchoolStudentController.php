@@ -12,10 +12,11 @@ use App\Notifications\ActionNotification;
 use App\Services\AuditLogger;
 use App\Services\SchoolStudentImport;
 use App\Services\SchoolStudentProvisioner;
+use App\Services\StudentPresenceSnapshots;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -32,6 +33,12 @@ class SchoolStudentController extends Controller
             'grade' => ['nullable', 'integer', Rule::in([6, 9, 12])],
             'status' => ['nullable', Rule::in(['active', 'inactive', 'pending'])],
             'school_id' => ['nullable', 'integer', Rule::exists('schools', 'id')],
+            'activity' => ['nullable', Rule::in(['online', 'offline', 'working'])],
+            'login_access' => ['nullable', Rule::in(['free', 'restricted'])],
+            'schedule_date' => ['nullable', 'date_format:Y-m-d'],
+            'session_number' => ['nullable', 'integer', Rule::in([1, 2, 3, 4])],
+            'login_history' => ['nullable', Rule::in(['logged_in', 'never'])],
+            'exam_progress' => ['nullable', Rule::in(['never', 'in_progress', 'processing', 'submitted'])],
         ]);
         $isAdmin = $request->user()->canReadAdminData();
         $school = $isAdmin
@@ -57,22 +64,37 @@ class SchoolStudentController extends Controller
                 };
             });
 
+        $filteredQuery
+            ->when($filters['login_access'] ?? null, fn ($query, string $access) => $query
+                ->where('student_login_restricted', $access === 'restricted'))
+            ->when(($filters['schedule_date'] ?? null) || ($filters['session_number'] ?? null), fn ($query) => $query
+                ->where('student_login_restricted', true)
+                ->whereHas('loginSchedule', fn ($schedule) => $schedule
+                    ->when($filters['schedule_date'] ?? null, fn ($schedule, string $date) => $schedule->whereDate('scheduled_date', $date))
+                    ->when($filters['session_number'] ?? null, fn ($schedule, int $session) => $schedule->where('session_number', $session))))
+            ->when($filters['login_history'] ?? null, fn ($query, string $history) => $history === 'never'
+                ? $query->whereNull('last_login_at') : $query->whereNotNull('last_login_at'))
+            ->when($filters['exam_progress'] ?? null, fn ($query, string $progress) => $progress === 'never'
+                ? $query->whereDoesntHave('attempts')
+                : $query->whereHas('attempts', fn ($attempt) => $attempt->where('status', AttemptStatus::from($progress))));
+        if ($activity = $filters['activity'] ?? null) {
+            $filteredQuery->whereIntegerInRaw('users.id', app(StudentPresenceSnapshots::class)->matchingIds($filteredQuery, $activity));
+        }
+
         $students = (clone $filteredQuery)
             ->withCount([
                 'attempts',
                 'attempts as completed_attempts_count' => fn ($query) => $query->where('status', 'submitted'),
             ])
-            ->with(['school:id,name,npsn', 'loginSchedule.assessment:id,title,grade_level',
-                'attempts' => fn ($query) => $query->where('status', AttemptStatus::InProgress)->with('assessment:id,title,duration_minutes'),
-            ])
+            ->with(['school:id,name,npsn', 'loginSchedule.assessment:id,title,grade_level'])
             ->orderBy('grade_level')
             ->orderBy('name')
             ->paginate(25)
             ->withQueryString();
-        $presenceByStudent = Cache::many($students->getCollection()->map(fn (User $student) => 'student-presence:'.$student->id)->all());
+        $presenceByStudent = app(StudentPresenceSnapshots::class)->many($students->getCollection());
         $students->through(function (User $student) use ($presenceByStudent): array {
             return [
-                ...$this->presenceData($student, $presenceByStudent['student-presence:'.$student->id] ?? null),
+                ...$presenceByStudent[$student->id],
                 'id' => $student->id,
                 'name' => $student->name,
                 'nisn' => $student->student_identifier,
@@ -151,28 +173,9 @@ class SchoolStudentController extends Controller
         abort_unless($student->role === UserRole::Student
             && ($request->user()->hasRole(UserRole::Admin)
                 || ($request->user()->school_id && $student->school_id === $request->user()->school_id)), 404);
-        $student->load(['attempts' => fn ($query) => $query->where('status', AttemptStatus::InProgress)->with('assessment:id,title,duration_minutes')]);
+        $snapshot = app(StudentPresenceSnapshots::class)->many(new Collection([$student]));
 
-        return response()->json([
-            'student_id' => $student->id,
-            ...$this->presenceData($student, Cache::get('student-presence:'.$student->id)),
-            'last_login_at' => $student->last_login_at?->toIso8601String(),
-            'checked_at' => now()->toIso8601String(),
-        ])->header('Cache-Control', 'private, no-store');
-    }
-
-    private function presenceData(User $student, ?array $presence): array
-    {
-        $valid = $student->is_active && $presence
-            && ($presence['version'] ?? null) === (int) $student->student_session_version;
-        $online = $valid && ($presence['seen_at'] ?? 0) > now()->subMinutes(5)->timestamp;
-        $working = $online ? $student->attempts->first(fn ($attempt) => $attempt->public_id === ($presence['attempt_id'] ?? null) && ! $attempt->isExpired()) : null;
-
-        return [
-            'is_online' => (bool) $online,
-            'working_on' => $working?->assessment->title,
-            'last_seen_at' => $valid && isset($presence['seen_at']) ? now()->setTimestamp($presence['seen_at'])->toIso8601String() : null,
-        ];
+        return response()->json($snapshot[$student->id])->header('Cache-Control', 'private, no-store');
     }
 
     public function updateLoginAccess(Request $request, User $student, AuditLogger $auditLogger): RedirectResponse

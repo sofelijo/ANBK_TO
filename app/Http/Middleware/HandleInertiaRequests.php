@@ -23,7 +23,7 @@ class HandleInertiaRequests extends Middleware
     public function handle(Request $request, Closure $next)
     {
         $response = parent::handle($request, $next);
-        if ($request->routeIs('attempts.prepare', 'attempts.show', 'exam-packets.*')) {
+        if ($request->routeIs('attempts.prepare', 'attempts.show', 'attempts.result*', 'attempts.grading-status', 'exam-packets.*')) {
             // Only ciphertext artifacts may be cached; authorization material and answers may not.
             $response->headers->set('Cache-Control', 'private, no-store');
         }

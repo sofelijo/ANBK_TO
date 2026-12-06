@@ -124,7 +124,8 @@ class SubAdminAccessTest extends TestCase
 
     public function test_all_question_content_stays_hidden_from_sub_admin_even_after_release(): void
     {
-        $this->travelTo(now()->startOfMinute());
+        // Keep content permissions independent of the one-off December peak-access restriction.
+        $this->travelTo(now()->setDate(2026, 11, 20)->setTime(8, 0));
         $school = School::create(['name' => 'Sekolah Rilis TOA', 'npsn' => '10000104']);
         $admin = User::factory()->create(['role' => UserRole::Admin, 'school_id' => $school->id]);
         $student = User::factory()->create(['role' => UserRole::Student, 'school_id' => $school->id]);

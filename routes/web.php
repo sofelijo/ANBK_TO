@@ -155,7 +155,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/retake-requests', [RetakeRequestController::class, 'index'])->name('retakes.index');
         Route::post('/retake-requests', [RetakeRequestController::class, 'store'])->name('retakes.store');
         Route::get('/retake-requests/{retakeRequest}/evidence', [RetakeRequestController::class, 'evidence'])->name('retakes.evidence');
-        Route::get('/monitoring', AssessmentMonitoringController::class)->name('monitoring.index');
+        Route::get('/monitoring', AssessmentMonitoringController::class)->middleware('throttle:30,1,monitoring-read:')->name('monitoring.index');
         Route::post('/monitoring/{assessment}/ai-analysis', [MonitoringAiAnalysisController::class, 'store'])
             ->middleware('throttle:5,1')
             ->name('monitoring.ai-analysis.store');
@@ -170,7 +170,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::patch('/school/settings', [SchoolProfileController::class, 'update'])->name('school.update');
         Route::post('/school/students/actions', StudentAccountActionController::class)->middleware('throttle:30,1')->name('school.students.actions');
         Route::post('/school/students/login-cards', StudentLoginCardController::class)->middleware('throttle:10,1')->name('school.students.login-cards');
-        Route::get('/school/students', SchoolStudentController::class)->name('school.students.index');
+        Route::get('/school/students', SchoolStudentController::class)->middleware('throttle:30,1,student-directory:')->name('school.students.index');
         Route::post('/school/students', [SchoolStudentController::class, 'store'])->name('school.students.store');
         Route::get('/school/students/template', [SchoolStudentController::class, 'template'])->name('school.students.template');
         Route::post('/school/students/import', [SchoolStudentController::class, 'import'])->name('school.students.import');
@@ -229,8 +229,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::put('/attempts/{attempt:public_id}/answers/{question}', [AttemptController::class, 'saveAnswer'])->middleware('throttle:120,1')->name('attempts.answers.update');
         Route::post('/attempts/{attempt:public_id}/events', [AttemptEventController::class, 'store'])->middleware('throttle:30,1')->name('attempts.events.store');
         Route::post('/attempts/{attempt:public_id}/submit', [AttemptController::class, 'submit'])->name('attempts.submit');
-        Route::get('/attempts/{attempt:public_id}/grading-status', [AttemptController::class, 'gradingStatus'])->name('attempts.grading-status');
-        Route::get('/attempts/{attempt:public_id}/result', [AttemptController::class, 'result'])->name('attempts.result');
+        Route::get('/attempts/{attempt:public_id}/grading-status', [AttemptController::class, 'gradingStatus'])->middleware('throttle:30,1,grading-status:')->name('attempts.grading-status');
+        Route::get('/attempts/{attempt:public_id}/result', [AttemptController::class, 'result'])->middleware('throttle:30,1,result-summary:')->name('attempts.result');
+        Route::get('/attempts/{attempt:public_id}/result/details', [AttemptController::class, 'resultDetails'])->middleware('throttle:10,1,result-details:')->name('attempts.result.details');
         Route::post('/attempts/{attempt:public_id}/practice-chat', [AttemptController::class, 'practiceChat'])->name('attempts.practice-chat');
     });
 

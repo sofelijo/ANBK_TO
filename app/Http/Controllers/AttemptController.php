@@ -14,6 +14,7 @@ use App\Services\AI\AiManager;
 use App\Services\AssessmentStartQueue;
 use App\Services\AttemptGradingService;
 use App\Services\AttemptQuestionSelector;
+use App\Services\AttemptResultAccess;
 use App\Services\ExamPacketService;
 use App\Services\GradingWaitEstimate;
 use App\Services\QuestionOrderService;
@@ -482,19 +483,55 @@ class AttemptController extends Controller
         return to_route('attempts.result', $attempt->public_id);
     }
 
-    public function result(Request $request, Attempt $attempt, QuestionSnapshotService $snapshotService): Response|RedirectResponse
+    public function result(Request $request, Attempt $attempt, AttemptResultAccess $access): Response|RedirectResponse
     {
         $this->authorizeStudent($request, $attempt);
-        if ($attempt->status === AttemptStatus::Processing) {
-            return Inertia::render('Attempts/Processing', ['attempt' => [
-                'public_id' => $attempt->public_id, 'title' => $attempt->assessment->title,
-                'received_at' => $attempt->submitted_at?->toIso8601String(),
-                'delayed' => $attempt->grading_failed_at !== null,
-                'estimated_total_seconds' => app(GradingWaitEstimate::class)->seconds(),
-            ]]);
-        }
-        if ($attempt->status !== AttemptStatus::Submitted) {
+        if ($attempt->status === AttemptStatus::InProgress) {
             return to_route('attempts.show', $attempt->public_id);
+        }
+        $admission = $access->status($attempt);
+        if (! $admission['result_ready']) {
+            return $this->waitingForResult($attempt, $admission);
+        }
+        $attempt->loadMissing('assessment:id,title,duration_minutes');
+
+        return Inertia::render('Attempts/Result', [
+            'summaryOnly' => true,
+            'detailsUrl' => route('attempts.result.details', $attempt->public_id),
+            'attempt' => [
+                'public_id' => $attempt->public_id, 'status' => $attempt->status->value,
+                'score' => $attempt->score, 'max_score' => $attempt->max_score,
+                'submitted_at' => $attempt->submitted_at?->toIso8601String(),
+                'assessment' => ['title' => $attempt->assessment->title],
+                'summary' => 'Penilaian selesai. Jawaban dan nilai sudah tersimpan.',
+                'competency_results' => [], 'recommendations' => [],
+            ],
+            'questionReviews' => [],
+        ]);
+    }
+
+    private function waitingForResult(Attempt $attempt, array $admission): Response
+    {
+        return Inertia::render('Attempts/Processing', ['attempt' => [
+            'public_id' => $attempt->public_id, 'title' => $attempt->assessment->title,
+            'received_at' => $attempt->submitted_at?->toIso8601String(),
+            'delayed' => $attempt->grading_failed_at !== null,
+            'phase' => $attempt->status === AttemptStatus::Processing ? 'grading' : 'result_wait',
+            'estimated_total_seconds' => $attempt->status === AttemptStatus::Processing
+                ? app(GradingWaitEstimate::class)->seconds() : null,
+            ...$admission,
+        ]]);
+    }
+
+    public function resultDetails(Request $request, Attempt $attempt, QuestionSnapshotService $snapshotService, AttemptResultAccess $access): Response|RedirectResponse
+    {
+        $this->authorizeStudent($request, $attempt);
+        if ($attempt->status === AttemptStatus::InProgress) {
+            return to_route('attempts.show', $attempt->public_id);
+        }
+        $admission = $access->status($attempt);
+        if (! $admission['result_ready']) {
+            return $this->waitingForResult($attempt, $admission);
         }
 
         $attempt->loadMissing('assessment');
@@ -503,6 +540,7 @@ class AttemptController extends Controller
             // An explicit allowlist keeps snapshots, options, per-answer scores and
             // recommendation answer keys out of the Inertia/JSON response entirely.
             return Inertia::render('Attempts/Result', [
+                'summaryOnly' => false,
                 'attempt' => [
                     'public_id' => $attempt->public_id, 'score' => $attempt->score, 'max_score' => $attempt->max_score,
                     'started_at' => $attempt->started_at?->toIso8601String(),
@@ -536,17 +574,19 @@ class AttemptController extends Controller
         ));
 
         return Inertia::render('Attempts/Result', [
+            'summaryOnly' => false,
             'attempt' => $attempt,
             'questionReviews' => $questionReviews,
             'reviewRelease' => ['locked' => false, 'release_at' => $releaseAt?->toIso8601String()],
         ]);
     }
 
-    public function gradingStatus(Request $request, Attempt $attempt): JsonResponse
+    public function gradingStatus(Request $request, Attempt $attempt, AttemptResultAccess $access): JsonResponse
     {
         $this->authorizeStudent($request, $attempt);
 
         return response()->json([
+            ...$access->status($attempt),
             'status' => $attempt->status->value,
             'delayed' => $attempt->grading_failed_at !== null,
             'estimated_total_seconds' => $attempt->status === AttemptStatus::Processing

@@ -41,6 +41,8 @@ type Monitor = {
     in_progress_count: number;
     submitted_count: number;
     refreshed_at: string;
+    next_refresh_at?: string;
+    refresh_after_seconds?: number;
     rows: {
         attempt_id: number;
         student: {
@@ -208,14 +210,14 @@ export default function Index({
         ? schools
         : schools.filter((school) => `${school.name} ${school.npsn}`.toLocaleLowerCase('id-ID').includes(schoolQuery.trim().toLocaleLowerCase('id-ID')));
 
-    const [refreshAvailableAt, setRefreshAvailableAt] = useState(() => Date.now() + 120000);
+    const [refreshAvailableAt, setRefreshAvailableAt] = useState(() => Date.now() + (monitor?.refresh_after_seconds ?? 120) * 1000);
     const [refreshNow, setRefreshNow] = useState(Date.now);
     const [refreshing, setRefreshing] = useState(false);
     const refreshInFlight = useRef(false);
     useEffect(() => {
-        setRefreshAvailableAt(Date.now() + 120000);
+        setRefreshAvailableAt(Date.now() + (monitor?.refresh_after_seconds ?? 120) * 1000);
         setRefreshNow(Date.now());
-    }, [selectedSchoolId, selectedAssessmentId, monitor?.refreshed_at]);
+    }, [selectedSchoolId, selectedAssessmentId, monitor?.refreshed_at, monitor?.refresh_after_seconds]);
     useEffect(() => {
         // This clock updates the button only; reaching zero never fetches data.
         const timer = window.setInterval(() => {
@@ -274,7 +276,7 @@ export default function Index({
                     <div className="flex flex-wrap items-center gap-3 sm:justify-end">
                         <div className="text-xs text-slate-500 sm:text-right">
                             <p>Monitoring diperbarui manual</p>
-                            {monitor && <p className="mt-1">Terakhir diperbarui · {formatTime(monitor.refreshed_at)}</p>}
+                            {monitor && <p className="mt-1">Terakhir diperbarui · {formatTime(monitor.refreshed_at)} · Refresh manual, jeda 2 menit berlaku juga saat muat ulang halaman.</p>}
                         </div>
                         <button type="button" onClick={refreshMonitoring} disabled={!selectedAssessmentId || refreshing || refreshSeconds > 0 || showDeletion || deletion.processing} className="inline-flex min-h-10 items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50">
                             {refreshing ? 'Memperbarui…' : refreshSeconds > 0 ? `Refresh (${refreshCountdown})` : 'Refresh monitoring'}

@@ -6,6 +6,7 @@
 !.env.docker.example
 README.local.md
 outputs
+output
 backups
 node_modules
 vendor

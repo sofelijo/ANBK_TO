@@ -11,6 +11,7 @@ use App\Models\Assessment;
 use App\Models\School;
 use App\Services\AI\AiManager;
 use App\Services\AssessmentAiAnalysisData;
+use App\Services\ManualRefreshCache;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -63,6 +64,7 @@ class MonitoringAiAnalysisController extends Controller
         ]);
 
         GenerateSchoolAssessmentAnalysis::dispatch($generation->id);
+        ManualRefreshCache::forgetMonitoring($schoolId, $assessment->id);
 
         return back()->with('success', 'Analisis hasil sekolah dan pembuatan latihan AI sudah masuk antrean.');
     }

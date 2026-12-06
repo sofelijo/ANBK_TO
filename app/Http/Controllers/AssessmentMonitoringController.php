@@ -11,6 +11,7 @@ use App\Models\Attempt;
 use App\Models\Question;
 use App\Models\School;
 use App\Services\AssessmentAiAnalysisData;
+use App\Services\ManualRefreshCache;
 use App\Services\QuestionScorer;
 use App\Services\QuestionSnapshotService;
 use App\Services\StudentQuestionPresenter;
@@ -97,10 +98,12 @@ class AssessmentMonitoringController extends Controller
             ]),
             'selectedAssessmentId' => $selectedAssessmentId,
             'monitor' => $selectedAssessmentId && ! $contentLocked
-                ? $this->monitor($selectedAssessmentId, $schoolId, $scorer, $snapshotService)
+                ? app(ManualRefreshCache::class)->get("monitoring:matrix:v1:{$schoolId}:{$selectedAssessmentId}", 120,
+                    fn (): array => $this->monitor($selectedAssessmentId, $schoolId, $scorer, $snapshotService))
                 : null,
             'aiAnalysis' => fn () => config('assessment.monitoring_analysis_enabled') && $selectedAssessmentId && ! $contentLocked
-                ? $this->aiAnalysis($selectedAssessmentId, $schoolId, $analysisData)
+                ? app(ManualRefreshCache::class)->get("monitoring:analysis:v1:{$schoolId}:{$selectedAssessmentId}", 120,
+                    fn (): array => $this->aiAnalysis($selectedAssessmentId, $schoolId, $analysisData))
                 : null,
         ]);
     }

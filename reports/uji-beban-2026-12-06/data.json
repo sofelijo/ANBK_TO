@@ -1,0 +1,1224 @@
+{
+  "report": {
+    "date": "2026-12-06",
+    "timezone": "Asia/Jakarta",
+    "application_commit": "dd34fd9",
+    "harness_commit": "e92ccd5",
+    "schedule_reference": [
+      {
+        "scheduled_date": "2026-12-07",
+        "session_number": 3,
+        "school_bookings": 57,
+        "students": 1150
+      },
+      {
+        "scheduled_date": "2026-12-08",
+        "session_number": 1,
+        "school_bookings": 55,
+        "students": 1150
+      },
+      {
+        "scheduled_date": "2026-12-08",
+        "session_number": 2,
+        "school_bookings": 56,
+        "students": 1150
+      },
+      {
+        "scheduled_date": "2026-12-10",
+        "session_number": 2,
+        "school_bookings": 55,
+        "students": 1150
+      },
+      {
+        "scheduled_date": "2026-12-07",
+        "session_number": 2,
+        "school_bookings": 56,
+        "students": 1149
+      },
+      {
+        "scheduled_date": "2026-12-07",
+        "session_number": 1,
+        "school_bookings": 53,
+        "students": 1145
+      },
+      {
+        "scheduled_date": "2026-12-08",
+        "session_number": 3,
+        "school_bookings": 56,
+        "students": 1145
+      },
+      {
+        "scheduled_date": "2026-12-09",
+        "session_number": 2,
+        "school_bookings": 54,
+        "students": 1131
+      },
+      {
+        "scheduled_date": "2026-12-10",
+        "session_number": 1,
+        "school_bookings": 50,
+        "students": 1064
+      },
+      {
+        "scheduled_date": "2026-12-09",
+        "session_number": 1,
+        "school_bookings": 48,
+        "students": 1029
+      },
+      {
+        "scheduled_date": "2026-12-10",
+        "session_number": 3,
+        "school_bookings": 50,
+        "students": 949
+      },
+      {
+        "scheduled_date": "2026-12-09",
+        "session_number": 3,
+        "school_bookings": 51,
+        "students": 945
+      },
+      {
+        "scheduled_date": "2026-12-07",
+        "session_number": 4,
+        "school_bookings": 22,
+        "students": 443
+      },
+      {
+        "scheduled_date": "2026-12-08",
+        "session_number": 4,
+        "school_bookings": 18,
+        "students": 353
+      },
+      {
+        "scheduled_date": "2026-12-10",
+        "session_number": 4,
+        "school_bookings": 12,
+        "students": 262
+      },
+      {
+        "scheduled_date": "2026-12-09",
+        "session_number": 4,
+        "school_bookings": 11,
+        "students": 235
+      }
+    ],
+    "environment": "4\n               total        used        free      shared  buff/cache   available\nMem:            7941        2472         504         469        5741        5468\nSwap:            255           1         254\n/toa-app-1 sha256:ffd6ad2b1734f7c3e5b1ac7fc28446310e75710f5d51a0654e0aa0e1e09804ed\n/toa-loadtest-20261205-app-1 sha256:ffd6ad2b1734f7c3e5b1ac7fc28446310e75710f5d51a0654e0aa0e1e09804ed\n32\n{\"analysis_enabled\":false,\"database\":\"toa_loadtest_20261205\",\"queue\":\"redis\",\"session\":\"redis\",\"bcrypt_rounds\":\"12\"}\n",
+    "validation": {
+      "backend_tests_passed": 648,
+      "backend_assertions": 10846,
+      "frontend_autosave_tests_passed": 25,
+      "frontend_submit_tests_passed": 7,
+      "npm_build_passed": true,
+      "pint_passed": true
+    },
+    "admission_3_minutes": {
+      "run": {
+        "pid": 12387,
+        "start_at_ms": 1796497724128,
+        "started_utc": "2026-12-05T19:08:34.134142+00:00",
+        "application_commit": "dd34fd9",
+        "harness_commit": "e92ccd5",
+        "students": 1200,
+        "operators": 57,
+        "reference_date": "2026-12-07",
+        "reference_session": 3
+      },
+      "exit": {
+        "k6_exit_code": 105,
+        "duration_seconds": 241.5,
+        "production_guard_aborted": false
+      },
+      "counters": {
+        "students_authenticated": 724,
+        "students_started": 354,
+        "students_submitted": 0,
+        "students_graded": 0,
+        "operator_refreshes": 12,
+        "individual_status_checks": 12,
+        "ten_minute_saves": 0,
+        "five_question_saves": 5,
+        "submit_flushes": 0,
+        "save_retries": 65,
+        "http_reqs": 6090
+      },
+      "rates": {
+        "workflow_success": {
+          "rate": 0,
+          "passes": 0,
+          "fails": 356
+        },
+        "answer_integrity": {
+          "rate": 0,
+          "passes": 0,
+          "fails": 0
+        },
+        "operator_success": {
+          "rate": 0,
+          "passes": 0,
+          "fails": 0
+        },
+        "grading_success": {
+          "passes": 0,
+          "fails": 0,
+          "rate": 0
+        },
+        "http_req_failed": {
+          "rate": 0.24417077175697866,
+          "passes": 1487,
+          "fails": 4603
+        },
+        "checks": {
+          "rate": 0.6169817167647971,
+          "passes": 1991,
+          "fails": 1236
+        }
+      },
+      "latency_ms": {
+        "http_req_duration{step:monitoring}": {
+          "max": 30002.758,
+          "avg": 27034.785142857138,
+          "med": 28474.944,
+          "p(95)": 30002.228,
+          "p(99)": 30002.652000000002
+        },
+        "http_req_duration{step:login}": {
+          "max": 35141.828,
+          "avg": 20645.74330965596,
+          "med": 22702.5955,
+          "p(95)": 33272.747749999995,
+          "p(99)": 34272.5077
+        },
+        "http_req_duration{step:start}": {
+          "avg": 21704.00288541668,
+          "med": 23762.532,
+          "p(95)": 31180.88675,
+          "p(99)": 31826.65915,
+          "max": 32096.352
+        },
+        "http_req_duration{step:submit}": {
+          "avg": 0,
+          "med": 0,
+          "p(95)": 0,
+          "p(99)": 0,
+          "max": 0
+        },
+        "start_queue_wait_ms": {
+          "max": 106133,
+          "avg": 40771.3418079096,
+          "med": 44942,
+          "p(95)": 59326.45,
+          "p(99)": 101846.0899999999
+        },
+        "http_req_duration{step:autosave}": {
+          "avg": 19988.01594285714,
+          "med": 20000.942499999997,
+          "p(95)": 20002.58085,
+          "p(99)": 20009.10182,
+          "max": 20023.4
+        }
+      },
+      "thresholds": {
+        "http_req_duration{step:monitoring}": {
+          "p(95)<5000": {
+            "ok": false
+          }
+        },
+        "http_req_duration{step:login}": {
+          "p(95)<2000": {
+            "ok": false
+          }
+        },
+        "http_req_duration{step:start}": {
+          "p(95)<2000": {
+            "ok": false
+          }
+        },
+        "workflow_success": {
+          "rate==1": {
+            "ok": false
+          }
+        },
+        "http_req_duration{step:submit}": {
+          "p(95)<3000": {
+            "ok": true
+          }
+        },
+        "grading_success": {
+          "rate==1": {
+            "ok": true
+          }
+        },
+        "operator_success": {
+          "rate==1": {
+            "ok": true
+          }
+        },
+        "http_req_failed": {
+          "rate<0.01": {
+            "ok": false
+          }
+        },
+        "answer_integrity": {
+          "rate==1": {
+            "ok": true
+          }
+        },
+        "http_req_duration{step:autosave}": {
+          "p(95)<1000": {
+            "ok": false
+          }
+        }
+      },
+      "production_health_samples": 11,
+      "production_health_failures": 0,
+      "peak_in_progress": 402,
+      "observed_span_at_1200_in_progress_seconds": 0,
+      "max_db_connections": 27,
+      "max_db_lock_waiters": 1,
+      "max_container_cpu_percent": {
+        "toa-loadtest-20261205-app-1": 292.71,
+        "toa-loadtest-20261205-postgres-1": 99.28,
+        "toa-loadtest-20261205-grading-1": 0.21,
+        "toa-loadtest-20261205-queue-1": 0.48,
+        "toa-loadtest-20261205-redis-1": 14.42,
+        "toa-app-1": 7.95,
+        "toa-postgres-1": 11.53
+      },
+      "min_host_available_ram_mib": 5326
+    },
+    "staggered_10_minutes": {
+      "run": {
+        "pid": 12729,
+        "start_at_ms": 1796498027250,
+        "started_utc": "2026-12-05T19:13:37.254859+00:00",
+        "application_commit": "dd34fd9",
+        "harness_commit": "e92ccd5",
+        "students": 1200,
+        "operators": 57,
+        "reference_date": "2026-12-07",
+        "reference_session": 3
+      },
+      "exit": {
+        "k6_exit_code": 99,
+        "duration_seconds": 1737.0,
+        "production_guard_aborted": false
+      },
+      "counters": {
+        "students_authenticated": 1200,
+        "students_started": 1200,
+        "students_submitted": 1200,
+        "students_graded": 1019,
+        "operator_refreshes": 675,
+        "individual_status_checks": 645,
+        "ten_minute_saves": 22,
+        "five_question_saves": 7188,
+        "submit_flushes": 2,
+        "save_retries": 626,
+        "http_reqs": 38619
+      },
+      "rates": {
+        "workflow_success": {
+          "fails": 269,
+          "rate": 0.7758333333333334,
+          "passes": 931
+        },
+        "answer_integrity": {
+          "rate": 1,
+          "passes": 2400,
+          "fails": 0
+        },
+        "operator_success": {
+          "passes": 0,
+          "fails": 57,
+          "rate": 0
+        },
+        "grading_success": {
+          "rate": 0.8689355539464156,
+          "passes": 1200,
+          "fails": 181
+        },
+        "http_req_failed": {
+          "rate": 0.07594707268442995,
+          "passes": 2933,
+          "fails": 35686
+        },
+        "checks": {
+          "passes": 29465,
+          "fails": 566,
+          "rate": 0.9811528087642769
+        }
+      },
+      "latency_ms": {
+        "http_req_duration{step:submit}": {
+          "avg": 26847.96214449288,
+          "med": 33776.0315,
+          "p(95)": 45001.6737,
+          "p(99)": 45001.89035,
+          "max": 45045.906
+        },
+        "http_req_duration{step:autosave}": {
+          "avg": 3641.9235669813725,
+          "med": 558.1600000000001,
+          "p(95)": 20001.07,
+          "p(99)": 20001.119,
+          "max": 20001.406
+        },
+        "start_queue_wait_ms": {
+          "avg": 1645.2408333333333,
+          "med": 1199,
+          "p(95)": 4486.05,
+          "p(99)": 5520.24,
+          "max": 6082
+        },
+        "http_req_duration{step:monitoring}": {
+          "max": 30002.535,
+          "avg": 4064.116907801417,
+          "med": 1000.166,
+          "p(95)": 26394.103199999998,
+          "p(99)": 30001.51416
+        },
+        "http_req_duration{step:start}": {
+          "avg": 810.2125275720168,
+          "med": 583.852,
+          "p(95)": 2273.972399999999,
+          "p(99)": 2898.36378,
+          "max": 3560.702
+        },
+        "http_req_duration{step:login}": {
+          "avg": 1275.2500520833323,
+          "med": 939.912,
+          "p(95)": 4211.120049999998,
+          "p(99)": 5263.949819999996,
+          "max": 6220.29
+        },
+        "grading_wait_ms": {
+          "max": 174442,
+          "avg": 65912.8725,
+          "med": 57799,
+          "p(95)": 136283.3,
+          "p(99)": 167691.53
+        }
+      },
+      "thresholds": {
+        "http_req_duration{step:submit}": {
+          "p(95)<3000": {
+            "ok": false
+          }
+        },
+        "http_req_duration{step:autosave}": {
+          "p(95)<1000": {
+            "ok": false
+          }
+        },
+        "workflow_success": {
+          "rate==1": {
+            "ok": false
+          }
+        },
+        "http_req_failed": {
+          "rate<0.01": {
+            "ok": false
+          }
+        },
+        "http_req_duration{step:monitoring}": {
+          "p(95)<5000": {
+            "ok": false
+          }
+        },
+        "grading_success": {
+          "rate==1": {
+            "ok": false
+          }
+        },
+        "http_req_duration{step:start}": {
+          "p(95)<2000": {
+            "ok": false
+          }
+        },
+        "http_req_duration{step:login}": {
+          "p(95)<2000": {
+            "ok": false
+          }
+        },
+        "answer_integrity": {
+          "rate==1": {
+            "ok": true
+          }
+        },
+        "operator_success": {
+          "rate==1": {
+            "ok": false
+          }
+        }
+      },
+      "production_health_samples": 73,
+      "production_health_failures": 0,
+      "peak_in_progress": 1200,
+      "observed_span_at_1200_in_progress_seconds": 771.6,
+      "max_db_connections": 33,
+      "max_db_lock_waiters": 0,
+      "max_container_cpu_percent": {
+        "toa-loadtest-20261205-app-1": 271.59,
+        "toa-loadtest-20261205-postgres-1": 152.2,
+        "toa-loadtest-20261205-grading-1": 50.73,
+        "toa-loadtest-20261205-queue-1": 23.51,
+        "toa-loadtest-20261205-redis-1": 17.36,
+        "toa-app-1": 11.75,
+        "toa-postgres-1": 12.27
+      },
+      "min_host_available_ram_mib": 5088
+    },
+    "audit": {
+      "attempts_by_status": {
+        "submitted": 1200
+      },
+      "participants_with_answers": 1200,
+      "saved_answers": 36000,
+      "mismatched_answers": 0,
+      "wrong_scores": 0,
+      "failed_grading": 0,
+      "failed_jobs": 0,
+      "schools": 57,
+      "students": 1200,
+      "operators": 57,
+      "analysis_generations": 0
+    },
+    "limitations": [
+      "Synthetic protocol-level traffic; not 1257 real browsers or a 90-minute soak.",
+      "Synthetic 30-question single-choice attempts selected automatically from 32 candidates; all question types covered separately by functional tests.",
+      "Operator workload uses synthetic authenticated SSO sessions; external identity-provider capacity is excluded.",
+      "The final five-question autosave batch converges near a shared finish time and submit is spread over 31 seconds. This deliberately creates a finish-time burst; it does not reproduce every browser jitter and navigation detail.",
+      "Independent test database, Redis and storage on the production VPS, using the identical application image. Database historical volume and public CDN/TLS path are not identical to production.",
+      "The 3-minute admission run was deliberately interrupted after sustained overload; its counters describe partial progress, not completed workflows."
+    ],
+    "queue_and_completeness_audit": {
+      "grading_queue_size": 0,
+      "default_queue_size": 0,
+      "database_stats": {
+        "deadlocks": 0,
+        "conflicts": 0,
+        "temp_bytes": 29491200
+      },
+      "attempts_without_30_answers": 0,
+      "attempts_without_30_questions": 0
+    },
+    "workload": {
+      "students": 1200,
+      "operators": 57,
+      "schools": 57,
+      "questions_per_student": 30,
+      "candidate_questions": 32,
+      "question_selection": "automatic",
+      "duration_minutes_configured": 90,
+      "main_run_seconds": 1737,
+      "login_ramp_seconds": 600,
+      "shared_final_answer_time_seconds": 1340,
+      "submit_starts_seconds": 1400,
+      "submit_spread_seconds": 31,
+      "monitoring_interval_seconds": [
+        120,
+        125
+      ],
+      "heartbeat_interval_seconds": [
+        120,
+        135
+      ]
+    },
+    "outcome": {
+      "load_test_passed": false,
+      "database_grading_complete": 1200,
+      "durable_submission_receipts": 1200,
+      "saved_answers": 36000,
+      "mismatched_answers": 0,
+      "incorrect_scores": 0,
+      "failed_jobs": 0,
+      "grading_queue_remaining": 0,
+      "validated_result_pages": 1019,
+      "result_page_load_failures": 181,
+      "students_passing_every_workflow_check": 931,
+      "operators_passing_every_check": 0,
+      "operator_checks_failed_for_users": 57,
+      "main_http_timeouts": 2933,
+      "main_http_requests": 38619,
+      "main_http_failure_percent": 7.594707268442995,
+      "interpretation": "Data persistence and grading completed for every participant, but peak-load responsiveness and workflow checks failed. Spreading login across ten minutes did not prevent finish-time overload. Capacity for an unrestricted 1200-student plus 57-operator peak is not certified."
+    },
+    "metric_notes": [
+      "The harness students_graded counter counts successfully loaded result pages. Database submitted status and score audit independently prove all 1200 grading jobs completed.",
+      "The raw grading_success rate also records result-page failures and is not a pure per-student server grading completion rate.",
+      "Every HTTP failure in both runs was logged as a request timeout. A timed-out request may have persisted its transaction; the final database audit is the authority for stored answers and scores.",
+      "Zero operators passed every check, while 675 monitoring refreshes and 645 individual presence checks succeeded. This does not mean every operator request failed."
+    ],
+    "cleanup": {
+      "test_stack_stopped": true,
+      "test_volumes_preserved": true,
+      "test_database_backup": "/opt/backups/toa-loadtest-20261206/completed-run.dump",
+      "production_source_deployed": false,
+      "application_postgres_grading_oom_kills": 0,
+      "application_postgres_grading_restarts": 0
+    },
+    "raw_results": {
+      "admission": "2026-12-06-1200-57-admission-raw.json",
+      "staggered": "2026-12-06-1200-57-staggered-raw.json"
+    }
+  },
+  "timeline": [
+    {
+      "seconds": 0,
+      "active": 0,
+      "processing": 0,
+      "graded": 0,
+      "answers": 0,
+      "errors": 0,
+      "connections": 6
+    },
+    {
+      "seconds": 13.3,
+      "active": 26,
+      "processing": 0,
+      "graded": 0,
+      "answers": 0,
+      "errors": 0,
+      "connections": 13
+    },
+    {
+      "seconds": 37.3,
+      "active": 79,
+      "processing": 0,
+      "graded": 0,
+      "answers": 0,
+      "errors": 0,
+      "connections": 10
+    },
+    {
+      "seconds": 61.5,
+      "active": 126,
+      "processing": 0,
+      "graded": 0,
+      "answers": 0,
+      "errors": 0,
+      "connections": 11
+    },
+    {
+      "seconds": 85.5,
+      "active": 175,
+      "processing": 0,
+      "graded": 0,
+      "answers": 0,
+      "errors": 0,
+      "connections": 10
+    },
+    {
+      "seconds": 109.6,
+      "active": 223,
+      "processing": 0,
+      "graded": 0,
+      "answers": 0,
+      "errors": 0,
+      "connections": 10
+    },
+    {
+      "seconds": 134.2,
+      "active": 269,
+      "processing": 0,
+      "graded": 0,
+      "answers": 0,
+      "errors": 0,
+      "connections": 15
+    },
+    {
+      "seconds": 158.1,
+      "active": 319,
+      "processing": 0,
+      "graded": 0,
+      "answers": 0,
+      "errors": 0,
+      "connections": 8
+    },
+    {
+      "seconds": 182.0,
+      "active": 368,
+      "processing": 0,
+      "graded": 0,
+      "answers": 0,
+      "errors": 0,
+      "connections": 10
+    },
+    {
+      "seconds": 206.3,
+      "active": 414,
+      "processing": 0,
+      "graded": 0,
+      "answers": 0,
+      "errors": 0,
+      "connections": 10
+    },
+    {
+      "seconds": 230.2,
+      "active": 464,
+      "processing": 0,
+      "graded": 0,
+      "answers": 90,
+      "errors": 0,
+      "connections": 9
+    },
+    {
+      "seconds": 254.2,
+      "active": 505,
+      "processing": 0,
+      "graded": 0,
+      "answers": 340,
+      "errors": 0,
+      "connections": 17
+    },
+    {
+      "seconds": 277.7,
+      "active": 555,
+      "processing": 0,
+      "graded": 0,
+      "answers": 610,
+      "errors": 0,
+      "connections": 18
+    },
+    {
+      "seconds": 301.7,
+      "active": 604,
+      "processing": 0,
+      "graded": 0,
+      "answers": 895,
+      "errors": 0,
+      "connections": 12
+    },
+    {
+      "seconds": 325.9,
+      "active": 653,
+      "processing": 0,
+      "graded": 0,
+      "answers": 1190,
+      "errors": 0,
+      "connections": 14
+    },
+    {
+      "seconds": 350.7,
+      "active": 701,
+      "processing": 0,
+      "graded": 0,
+      "answers": 1475,
+      "errors": 0,
+      "connections": 14
+    },
+    {
+      "seconds": 374.8,
+      "active": 743,
+      "processing": 0,
+      "graded": 0,
+      "answers": 1760,
+      "errors": 0,
+      "connections": 20
+    },
+    {
+      "seconds": 398.7,
+      "active": 797,
+      "processing": 0,
+      "graded": 0,
+      "answers": 2045,
+      "errors": 0,
+      "connections": 17
+    },
+    {
+      "seconds": 422.4,
+      "active": 845,
+      "processing": 0,
+      "graded": 0,
+      "answers": 2335,
+      "errors": 0,
+      "connections": 14
+    },
+    {
+      "seconds": 446.7,
+      "active": 894,
+      "processing": 0,
+      "graded": 0,
+      "answers": 2630,
+      "errors": 0,
+      "connections": 14
+    },
+    {
+      "seconds": 470.9,
+      "active": 943,
+      "processing": 0,
+      "graded": 0,
+      "answers": 3275,
+      "errors": 0,
+      "connections": 16
+    },
+    {
+      "seconds": 495.1,
+      "active": 983,
+      "processing": 0,
+      "graded": 0,
+      "answers": 3845,
+      "errors": 0,
+      "connections": 20
+    },
+    {
+      "seconds": 518.7,
+      "active": 1024,
+      "processing": 0,
+      "graded": 0,
+      "answers": 4485,
+      "errors": 0,
+      "connections": 18
+    },
+    {
+      "seconds": 542.6,
+      "active": 1071,
+      "processing": 0,
+      "graded": 0,
+      "answers": 5100,
+      "errors": 0,
+      "connections": 23
+    },
+    {
+      "seconds": 566.2,
+      "active": 1113,
+      "processing": 0,
+      "graded": 0,
+      "answers": 5765,
+      "errors": 0,
+      "connections": 24
+    },
+    {
+      "seconds": 590.2,
+      "active": 1159,
+      "processing": 0,
+      "graded": 0,
+      "answers": 6380,
+      "errors": 0,
+      "connections": 21
+    },
+    {
+      "seconds": 613.9,
+      "active": 1200,
+      "processing": 0,
+      "graded": 0,
+      "answers": 7076,
+      "errors": 0,
+      "connections": 6
+    },
+    {
+      "seconds": 637.7,
+      "active": 1200,
+      "processing": 0,
+      "graded": 0,
+      "answers": 7699,
+      "errors": 0,
+      "connections": 11
+    },
+    {
+      "seconds": 661.5,
+      "active": 1200,
+      "processing": 0,
+      "graded": 0,
+      "answers": 8314,
+      "errors": 0,
+      "connections": 8
+    },
+    {
+      "seconds": 685.6,
+      "active": 1200,
+      "processing": 0,
+      "graded": 0,
+      "answers": 9284,
+      "errors": 0,
+      "connections": 18
+    },
+    {
+      "seconds": 710.4,
+      "active": 1200,
+      "processing": 0,
+      "graded": 0,
+      "answers": 10424,
+      "errors": 0,
+      "connections": 14
+    },
+    {
+      "seconds": 734.6,
+      "active": 1200,
+      "processing": 0,
+      "graded": 0,
+      "answers": 11584,
+      "errors": 0,
+      "connections": 7
+    },
+    {
+      "seconds": 758.4,
+      "active": 1200,
+      "processing": 0,
+      "graded": 0,
+      "answers": 12524,
+      "errors": 0,
+      "connections": 11
+    },
+    {
+      "seconds": 782.5,
+      "active": 1200,
+      "processing": 0,
+      "graded": 0,
+      "answers": 13379,
+      "errors": 0,
+      "connections": 12
+    },
+    {
+      "seconds": 806.8,
+      "active": 1200,
+      "processing": 0,
+      "graded": 0,
+      "answers": 14234,
+      "errors": 0,
+      "connections": 13
+    },
+    {
+      "seconds": 831.0,
+      "active": 1200,
+      "processing": 0,
+      "graded": 0,
+      "answers": 15029,
+      "errors": 0,
+      "connections": 10
+    },
+    {
+      "seconds": 855.1,
+      "active": 1200,
+      "processing": 0,
+      "graded": 0,
+      "answers": 15844,
+      "errors": 0,
+      "connections": 17
+    },
+    {
+      "seconds": 879.4,
+      "active": 1200,
+      "processing": 0,
+      "graded": 0,
+      "answers": 16369,
+      "errors": 0,
+      "connections": 6
+    },
+    {
+      "seconds": 903.5,
+      "active": 1200,
+      "processing": 0,
+      "graded": 0,
+      "answers": 17144,
+      "errors": 0,
+      "connections": 13
+    },
+    {
+      "seconds": 927.4,
+      "active": 1200,
+      "processing": 0,
+      "graded": 0,
+      "answers": 18284,
+      "errors": 0,
+      "connections": 15
+    },
+    {
+      "seconds": 951.9,
+      "active": 1200,
+      "processing": 0,
+      "graded": 0,
+      "answers": 19454,
+      "errors": 0,
+      "connections": 10
+    },
+    {
+      "seconds": 976.0,
+      "active": 1200,
+      "processing": 0,
+      "graded": 0,
+      "answers": 20579,
+      "errors": 0,
+      "connections": 25
+    },
+    {
+      "seconds": 1000.0,
+      "active": 1200,
+      "processing": 0,
+      "graded": 0,
+      "answers": 21349,
+      "errors": 0,
+      "connections": 8
+    },
+    {
+      "seconds": 1024.3,
+      "active": 1200,
+      "processing": 0,
+      "graded": 0,
+      "answers": 22074,
+      "errors": 0,
+      "connections": 11
+    },
+    {
+      "seconds": 1048.7,
+      "active": 1200,
+      "processing": 0,
+      "graded": 0,
+      "answers": 22799,
+      "errors": 0,
+      "connections": 7
+    },
+    {
+      "seconds": 1072.5,
+      "active": 1200,
+      "processing": 0,
+      "graded": 0,
+      "answers": 23454,
+      "errors": 0,
+      "connections": 13
+    },
+    {
+      "seconds": 1097.3,
+      "active": 1200,
+      "processing": 0,
+      "graded": 0,
+      "answers": 24084,
+      "errors": 0,
+      "connections": 7
+    },
+    {
+      "seconds": 1121.1,
+      "active": 1200,
+      "processing": 0,
+      "graded": 0,
+      "answers": 24494,
+      "errors": 0,
+      "connections": 13
+    },
+    {
+      "seconds": 1145.3,
+      "active": 1200,
+      "processing": 0,
+      "graded": 0,
+      "answers": 25919,
+      "errors": 0,
+      "connections": 8
+    },
+    {
+      "seconds": 1169.2,
+      "active": 1200,
+      "processing": 0,
+      "graded": 0,
+      "answers": 27354,
+      "errors": 0,
+      "connections": 10
+    },
+    {
+      "seconds": 1193.3,
+      "active": 1200,
+      "processing": 0,
+      "graded": 0,
+      "answers": 28799,
+      "errors": 0,
+      "connections": 14
+    },
+    {
+      "seconds": 1217.5,
+      "active": 1200,
+      "processing": 0,
+      "graded": 0,
+      "answers": 30024,
+      "errors": 0,
+      "connections": 6
+    },
+    {
+      "seconds": 1241.1,
+      "active": 1200,
+      "processing": 0,
+      "graded": 0,
+      "answers": 30024,
+      "errors": 0,
+      "connections": 6
+    },
+    {
+      "seconds": 1265.3,
+      "active": 1200,
+      "processing": 0,
+      "graded": 0,
+      "answers": 30024,
+      "errors": 0,
+      "connections": 6
+    },
+    {
+      "seconds": 1289.3,
+      "active": 1200,
+      "processing": 0,
+      "graded": 0,
+      "answers": 30024,
+      "errors": 0,
+      "connections": 8
+    },
+    {
+      "seconds": 1313.4,
+      "active": 1200,
+      "processing": 0,
+      "graded": 0,
+      "answers": 30024,
+      "errors": 0,
+      "connections": 9
+    },
+    {
+      "seconds": 1337.2,
+      "active": 1200,
+      "processing": 0,
+      "graded": 0,
+      "answers": 30124,
+      "errors": 0,
+      "connections": 12
+    },
+    {
+      "seconds": 1361.5,
+      "active": 1200,
+      "processing": 0,
+      "graded": 0,
+      "answers": 33394,
+      "errors": 0.022291433370660696,
+      "connections": 19
+    },
+    {
+      "seconds": 1385.5,
+      "active": 1200,
+      "processing": 0,
+      "graded": 0,
+      "answers": 35979,
+      "errors": 0.027108535800210092,
+      "connections": 20
+    },
+    {
+      "seconds": 1409.4,
+      "active": 1145,
+      "processing": 19,
+      "graded": 36,
+      "answers": 35991,
+      "errors": 0.02666933360002667,
+      "connections": 33
+    },
+    {
+      "seconds": 1434.0,
+      "active": 1047,
+      "processing": 22,
+      "graded": 131,
+      "answers": 35997,
+      "errors": 0.02948082441951474,
+      "connections": 23
+    },
+    {
+      "seconds": 1457.9,
+      "active": 930,
+      "processing": 49,
+      "graded": 221,
+      "answers": 35997,
+      "errors": 0.03261736826987521,
+      "connections": 25
+    },
+    {
+      "seconds": 1481.9,
+      "active": 815,
+      "processing": 52,
+      "graded": 333,
+      "answers": 35997,
+      "errors": 0.038406429105407425,
+      "connections": 23
+    },
+    {
+      "seconds": 1506.2,
+      "active": 667,
+      "processing": 103,
+      "graded": 430,
+      "answers": 35997,
+      "errors": 0.045580777589954116,
+      "connections": 22
+    },
+    {
+      "seconds": 1530.4,
+      "active": 528,
+      "processing": 151,
+      "graded": 521,
+      "answers": 35997,
+      "errors": 0.05150694607958559,
+      "connections": 27
+    },
+    {
+      "seconds": 1554.8,
+      "active": 270,
+      "processing": 302,
+      "graded": 628,
+      "answers": 36000,
+      "errors": 0.06349160891230884,
+      "connections": 23
+    },
+    {
+      "seconds": 1579.1,
+      "active": 1,
+      "processing": 465,
+      "graded": 734,
+      "answers": 36000,
+      "errors": 0.07723622887304173,
+      "connections": 16
+    },
+    {
+      "seconds": 1602.9,
+      "active": 1,
+      "processing": 378,
+      "graded": 821,
+      "answers": 36000,
+      "errors": 0.07549240138256433,
+      "connections": 26
+    },
+    {
+      "seconds": 1626.6,
+      "active": 0,
+      "processing": 292,
+      "graded": 908,
+      "answers": 36000,
+      "errors": 0.07860741852487135,
+      "connections": 18
+    },
+    {
+      "seconds": 1650.8,
+      "active": 0,
+      "processing": 181,
+      "graded": 1019,
+      "answers": 36000,
+      "errors": 0.07724926253687316,
+      "connections": 21
+    },
+    {
+      "seconds": 1674.7,
+      "active": 0,
+      "processing": 29,
+      "graded": 1171,
+      "answers": 36000,
+      "errors": 0.07637225289032393,
+      "connections": 9
+    },
+    {
+      "seconds": 1699.2,
+      "active": 0,
+      "processing": 0,
+      "graded": 1200,
+      "answers": 36000,
+      "errors": 0.07594903930809467,
+      "connections": 8
+    },
+    {
+      "seconds": 1723.1,
+      "active": 0,
+      "processing": 0,
+      "graded": 1200,
+      "answers": 36000,
+      "errors": null,
+      "connections": 8
+    }
+  ]
+}

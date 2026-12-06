@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 const source = readFileSync(new URL('../../resources/js/Lib/SubmitAttempt.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
-const { submitWithRetry, SubmissionError, gradingPollDelay } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
+const { submitWithRetry, SubmissionError, gradingPollDelay, canOpenResult, resultPollDelay } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
 const receipt = { accepted: true, public_id: 'attempt-one', received_at: '2026-12-03T16:00:00Z', status: 'processing', result_url: '/attempts/attempt-one/result' };
 test('recovers a lost receipt by retrying without inventing an acknowledgement', async () => {
     let calls = 0;
@@ -44,4 +44,22 @@ test('status polling starts with jitter and backs off to one minute', () => {
 test('a reply arriving after cancellation cannot confirm on the abandoned page', async () => {
     const controller = new AbortController();
     await assert.rejects(submitWithRetry('attempt-one', { signal: controller.signal, send: async () => { controller.abort(); return receipt; } }), { name: 'AbortError' });
+});
+
+test('grading completion alone never opens results before server admission', () => {
+    assert.equal(canOpenResult({status:'submitted'}), false);
+    assert.equal(canOpenResult({status:'submitted', result_ready:false}), false);
+    assert.equal(canOpenResult({status:'processing', result_ready:true}), false);
+    assert.equal(canOpenResult({status:'submitted', result_ready:true}), true);
+});
+test('a queued result waits for its assigned slot instead of polling grading repeatedly', () => {
+    assert.equal(resultPollDelay({status:'submitted', result_ready:false, result_after_seconds:120}, 0, () => 0), 120000);
+    assert.equal(resultPollDelay({status:'submitted', result_ready:false, result_after_seconds:120}, 0, () => .5), 120750);
+    assert.equal(resultPollDelay({status:'processing'}, 0, () => 0), 10000);
+});
+test('invalid queue timing cannot create an immediate polling loop', () => {
+    for (const result_after_seconds of [null, undefined, -1, NaN, Infinity]) {
+        assert.equal(resultPollDelay({status:'submitted', result_ready:false, result_after_seconds}, 0, () => 0), 10000);
+    }
+    assert.equal(resultPollDelay({status:'submitted', result_ready:false, result_after_seconds:100000}, 0, () => 0), 3600000);
 });

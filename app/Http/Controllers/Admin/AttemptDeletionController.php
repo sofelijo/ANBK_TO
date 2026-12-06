@@ -7,8 +7,11 @@ use App\Models\Assessment;
 use App\Models\Attempt;
 use App\Models\ChatMessage;
 use App\Services\AuditLogger;
+use App\Services\ManualRefreshCache;
+use App\Services\StudentPresenceSnapshots;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -57,8 +60,14 @@ class AttemptDeletionController extends Controller
             // recommendations, events, and AI generations for these attempts.
             Attempt::query()->whereKey($attempts->modelKeys())->delete();
 
+            foreach ($attempts as $attempt) {
+                Cache::forget(StudentPresenceSnapshots::key($attempt->user_id));
+            }
+
             return $attempts->count();
         });
+
+        ManualRefreshCache::forgetMonitoring((int) $data['school_id'], $assessment->id);
 
         return to_route('monitoring.index', [
             'school_id' => $data['school_id'],

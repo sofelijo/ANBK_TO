@@ -10,10 +10,10 @@ type Recommendation = { id: number; reason: string; competency: { code: string; 
 type Attempt = { started_at?: string | null; submitted_at?: string | null; duration_seconds?: number | null; public_id: string; score: number; max_score: number; summary: string; assessment: { title: string; duration_minutes?: number }; competency_results: Result[]; recommendations: Recommendation[] };
 
 type ReviewRelease = { locked: boolean; release_at: string | null };
-export default function ResultPage({ attempt, questionReviews, reviewRelease, preview = false, retryUrl }: { attempt: Attempt; questionReviews: QuestionReview[]; reviewRelease?: ReviewRelease; preview?: boolean; retryUrl?: string }) {
+export default function ResultPage({ attempt, questionReviews, reviewRelease, preview = false, retryUrl, summaryOnly = false, detailsUrl }: { attempt: Attempt; questionReviews: QuestionReview[]; reviewRelease?: ReviewRelease; preview?: boolean; retryUrl?: string; summaryOnly?: boolean; detailsUrl?: string }) {
     const [unsentBackup, setUnsentBackup] = useState<string | null>(null);
     useEffect(() => {
-        if (!reviewRelease?.locked || !reviewRelease.release_at) return;
+        if (summaryOnly || !reviewRelease?.locked || !reviewRelease.release_at) return;
         const release = new Date(reviewRelease.release_at).getTime();
         const timer = setInterval(() => {
             if (Date.now() >= release) {
@@ -22,7 +22,7 @@ export default function ResultPage({ attempt, questionReviews, reviewRelease, pr
             }
         }, 15000);
         return () => clearInterval(timer);
-    }, [reviewRelease?.locked, reviewRelease?.release_at]);
+    }, [summaryOnly, reviewRelease?.locked, reviewRelease?.release_at]);
     useEffect(() => {
         if (preview) return;
         try {
@@ -46,6 +46,27 @@ export default function ResultPage({ attempt, questionReviews, reviewRelease, pr
 
     const limitSeconds = attempt.assessment.duration_minutes == null ? null : attempt.assessment.duration_minutes * 60;
     const fasterSeconds = duration === null || limitSeconds === null ? null : Math.max(0, limitSeconds - duration);
+
+    if (summaryOnly && !preview) return (
+        <AuthenticatedLayout header={<div><p className="text-sm font-medium text-emerald-600">Hasil Try Out</p><h1 className="mt-1 text-2xl font-bold text-slate-900">{attempt.assessment.title}</h1></div>}>
+            <Head title="Nilai Try Out" />
+            <div className="mx-auto max-w-xl space-y-5 px-4 py-10">
+                {unsentBackup && <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900"><p>Ada cadangan jawaban yang belum terkonfirmasi di browser. Nilai memakai jawaban di server. Simpan cadangan dan hubungi operator.</p><button type="button" onClick={downloadUnsentBackup} className="mt-2 font-semibold underline">Unduh cadangan jawaban</button></div>}
+                <section className="rounded-2xl border border-emerald-200 bg-white p-8 text-center shadow-sm">
+                    <p role="status" className="font-semibold text-emerald-700">Penilaian selesai</p>
+                    <h2 className="mt-5 text-sm font-medium text-slate-500">Capaian</h2>
+                    <p className="mt-2 text-5xl font-bold text-slate-900">{percentage}%</p>
+                    <p className="mt-2 text-slate-600">{attempt.score} dari {attempt.max_score} poin</p>
+                    <p className="mt-6 text-sm text-slate-600">Jawaban dan nilai sudah tersimpan. Kamu boleh menutup halaman ini dan kembali melihat hasilnya nanti.</p>
+                    <p className="mt-3 text-xs text-slate-500">Rincian hasil dibuka saat diperlukan. Pembahasan mengikuti jadwal rilis paket.</p>
+                    <div className="mt-6 flex flex-wrap justify-center gap-3">
+                        {detailsUrl && <Link href={detailsUrl} className="rounded-lg bg-emerald-600 px-4 py-3 text-sm font-semibold text-white">Lihat rincian hasil</Link>}
+                        <Link href={route('assessments.index')} className="rounded-lg border border-slate-300 px-4 py-3 text-sm font-semibold text-slate-700">Kembali ke daftar ujian</Link>
+                    </div>
+                </section>
+            </div>
+        </AuthenticatedLayout>
+    );
 
     return (
         <AuthenticatedLayout header={<div><p className="text-sm font-medium text-emerald-600">{preview ? 'Hasil Coba Paket' : 'Hasil Try Out'}</p><h1 className="mt-1 text-2xl font-bold text-slate-900">{attempt.assessment.title}</h1></div>}>

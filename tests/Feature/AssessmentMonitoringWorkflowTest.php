@@ -26,7 +26,9 @@ use App\Services\AI\AiResponse;
 use App\Services\QuestionSnapshotService;
 use App\Services\StudentChatService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Inertia\Inertia;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -50,6 +52,7 @@ class AssessmentMonitoringWorkflowTest extends TestCase
                 ->where('monitor.rows.1.score', 0)->where('monitor.rows.1.max_score', 1)
                 ->where('monitor.rows.1.achievement_is_final', false));
         $finished->update(['score' => 0, 'max_score' => 0]);
+        $this->travel(121)->seconds();
         $this->get(route('monitoring.index', ['assessment_id' => $assessment->id]))
             ->assertInertia(fn (Assert $page) => $page->where('monitor.rows.0.achievement_percentage', 0));
     }
@@ -114,10 +117,12 @@ class AssessmentMonitoringWorkflowTest extends TestCase
         $wrong = $question->options()->where('is_correct', false)->sole();
         $answerUrl = route('attempts.answers.update', [$attempt->public_id, $question]);
         $this->actingAs($student)->putJson($answerUrl, ['option_ids' => [$correct->id]])->assertOk();
+        $this->travel(121)->seconds();
         $this->actingAs($operator)->get($url)->assertInertia(fn (Assert $page) => $page
             ->where('monitor.rows.0.achievement_percentage', 10)->where('monitor.rows.0.score', 1)
             ->where('monitor.rows.0.max_score', 10)->where('monitor.rows.0.achievement_is_final', false));
         $this->actingAs($student)->putJson($answerUrl, ['option_ids' => [$wrong->id]])->assertOk();
+        $this->travel(121)->seconds();
         $this->actingAs($operator)->get($url)->assertInertia(fn (Assert $page) => $page->where('monitor.rows.0.achievement_percentage', 0));
     }
 
@@ -313,6 +318,41 @@ class AssessmentMonitoringWorkflowTest extends TestCase
                 ->assertSessionHasErrors();
             $this->assertDatabaseHas('attempts', ['id' => $attempt->id]);
         }
+    }
+
+    public function test_monitoring_snapshot_is_reused_on_reload_and_partial_refresh_until_two_minutes_pass(): void
+    {
+        [$operator, $student, , , $assessment, $question] = $this->scenario();
+        $attempt = $this->attempt($assessment, $student, $question);
+        $url = route('monitoring.index', ['assessment_id' => $assessment->id]);
+        $this->actingAs($operator)->get($url)->assertInertia(fn (Assert $page) => $page
+            ->where('monitor.rows.0.answered_count', 0)->where('monitor.refresh_after_seconds', 120));
+        $attempt->answers()->create(['question_id' => $question->id, 'response' => ['option_ids' => [$question->options()->where('is_correct', true)->sole()->id]], 'is_correct' => true]);
+        $this->travel(119)->seconds();
+        DB::enableQueryLog();
+        $this->get($url)->assertInertia(fn (Assert $page) => $page
+            ->where('monitor.rows.0.answered_count', 0)->where('monitor.refresh_after_seconds', 1));
+        $answerQueries = collect(DB::getQueryLog())->filter(fn (array $query): bool => str_contains($query['query'], 'from "attempt_answers"'));
+        DB::disableQueryLog();
+        $this->assertCount(0, $answerQueries);
+        $headers = ['X-Inertia' => 'true', 'X-Inertia-Version' => Inertia::getVersion(),
+            'X-Inertia-Partial-Component' => 'Monitoring/Index', 'X-Inertia-Partial-Data' => 'monitor,aiAnalysis'];
+        $this->withHeaders($headers)->get($url)->assertOk()->assertJsonPath('props.monitor.rows.0.answered_count', 0)
+            ->assertJsonPath('props.monitor.refresh_after_seconds', 1);
+        $this->travel(2)->seconds();
+        $this->get($url)->assertOk()->assertJsonPath('props.monitor.rows.0.answered_count', 1)
+            ->assertJsonPath('props.monitor.refresh_after_seconds', 120);
+    }
+
+    public function test_monitoring_reload_spam_is_rate_limited_on_the_server(): void
+    {
+        [$operator, , , , $assessment] = $this->scenario();
+        $this->actingAs($operator);
+        $url = route('monitoring.index', ['assessment_id' => $assessment->id]);
+        for ($i = 0; $i < 30; $i++) {
+            $this->get($url)->assertOk();
+        }
+        $this->get($url)->assertStatus(429)->assertHeader('Retry-After');
     }
 
     private function scenario(): array

@@ -10,6 +10,15 @@ type Options = {
     random?: () => number;
 };
 export const gradingPollDelay = (polls: number, random = Math.random) => Math.min(60000, 10000 + Math.floor(polls / 3) * 5000) + Math.floor(random() * 5000);
+export type ResultAccessStatus = { status?: string; result_ready?: boolean; result_after_seconds?: number | null };
+export const canOpenResult = (status: ResultAccessStatus) => status.status === 'submitted' && status.result_ready === true;
+export const resultPollDelay = (status: ResultAccessStatus, polls: number, random = Math.random) => {
+    const wait = status.result_after_seconds;
+    if (status.status === 'submitted' && !status.result_ready && typeof wait === 'number' && Number.isFinite(wait) && wait > 0) {
+        return Math.min(3600, Math.ceil(wait)) * 1000 + Math.floor(random() * 1500);
+    }
+    return gradingPollDelay(polls, random);
+};
 const pause = (delay: number, signal?: AbortSignal) => new Promise<void>((resolve, reject) => {
     const abort = () => { clearTimeout(timer); reject(new DOMException('Aborted', 'AbortError')); };
     const timer = setTimeout(() => { signal?.removeEventListener('abort', abort); resolve(); }, delay);
