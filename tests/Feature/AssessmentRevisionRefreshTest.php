@@ -12,6 +12,7 @@ use App\Models\Question;
 use App\Models\Subject;
 use App\Models\User;
 use App\Services\QuestionSnapshotService;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -114,6 +115,101 @@ class AssessmentRevisionRefreshTest extends TestCase
         $assessment->update(['status' => AssessmentStatus::Draft]);
         $this->actingAs($admin)->post(route('assessments.publish', $assessment))->assertStatus(422);
         $this->assertTrue($assessment->questions()->where('questions.id', $original->id)->exists());
+        $this->assertSame(AssessmentStatus::Draft, $assessment->fresh()->status);
+    }
+
+    public function test_editing_only_schedule_dates_keeps_published_questions_and_snapshots_unchanged(): void
+    {
+        foreach (['manual', 'automatic', 'competency', 'blueprint'] as $mode) {
+            [$admin, $assessment, $question] = $this->scenario();
+            $snapshot = app(QuestionSnapshotService::class)->build($question);
+            $assessment->questions()->attach($question->id, [
+                'position' => 3, 'points' => 5, 'snapshot' => json_encode($snapshot),
+            ]);
+            $assessment->update([
+                'starts_at' => '2026-12-10 00:00:00', 'ends_at' => '2026-12-12 23:59:59',
+                'settings' => [
+                    'type' => Assessment::TYPE_TOGETHER, 'selection_mode' => $mode,
+                    'competency_rows' => $mode === 'competency'
+                        ? [['competency_id' => $question->competency_id, 'count' => 1]] : [],
+                    'blueprint_rows' => $mode === 'blueprint'
+                        ? [['competency_id' => $question->competency_id, 'type' => 'single_choice', 'difficulty' => 1, 'count' => 1]] : [],
+                ],
+            ]);
+            $payload = $this->actingAs($admin)->get(route('assessments.edit', $assessment))
+                ->assertOk()->viewData('page')['props']['assessment'];
+            unset($payload['status']);
+            $payload['starts_at'] = '2026-12-14';
+            $payload['ends_at'] = '2026-12-16';
+            $payload['allowed_schedule_dates'] = ['2026-12-15'];
+            $payload['review_release_at'] = null;
+            $this->put(route('assessments.update', $assessment), $payload)
+                ->assertSessionHasNoErrors()->assertRedirect(route('assessments.index'))
+                ->assertSessionHas('success', 'Jadwal paket diperbarui. Paket tetap terbit.');
+
+            $assessment->refresh();
+            $this->assertSame(AssessmentStatus::Published, $assessment->status);
+            $this->assertSame('2026-12-14 00:00:00', $assessment->starts_at->format('Y-m-d H:i:s'));
+            $this->assertSame('2026-12-16 23:59:59', $assessment->ends_at->format('Y-m-d H:i:s'));
+            $this->assertSame(['2026-12-15'], $assessment->settings['allowed_schedule_dates']);
+            $attached = $assessment->questions->sole();
+            $this->assertSame($question->id, $attached->id);
+            $this->assertSame(3, (int) $attached->pivot->position);
+            $this->assertSame(5.0, (float) $attached->pivot->points);
+            $this->assertSame($snapshot, app(QuestionSnapshotService::class)->forQuestion($attached));
+            $this->assertDatabaseCount('notifications', 0);
+
+            // Combining a date change with a content change still requires publication.
+            $payload['title'] = 'Paket TOA diperbarui';
+            $this->put(route('assessments.update', $assessment), $payload)->assertSessionHasNoErrors();
+            $this->assertSame(AssessmentStatus::Draft, $assessment->fresh()->status);
+        }
+    }
+
+    public function test_editing_only_review_release_date_keeps_package_published(): void
+    {
+        [$admin, $assessment, $question] = $this->scenario();
+        $assessment->questions()->attach($question->id, ['position' => 1, 'points' => 1]);
+        $assessment->update([
+            'starts_at' => '2026-12-14 00:00:00', 'ends_at' => '2026-12-16 23:59:59',
+            'settings' => ['type' => Assessment::TYPE_TOGETHER],
+        ]);
+        $payload = $this->actingAs($admin)->get(route('assessments.edit', $assessment))
+            ->assertOk()->viewData('page')['props']['assessment'];
+        unset($payload['status']);
+
+        // Set, reschedule, and clear the release date without changing publication.
+        foreach (['2026-12-17T09:00', '2026-12-18T10:00', null] as $release) {
+            $payload['review_release_at'] = $release;
+            $this->put(route('assessments.update', $assessment), $payload)
+                ->assertSessionHasNoErrors()->assertSessionHas('success', 'Jadwal paket diperbarui. Paket tetap terbit.');
+            $assessment->refresh();
+            $this->assertSame(AssessmentStatus::Published, $assessment->status);
+            $this->assertSame($release ? CarbonImmutable::parse($release)->toIso8601String() : null,
+                $assessment->settings['review_release_at']);
+            $this->assertSame('2026-12-14', $assessment->starts_at->format('Y-m-d'));
+            $this->assertSame('2026-12-16', $assessment->ends_at->format('Y-m-d'));
+            $this->assertSame($question->id, $assessment->questions->sole()->id);
+        }
+
+        $payload['review_release_at'] = '2026-12-13T09:00';
+        $this->put(route('assessments.update', $assessment), $payload)
+            ->assertSessionHasErrors('review_release_at');
+        $this->assertNull($assessment->fresh()->settings['review_release_at']);
+        $this->assertSame(AssessmentStatus::Published, $assessment->fresh()->status);
+    }
+
+    public function test_editing_schedule_dates_does_not_publish_a_draft_package(): void
+    {
+        [$admin, $assessment, $question] = $this->scenario();
+        $assessment->questions()->attach($question->id, ['position' => 1, 'points' => 1]);
+        $assessment->update(['status' => AssessmentStatus::Draft]);
+        $payload = $this->actingAs($admin)->get(route('assessments.edit', $assessment))
+            ->assertOk()->viewData('page')['props']['assessment'];
+        unset($payload['status']);
+        $payload['starts_at'] = '2026-12-14';
+        $payload['ends_at'] = '2026-12-16';
+        $this->put(route('assessments.update', $assessment), $payload)->assertSessionHasNoErrors();
         $this->assertSame(AssessmentStatus::Draft, $assessment->fresh()->status);
     }
 

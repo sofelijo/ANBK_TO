@@ -705,6 +705,25 @@ class AssessmentController extends Controller
         $this->ensureEditable($request, $assessment);
         $wasPublished = $assessment->status === AssessmentStatus::Published;
         $data = $this->validatedData($request);
+        if ($wasPublished && $this->onlyScheduleDatesChanged($assessment, $data)) {
+            $settings = $assessment->settings ?? [];
+            if (array_key_exists('allowed_schedule_dates', $data)) {
+                $settings['allowed_schedule_dates'] = $data['allowed_schedule_dates'];
+            }
+            if ($assessment->requiresSchoolSchedule() && array_key_exists('review_release_at', $data)) {
+                $settings['review_release_at'] = ! empty($data['review_release_at'])
+                    ? CarbonImmutable::parse($data['review_release_at'])->toIso8601String() : null;
+            }
+            $assessment->update([
+                'starts_at' => $data['starts_at'],
+                'ends_at' => $data['ends_at'],
+                'settings' => $settings,
+            ]);
+
+            return to_route('assessments.index')
+                ->with('success', 'Jadwal paket diperbarui. Paket tetap terbit.');
+        }
+
         $questions = $this->resolveQuestions($request, $data, $assessment);
         $candidateQuestionIds = $this->candidateQuestionIds($request, $data, $assessment);
 
@@ -731,6 +750,44 @@ class AssessmentController extends Controller
 
         return to_route('assessments.index')
             ->with('success', 'Perubahan paket disimpan sebagai draft dan perlu diterbitkan ulang.');
+    }
+
+    private function onlyScheduleDatesChanged(Assessment $assessment, array $data): bool
+    {
+        $settings = $assessment->settings ?? [];
+        $questionIds = $assessment->questions()->pluck('questions.id')->all();
+        $attributes = $this->attributes($data, $settings, $settings['candidate_question_ids'] ?? []);
+        $candidate = clone $assessment;
+        $candidate->fill($attributes);
+
+        if ($candidate->isDirty(['subject_id', 'title', 'description', 'grade_level', 'duration_minutes'])
+            || ($attributes['competency_slots'] ?? []) != ($assessment->competency_slots ?? [])) {
+            return false;
+        }
+
+        // Match the defaults used by the edit form for older packages.
+        $expectedSettings = array_replace([
+            'type' => $assessment->assessmentType(),
+            'type_label' => config('assessment.types.'.$assessment->assessmentType()),
+            'selection_mode' => 'manual',
+            'question_count' => count($questionIds),
+            'candidate_question_ids' => [],
+            'competency_rows' => [],
+            'blueprint_rows' => [],
+            'shuffle_questions' => false,
+            'shuffle_options' => false,
+            'show_navigation' => true,
+            'require_all_answers' => false,
+            'review_release_at' => null,
+        ], $settings);
+        $proposedSettings = $attributes['settings'];
+        foreach (['allowed_schedule_dates', 'review_release_at'] as $key) {
+            unset($expectedSettings[$key], $proposedSettings[$key]);
+        }
+
+        return $expectedSettings == $proposedSettings
+            && ($data['selection_mode'] !== 'manual'
+                || array_map('intval', $data['question_ids']) === $questionIds);
     }
 
     public function destroy(Request $request, Assessment $assessment): RedirectResponse
