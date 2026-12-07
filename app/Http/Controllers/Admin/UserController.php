@@ -80,9 +80,9 @@ class UserController extends Controller
             $data = $request->validate([
                 'name' => ['required', 'string', 'max:255'],
                 'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
-                'school_id' => [$isAdmin || $request->input('role') === UserRole::SubAdmin->value ? 'nullable' : 'required', 'integer', Rule::exists('schools', 'id')],
+                'school_id' => [$isAdmin || in_array($request->input('role'), [UserRole::Admin->value, UserRole::SubAdmin->value], true) ? 'nullable' : 'required', 'integer', Rule::exists('schools', 'id')],
                 'role' => ['required', Rule::in($isAdmin ? [UserRole::Admin->value] : [
-                    UserRole::SubAdmin->value, UserRole::Teacher->value, UserRole::Operator->value, UserRole::Student->value,
+                    UserRole::Admin->value, UserRole::SubAdmin->value, UserRole::Teacher->value, UserRole::Operator->value, UserRole::Student->value,
                 ])],
                 'parent_email' => [Rule::excludeIf(! $isStudent), 'nullable', 'email', 'max:255'],
                 'student_identifier' => [

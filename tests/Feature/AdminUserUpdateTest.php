@@ -52,7 +52,7 @@ class AdminUserUpdateTest extends TestCase
         $base = [...$this->payload($user), 'role' => 'student', 'student_identifier' => '0012345603', 'grade_level' => 6];
         foreach ([
             ['email', $other->email], ['student_identifier', $other->student_identifier],
-            ['school_id', 999999], ['role', 'admin'], ['name', ''], ['email', 'bad-email'],
+            ['school_id', 999999], ['role', 'invalid-role'], ['name', ''], ['email', 'bad-email'],
             ['grade_level', 7], ['student_identifier', ''], ['parent_email', 'bad-email'],
         ] as [$field, $value]) {
             $this->actingAs($admin)->patch(route('admin.users.update', $user), [...$base, $field => $value])
@@ -93,6 +93,41 @@ class AdminUserUpdateTest extends TestCase
         $this->assertNull($user->fresh()->email_verified_at);
     }
 
+    public function test_admin_can_promote_other_roles_to_admin_without_a_school(): void
+    {
+        [$admin, $user] = $this->users();
+        $password = $user->password;
+
+        foreach ([UserRole::SubAdmin, UserRole::Operator, UserRole::Teacher, UserRole::Student] as $role) {
+            $user->update([
+                'role' => $role, 'student_identifier' => '0012345605',
+                'grade_level' => 6, 'parent_email' => 'parent@example.com',
+            ]);
+            DB::table('external_identities')->insert([
+                'user_id' => $user->id, 'issuer' => 'https://admin.example.com',
+                'subject' => 'promoted-user', 'created_at' => now(), 'updated_at' => now(),
+            ]);
+            $sessionVersion = $user->student_session_version;
+
+            $this->actingAs($admin)->patch(route('admin.users.update', $user), [
+                ...$this->payload($user), 'role' => 'admin', 'school_id' => null,
+            ])->assertRedirect()->assertSessionHasNoErrors()->assertSessionHas('success');
+
+            $user->refresh();
+            $this->assertSame(UserRole::Admin, $user->role);
+            $this->assertNull($user->school_id);
+            $this->assertNull($user->student_identifier);
+            $this->assertNull($user->grade_level);
+            $this->assertNull($user->parent_email);
+            $this->assertSame($password, $user->password);
+            $this->assertFalse($user->is_active);
+            $this->assertNull($user->approved_at);
+            $this->assertSame($sessionVersion + 1, $user->student_session_version);
+            $this->assertDatabaseMissing('external_identities', ['user_id' => $user->id]);
+            $this->assertDatabaseHas('audit_logs', ['actor_id' => $admin->id, 'action' => 'user.updated', 'auditable_id' => $user->id]);
+        }
+    }
+
     public function test_admin_can_edit_own_details_but_admin_role_cannot_be_removed(): void
     {
         [$admin] = $this->users();
@@ -110,9 +145,13 @@ class AdminUserUpdateTest extends TestCase
     public function test_only_admins_can_edit_users_and_archived_accounts_cannot_be_edited(): void
     {
         [$admin, $user] = $this->users();
-        foreach ([UserRole::Teacher, UserRole::Operator, UserRole::Student] as $role) {
+        foreach ([UserRole::SubAdmin, UserRole::Teacher, UserRole::Operator, UserRole::Student] as $role) {
             $user->update(['role' => $role, 'is_active' => true]);
             $this->actingAs($user)->patch(route('admin.users.update', $admin), $this->payload($admin))->assertForbidden();
+            $this->actingAs($user)->patch(route('admin.users.update', $user), [
+                ...$this->payload($user), 'role' => 'admin',
+            ])->assertForbidden();
+            $this->assertSame($role, $user->fresh()->role);
         }
         Auth::logout();
         $this->patch(route('admin.users.update', $user), $this->payload($user))->assertRedirect(route('login'));

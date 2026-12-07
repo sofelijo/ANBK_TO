@@ -212,7 +212,7 @@ export default function Index({ users, filters, schools, pendingCount }: Props) 
                         </label>
                         <label className="block text-sm font-medium text-slate-700">Peran
                             <select disabled={editUser?.role === 'admin'} value={editForm.data.role} onChange={(event) => editForm.setData('role', event.target.value)} className="mt-1 block w-full rounded-lg border-slate-300 disabled:bg-slate-100">
-                                {editUser?.role === 'admin' ? <option value="admin">Admin</option> : <><option value="student">Murid</option><option value="teacher">Guru</option><option value="operator">Operator Sekolah</option><option value="sub_admin">Sub Admin</option></>}
+                                {editUser?.role === 'admin' ? <option value="admin">Admin</option> : <><option value="student">Murid</option><option value="teacher">Guru</option><option value="operator">Operator Sekolah</option><option value="sub_admin">Sub Admin</option><option value="admin">Admin</option></>}
                             </select>
                             <InputError message={editForm.errors.role} />
                         </label>
