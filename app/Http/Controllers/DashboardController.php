@@ -99,7 +99,7 @@ class DashboardController extends Controller
                 ]);
             }
 
-            return $this->adminDashboard($ranking);
+            return $this->adminDashboard($request, $ranking);
         }
 
         return Inertia::render('Dashboard', [
@@ -119,15 +119,19 @@ class DashboardController extends Controller
         ]);
     }
 
-    private function adminDashboard(TogetherRankingService $ranking): Response
+    private function adminDashboard(Request $request, TogetherRankingService $ranking): Response
     {
+        $request->validate(['assessment_id' => ['nullable', 'integer', 'min:1', 'exists:assessments,id']]);
+        $assessmentId = $request->integer('assessment_id') ?: null;
+        $key = $assessmentId ? "regional-dashboard:assessment:{$assessmentId}" : 'regional-dashboard';
+
         return Inertia::render('Dashboard', app(AnalyticsCache::class)->remember(
-            'regional-dashboard', 120, fn (): array => $this->adminDashboardData($ranking),
+            $key, 120, fn (): array => $this->adminDashboardData($ranking, $assessmentId),
         ));
     }
 
     /** @return array<string, mixed> */
-    private function adminDashboardData(TogetherRankingService $ranking): array
+    private function adminDashboardData(TogetherRankingService $ranking, ?int $assessmentId = null): array
     {
         $studentCounts = User::query()
             ->where('role', UserRole::Student)
@@ -136,7 +140,9 @@ class DashboardController extends Controller
             ->groupBy('school_id')
             ->get()
             ->keyBy('school_id');
-        $attemptMetrics = $this->attemptMetricsBySchool();
+        $assessmentOptions = Assessment::query()->orderBy('title')->get(['id', 'title']);
+        $selectedAssessment = $assessmentId ? $assessmentOptions->firstWhere('id', $assessmentId) : null;
+        $attemptMetrics = $this->attemptMetricsBySchool(assessmentId: $assessmentId);
 
         $schools = School::query()
             ->orderByRaw('CASE WHEN subdistrict IS NULL THEN 1 ELSE 0 END')
@@ -176,6 +182,8 @@ class DashboardController extends Controller
         return [
             'mode' => 'admin',
             'analyticsLoaded' => true,
+            'assessmentOptions' => $assessmentOptions->toArray(),
+            'selectedAssessment' => $selectedAssessment?->only(['id', 'title']),
             'stats' => [
                 ...$regionalSummary,
                 'unclassifiedSchools' => $schools->whereNull('subdistrict')->count(),
@@ -186,7 +194,7 @@ class DashboardController extends Controller
 
                 return $school;
             })->values()->all(),
-            'rankingPreview' => $ranking->preview(),
+            'rankingPreview' => $ranking->preview($selectedAssessment),
             'analyticsUpdatedAt' => now()->toIso8601String(),
         ];
     }
@@ -195,11 +203,12 @@ class DashboardController extends Controller
      * @param  array<int>|null  $schoolIds
      * @return Collection<int, object>
      */
-    private function attemptMetricsBySchool(?array $schoolIds = null): Collection
+    private function attemptMetricsBySchool(?array $schoolIds = null, ?int $assessmentId = null): Collection
     {
         return Attempt::query()
             ->join('users', 'users.id', '=', 'attempts.user_id')
             ->where('attempts.status', 'submitted')
+            ->when($assessmentId !== null, fn ($query) => $query->where('attempts.assessment_id', $assessmentId))
             ->whereNotNull('users.school_id')
             ->when($schoolIds !== null, fn ($query) => $query->whereIn('users.school_id', $schoolIds))
             ->selectRaw('users.school_id as school_id')

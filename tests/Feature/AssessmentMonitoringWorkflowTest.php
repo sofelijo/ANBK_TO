@@ -37,7 +37,7 @@ class AssessmentMonitoringWorkflowTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_monitoring_achievement_uses_final_points_and_calculates_provisional_scores(): void
+    public function test_monitoring_achievement_is_only_available_after_grading_finishes(): void
     {
         [$operator, $student, $pending, , $assessment, $question] = $this->scenario();
         $finished = $this->attempt($assessment, $student, $question);
@@ -49,8 +49,8 @@ class AssessmentMonitoringWorkflowTest extends TestCase
                 ->where('monitor.rows.0.achievement_percentage', 28)
                 ->where('monitor.rows.0.score', 8)->where('monitor.rows.0.max_score', 29)
                 ->where('monitor.rows.0.achievement_is_final', true)
-                ->where('monitor.rows.1.achievement_percentage', 0)
-                ->where('monitor.rows.1.score', 0)->where('monitor.rows.1.max_score', 1)
+                ->where('monitor.rows.1.achievement_percentage', null)
+                ->where('monitor.rows.1.score', null)->where('monitor.rows.1.max_score', null)
                 ->where('monitor.rows.1.achievement_is_final', false));
         $finished->update(['score' => 0, 'max_score' => 0]);
         $this->travel(121)->seconds();
@@ -98,33 +98,80 @@ class AssessmentMonitoringWorkflowTest extends TestCase
                 ->where('monitor.in_progress_count', 2)
                 ->has('monitor.rows', 2)
                 ->where('monitor.rows.0.student.name', 'Siswa Benar')
-                ->where('monitor.rows.0.achievement_percentage', 100)
-                ->where('monitor.rows.0.cells.0.status', 'correct')
+                ->where('monitor.rows.0.achievement_percentage', null)
+                ->where('monitor.rows.0.correct_count', null)
+                ->where('monitor.rows.0.cells.0.status', 'answered')
                 ->where('monitor.rows.1.student.name', 'Siswa Salah')
-                ->where('monitor.rows.1.cells.0.status', 'incorrect'));
+                ->where('monitor.rows.1.cells.0.status', 'answered'));
     }
 
-    public function test_provisional_achievement_tracks_saved_answers_using_all_question_weights(): void
+    public function test_operator_cannot_infer_correct_answers_from_provisional_achievement(): void
     {
         [$operator, $student, , , $assessment, $question] = $this->scenario();
         $attempt = $this->attempt($assessment, $student, $question);
-        $extra = $question->replicate();
-        $extra->title = 'Soal berbobot sembilan';
-        $extra->save();
-        $attempt->questions()->attach($extra->id, ['position' => 2, 'points' => 9]);
         $url = route('monitoring.index', ['assessment_id' => $assessment->id]);
-        $this->actingAs($operator)->get($url)->assertInertia(fn (Assert $page) => $page->where('monitor.rows.0.achievement_percentage', 0));
-        $correct = $question->options()->where('is_correct', true)->sole();
-        $wrong = $question->options()->where('is_correct', false)->sole();
         $answerUrl = route('attempts.answers.update', [$attempt->public_id, $question]);
-        $this->actingAs($student)->putJson($answerUrl, ['option_ids' => [$correct->id]])->assertOk();
-        $this->travel(121)->seconds();
+        foreach ([true, false] as $correct) {
+            $option = $question->options()->where('is_correct', $correct)->sole();
+            $this->actingAs($student)->putJson($answerUrl, ['option_ids' => [$option->id]])->assertOk();
+            $this->travel(121)->seconds();
+            $this->actingAs($operator)->get($url)->assertInertia(fn (Assert $page) => $page
+                ->where('monitor.rows.0.achievement_percentage', null)
+                ->where('monitor.rows.0.score', null)->where('monitor.rows.0.max_score', null)
+                ->where('monitor.rows.0.correct_count', null)->where('monitor.rows.0.incorrect_count', null)
+                ->where('monitor.rows.0.answered_count', 1)->where('monitor.rows.0.cells.0.status', 'answered'));
+        }
+    }
+
+    public function test_operator_correctness_follows_current_review_release_even_with_admin_cached_data(): void
+    {
+        config(['assessment.monitoring_analysis_enabled' => true]);
+        [$operator, $student, $pending, , $assessment, $question] = $this->scenario();
+        $this->freezeTime();
+        $assessment->update([
+            'starts_at' => now()->subDay(), 'ends_at' => now()->subHour(),
+            'settings' => ['type' => Assessment::TYPE_TOGETHER, 'review_release_at' => now()->addSeconds(30)->toIso8601String()],
+        ]);
+        $finished = $this->attempt($assessment, $student, $question);
+        $finished->update(['started_at' => now()->subHours(4), 'status' => AttemptStatus::Submitted,
+            'score' => 1, 'max_score' => 1, 'submitted_at' => now()]);
+        $option = $question->options()->where('is_correct', true)->sole();
+        $finished->answers()->create(['question_id' => $question->id, 'response' => ['option_ids' => [$option->id]], 'is_correct' => true]);
+        $blank = $question->replicate();
+        $blank->save();
+        $finished->questions()->attach($blank->id, ['position' => 2, 'points' => 1]);
+        $active = $this->attempt($assessment, $pending, $question);
+        $active->update(['started_at' => now()->subHours(4)]);
+        $active->answers()->create(['question_id' => $question->id, 'response' => ['option_ids' => [$option->id]], 'is_correct' => true]);
+        $admin = User::findOrFail($assessment->created_by);
+        $url = route('monitoring.index', ['assessment_id' => $assessment->id, 'school_id' => $operator->school_id]);
+        $this->actingAs($admin)->get($url)->assertInertia(fn (Assert $page) => $page
+            ->where('monitor.rows.0.cells.0.status', 'correct')
+            ->where('monitor.rows.1.score', 1));
         $this->actingAs($operator)->get($url)->assertInertia(fn (Assert $page) => $page
-            ->where('monitor.rows.0.achievement_percentage', 10)->where('monitor.rows.0.score', 1)
-            ->where('monitor.rows.0.max_score', 10)->where('monitor.rows.0.achievement_is_final', false));
-        $this->actingAs($student)->putJson($answerUrl, ['option_ids' => [$wrong->id]])->assertOk();
-        $this->travel(121)->seconds();
-        $this->actingAs($operator)->get($url)->assertInertia(fn (Assert $page) => $page->where('monitor.rows.0.achievement_percentage', 0));
+            ->where('monitor.correctness_released', false)
+            ->where('monitor.rows.0.correct_count', null)->where('monitor.rows.0.incorrect_count', null)
+            ->where('monitor.rows.0.cells.0.status', 'answered')->where('monitor.rows.0.cells.1.status', 'unanswered')
+            ->where('monitor.rows.0.achievement_percentage', 100)->where('monitor.rows.0.score', 1)
+            ->where('monitor.rows.1.score', null)->where('aiAnalysis', null));
+        $this->post(route('monitoring.ai-analysis.store', $assessment))->assertForbidden();
+        $this->assertDatabaseCount('ai_generations', 0);
+        $this->travel(31)->seconds();
+        $headers = ['X-Inertia' => 'true', 'X-Inertia-Version' => Inertia::getVersion(),
+            'X-Inertia-Partial-Component' => 'Monitoring/Index', 'X-Inertia-Partial-Data' => 'monitor,aiAnalysis'];
+        $this->get($url, $headers)->assertOk()
+            ->assertJsonPath('props.monitor.correctness_released', true)
+            ->assertJsonPath('props.monitor.rows.0.cells.0.status', 'correct')
+            ->assertJsonPath('props.monitor.rows.0.cells.1.status', 'incorrect')
+            ->assertJsonPath('props.monitor.rows.0.correct_count', 1)
+            ->assertJsonPath('props.monitor.rows.1.cells.0.status', 'answered')
+            ->assertJsonPath('props.monitor.rows.1.score', null);
+        $assessment->update(['settings' => [...$assessment->settings, 'review_release_at' => now()->addHour()->toIso8601String()]]);
+        $this->get($url, $headers)->assertOk()
+            ->assertJsonPath('props.monitor.correctness_released', false)
+            ->assertJsonPath('props.monitor.rows.0.cells.0.status', 'answered')
+            ->assertJsonPath('props.monitor.rows.0.correct_count', null)
+            ->assertJsonPath('props.aiAnalysis', null);
     }
 
     public function test_difficult_question_preview_uses_the_exam_snapshot_without_answer_keys(): void

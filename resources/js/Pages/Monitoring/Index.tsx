@@ -27,9 +27,10 @@ type SchoolOption = {
     npsn: string;
 };
 
-type CellStatus = 'correct' | 'incorrect' | 'unanswered';
+type CellStatus = 'correct' | 'incorrect' | 'answered' | 'unanswered';
 
 type Monitor = {
+    correctness_released: boolean;
     assessment: {
         id: number;
         title: string;
@@ -54,11 +55,12 @@ type Monitor = {
         started_at: string;
         submitted_at?: string;
         answered_count: number;
-        correct_count: number;
-        incorrect_count: number;
-        score: number;
-        max_score: number;
-        achievement_percentage: number;
+        correctness_visible: boolean;
+        correct_count: number | null;
+        incorrect_count: number | null;
+        score: number | null;
+        max_score: number | null;
+        achievement_percentage: number | null;
         achievement_is_final: boolean;
         cells: {
             position: number;
@@ -139,18 +141,21 @@ const formatTime = (value?: string) =>
         : '-';
 
 const statusStyles: Record<CellStatus, string> = {
+    answered: 'border-indigo-200 bg-indigo-50 text-indigo-700',
     correct: 'border-emerald-200 bg-emerald-100 text-emerald-700',
     incorrect: 'border-rose-200 bg-rose-100 text-rose-700',
     unanswered: 'border-slate-200 bg-slate-50 text-slate-400',
 };
 
 const statusLabels: Record<CellStatus, string> = {
+    answered: 'Sudah dijawab',
     correct: 'Benar',
     incorrect: 'Salah',
     unanswered: 'Belum dijawab',
 };
 
 const statusIcons: Record<CellStatus, string> = {
+    answered: '●',
     correct: '✓',
     incorrect: '×',
     unanswered: '–',
@@ -377,8 +382,8 @@ export default function Index({
                                     </p>
                                 </div>
                                 <div className="flex flex-wrap gap-3 text-xs font-medium text-slate-600">
-                                    <Legend status="correct" />
-                                    <Legend status="incorrect" />
+                                    <Legend status="answered" />
+                                    {monitor.correctness_released && <><Legend status="correct" /><Legend status="incorrect" /></>}
                                     <Legend status="unanswered" />
                                 </div>
                             </div>
@@ -419,8 +424,8 @@ export default function Index({
                                             <span className={`shrink-0 rounded-full px-2 py-1 text-xs font-semibold ${row.status === 'submitted' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>{row.status === 'submitted' ? 'Selesai' : row.status === 'processing' ? 'Dinilai' : 'Aktif'}</span>
                                         </div>
                                         <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
-                                            <div><dt className="text-xs text-slate-500">Progres jawaban</dt><dd className="mt-1 font-bold text-slate-900">{row.answered_count}/{monitor.question_count} soal</dd><dd className="mt-1 text-xs text-slate-500">{row.correct_count} benar · {row.incorrect_count} salah</dd></div>
-                                            <div><dt className="text-xs text-slate-500">Capaian {row.achievement_is_final ? 'final' : 'sementara'}</dt><dd className="mt-1 font-bold text-emerald-700">{row.achievement_percentage != null ? `${row.achievement_percentage}%` : '—'}</dd><dd className="mt-1 text-xs text-slate-500">{row.score}/{row.max_score} poin</dd></div>
+                                            <div><dt className="text-xs text-slate-500">Progres jawaban</dt><dd className="mt-1 font-bold text-slate-900">{row.answered_count}/{monitor.question_count} soal</dd>{row.correctness_visible && <dd className="mt-1 text-xs text-slate-500">{row.correct_count} benar · {row.incorrect_count} salah</dd>}</div>
+                                            <div><dt className="text-xs text-slate-500">Capaian{row.achievement_percentage != null ? row.achievement_is_final ? ' final' : ' sementara' : ''}</dt><dd className="mt-1 font-bold text-emerald-700">{row.achievement_percentage != null ? `${row.achievement_percentage}%` : '—'}</dd><dd className="mt-1 text-xs text-slate-500">{row.score != null ? `${row.score}/${row.max_score} poin` : 'Tersedia setelah selesai dinilai'}</dd></div>
                                         </dl>
                                         <details className="mt-3 border-t border-slate-100">
                                             <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold text-indigo-700">Jawaban per soal</summary>
@@ -483,9 +488,9 @@ export default function Index({
                                                                 {row.answered_count}/{monitor.question_count} soal
                                                             </span>
                                                         </div>
-                                                        <p aria-label={`${row.correct_count} benar, ${row.incorrect_count} salah`} className="mt-1 text-[11px] tabular-nums text-slate-500">
+                                                        {row.correctness_visible && <p aria-label={`${row.correct_count} benar, ${row.incorrect_count} salah`} className="mt-1 text-[11px] tabular-nums text-slate-500">
                                                             {row.correct_count} ✓ · {row.incorrect_count} ×
-                                                        </p>
+                                                        </p>}
                                                     </td>
                                                     <td className="sm:sticky sm:left-[calc(var(--monitor-name)+var(--monitor-progress))] z-20 border-b border-r border-slate-200 bg-white px-2 py-2 group-hover:bg-slate-50 shadow-[3px_0_6px_-3px_rgba(0,0,0,0.2)]">
                                                         {row.achievement_percentage != null ? <>
@@ -495,7 +500,7 @@ export default function Index({
                                                             <div aria-hidden="true" className="mt-1 h-1 w-full overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-emerald-500" style={{width:`${Math.min(100, Math.max(0, row.achievement_percentage))}%`}} /></div>
                                                         </> : <>
                                                             <p className="text-xl font-semibold text-slate-400">—</p>
-                                                            <p className="mt-1 text-[10px] text-slate-500">Belum final</p>
+                                                            <p className="mt-1 text-[10px] text-slate-500">Tersedia setelah selesai dinilai</p>
                                                         </>}
                                                     </td>
                                                     {Array.from({ length: monitor.question_count }, (_, index) => {

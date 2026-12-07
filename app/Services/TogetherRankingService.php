@@ -197,20 +197,22 @@ class TogetherRankingService
     }
 
     /** @return array<string, mixed>|null */
-    public function preview(): ?array
+    public function preview(?Assessment $assessment = null): ?array
     {
-        return app(AnalyticsCache::class)->remember('ranking-preview', 120, fn (): ?array => $this->buildPreview());
+        $key = $assessment ? 'ranking-preview:assessment:'.$assessment->id : 'ranking-preview';
+
+        return app(AnalyticsCache::class)->remember($key, 120, fn (): ?array => $this->buildPreview($assessment));
     }
 
-    private function buildPreview(): ?array
+    private function buildPreview(?Assessment $assessment = null): ?array
     {
-        $assessments = $this->assessments();
+        $assessments = $assessment ? collect([$assessment]) : $this->assessments();
 
         if ($assessments->isEmpty()) {
             return null;
         }
 
-        $attempts = $this->attempts();
+        $attempts = $this->attempts($assessment);
 
         return [
             'assessmentCount' => $assessments->count(),

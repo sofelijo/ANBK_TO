@@ -2,6 +2,8 @@ import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link, router } from '@inertiajs/react';
 import { useMemo, useState } from 'react';
 
+type PackageOption = { id: number; title: string };
+
 type DashboardMode = 'admin' | 'teacher' | 'operator' | 'student';
 type DashboardStats = Record<string, number>;
 
@@ -63,6 +65,8 @@ type RankingPreview = {
 type DashboardProps = {
     mode: DashboardMode;
     stats?: DashboardStats;
+    assessmentOptions?: PackageOption[];
+    selectedAssessment?: PackageOption | null;
     analyticsLoaded?: boolean;
     analyticsUpdatedAt?: string;
     districts?: DistrictMetrics[];
@@ -77,6 +81,8 @@ const numberFormatter = new Intl.NumberFormat('id-ID');
 export default function Dashboard({
     mode,
     stats = {},
+    assessmentOptions = [],
+    selectedAssessment = null,
     analyticsLoaded = false,
     analyticsUpdatedAt,
     districts = [],
@@ -110,10 +116,24 @@ export default function Dashboard({
                         )}
                     </div>
                     {isRegionalDashboard && (
+                        <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-end">
+                        {analyticsLoaded && <label className="min-w-0 text-sm font-semibold text-slate-700">
+                            Paket
+                            <select value={selectedAssessment?.id ?? ''} disabled={loadingAnalytics}
+                                onChange={(event) => router.get(route('dashboard'), { show_data: 1, assessment_id: event.target.value || undefined }, {
+                                    preserveScroll: true,
+                                    onStart: () => setLoadingAnalytics(true),
+                                    onFinish: () => setLoadingAnalytics(false),
+                                })}
+                                className="mt-1 block min-h-11 w-full rounded-xl border-slate-300 text-sm sm:max-w-xs">
+                                <option value="">Semua paket</option>
+                                {assessmentOptions.map((assessment) => <option key={assessment.id} value={assessment.id}>{assessment.title}</option>)}
+                            </select>
+                        </label>}
                         <button
                             type="button"
                             disabled={loadingAnalytics}
-                            onClick={() => router.get(route('dashboard', { show_data: 1 }), {}, {
+                            onClick={() => router.get(route('dashboard', { show_data: 1, assessment_id: selectedAssessment?.id }), {}, {
                                 preserveScroll: true,
                                 onStart: () => setLoadingAnalytics(true),
                                 onFinish: () => setLoadingAnalytics(false),
@@ -122,6 +142,7 @@ export default function Dashboard({
                         >
                             {loadingAnalytics ? 'Memuat data…' : analyticsLoaded ? 'Perbarui data' : 'Tampilkan data'}
                         </button>
+                        </div>
                     )}
                 </div>
             }
@@ -132,7 +153,7 @@ export default function Dashboard({
                     <AdminQuickAccess />
                     {analyticsUpdatedAt && <p className="mx-auto max-w-7xl px-4 text-xs text-slate-500 sm:px-6 lg:px-8">Rekap diperbarui berkala sekitar 2 menit. Terakhir dihitung: {new Date(analyticsUpdatedAt).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB.</p>}
                     {analyticsLoaded ? (
-                        <RegionalDashboard stats={stats} districts={districts} schools={schools} rankingPreview={rankingPreview} />
+                        <RegionalDashboard key={selectedAssessment?.id ?? 'all'} stats={stats} districts={districts} schools={schools} rankingPreview={rankingPreview} selectedAssessment={selectedAssessment} />
                     ) : (
                         <div role="status" className="mx-auto max-w-7xl px-4 pb-8 sm:px-6 lg:px-8">
                             <div className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500">
@@ -182,11 +203,13 @@ function RegionalDashboard({
     districts,
     schools,
     rankingPreview,
+    selectedAssessment,
 }: {
     stats: DashboardStats;
     districts: DistrictMetrics[];
     schools: SchoolMetrics[];
     rankingPreview?: RankingPreview | null;
+    selectedAssessment?: PackageOption | null;
 }) {
     const [subdistrict, setSubdistrict] = useState('all');
     const [search, setSearch] = useState('');
@@ -229,7 +252,7 @@ function RegionalDashboard({
                 <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5">
                     <MetricCard label="Sekolah terdaftar" value={formatNumber(stats.schools)} detail="Wilayah II" tone="emerald" />
                     <MetricCard label="Siswa terdaftar" value={formatNumber(stats.students)} detail={`${formatNumber(stats.participants)} sudah berpartisipasi`} tone="blue" />
-                    <MetricCard label="Pengerjaan selesai" value={formatNumber(stats.completedAttempts)} detail="Semua paket try out" tone="violet" />
+                    <MetricCard label="Pengerjaan selesai" value={formatNumber(stats.completedAttempts)} detail={selectedAssessment?.title ?? "Semua paket try out"} tone="violet" />
                     <MetricCard label="Partisipasi wilayah" value={formatPercent(stats.participationRate)} detail="Siswa unik yang mengirim" tone="amber" />
                     <MetricCard label="Rerata nilai" value={stats.completedAttempts > 0 ? formatPercent(stats.averageScore) : '—'} detail="Dari nilai maksimum" tone="rose" wide />
                 </div>
@@ -245,7 +268,7 @@ function RegionalDashboard({
                 </div>
             )}
 
-            <RankingPreviewCard preview={rankingPreview} />
+            <RankingPreviewCard preview={rankingPreview} selectedAssessment={selectedAssessment} />
 
             <section>
                 <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
@@ -510,24 +533,24 @@ function RoleDashboard({ mode, stats, school, schoolSchedules, rankingPreview }:
     );
 }
 
-function RankingPreviewCard({ preview }: { preview?: RankingPreview | null }) {
+function RankingPreviewCard({ preview, selectedAssessment }: { preview?: RankingPreview | null; selectedAssessment?: PackageOption | null }) {
     return (
         <section className="overflow-hidden rounded-2xl border border-indigo-200 bg-white shadow-sm">
             <div className="flex flex-col gap-3 bg-gradient-to-r from-indigo-950 to-indigo-800 px-4 py-4 sm:gap-4 sm:py-5 text-white sm:flex-row sm:items-center sm:justify-between sm:px-6">
                 <div>
-                    <p className="text-xs font-bold uppercase tracking-[0.18em] text-indigo-200">Ranking Sekolah · Try Out Bersama</p>
-                    <h2 className="mt-1 text-lg font-bold sm:text-xl">{preview ? `Rata-rata ${formatNumber(preview.assessmentCount)} paket bersama` : 'Belum ada hasil ranking'}</h2>
+                    <p className="text-xs font-bold uppercase tracking-[0.18em] text-indigo-200">{selectedAssessment ? 'Ranking Sekolah · Paket terpilih' : 'Ranking Sekolah · Try Out Bersama'}</p>
+                    <h2 className="mt-1 text-lg font-bold sm:text-xl">{selectedAssessment?.title ?? (preview ? `Rata-rata ${formatNumber(preview.assessmentCount)} paket bersama` : 'Belum ada hasil ranking')}</h2>
                     <p className="mt-1 text-sm text-indigo-200">
                         {preview ? `${formatNumber(preview.schoolCount)} sekolah · ${formatNumber(preview.participantCount)} peserta telah menyelesaikan paket ini.` : 'Ranking akan muncul setelah peserta menyelesaikan Try Out Bersama.'}
                     </p>
                 </div>
-                <Link
-                    href={route('rankings.index')}
+                {selectedAssessment && !preview?.participantCount ? <span className="text-sm text-indigo-200">Belum ada hasil untuk paket ini.</span> : <Link
+                    href={route('rankings.index', selectedAssessment ? { assessment_id: selectedAssessment.id } : {})}
                     className="inline-flex w-fit items-center gap-2 rounded-lg bg-white px-4 py-2.5 text-sm font-bold text-indigo-800 transition hover:bg-indigo-50"
                 >
                     Lihat ranking lengkap
                     <span aria-hidden="true">→</span>
-                </Link>
+                </Link>}
             </div>
 
             {preview && preview.schools.length > 0 && (

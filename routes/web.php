@@ -20,6 +20,7 @@ use App\Http\Controllers\AssessmentPreviewController;
 use App\Http\Controllers\AssessmentScheduleController;
 use App\Http\Controllers\AttemptController;
 use App\Http\Controllers\AttemptEventController;
+use App\Http\Controllers\AttendanceController;
 use App\Http\Controllers\CensoredWordController;
 use App\Http\Controllers\ChatMessageController;
 use App\Http\Controllers\CompetencyController;
@@ -150,6 +151,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/assessments/{assessment}/questions/swap', [AssessmentController::class, 'swapQuestion'])->name('assessments.questions.swap');
         Route::post('/assessments/{assessment}/questions/attach', [AssessmentController::class, 'attachQuestion'])->name('assessments.questions.attach');
     });
+
+    Route::get('/attendance', AttendanceController::class)->middleware('role:operator')->name('attendance.index');
 
     Route::middleware('role:admin,operator')->group(function () {
         Route::get('/retake-requests', [RetakeRequestController::class, 'index'])->name('retakes.index');

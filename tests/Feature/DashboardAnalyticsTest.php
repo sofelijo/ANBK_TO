@@ -221,6 +221,46 @@ class DashboardAnalyticsTest extends TestCase
         }
     }
 
+    public function test_regional_dashboard_defaults_to_all_packages_and_isolates_filtered_summaries(): void
+    {
+        $school = School::create(['name' => 'SD Filter TOA', 'npsn' => '30000009', 'subdistrict' => 'Koja']);
+        $admin = $this->user($school, 'Admin Filter TOA', UserRole::Admin, 'admin-filter@toa.local');
+        $student = $this->student($school, 'Siswa Filter Satu', 'FILTER-01');
+        $other = $this->student($school, 'Siswa Filter Dua', 'FILTER-02');
+        $first = $this->completedAttempt($school, $admin, $student, 8, 10);
+        $second = $this->completedAttempt($school, $admin, $student, 2, 10);
+        $extra = $second->replicate();
+        $extra->fill(['user_id' => $other->id, 'public_id' => (string) Str::uuid(), 'score' => 6]);
+        $extra->save();
+        $empty = $first->assessment->replicate();
+        $empty->title = 'Paket TOA Belum Dikerjakan';
+        $empty->save();
+        $url = route('dashboard', ['show_data' => 1]);
+        $this->actingAs($admin)->get($url)->assertInertia(fn (Assert $page) => $page
+            ->where('selectedAssessment', null)->has('assessmentOptions', 3)
+            ->where('stats.students', 2)->where('stats.completedAttempts', 3)->where('stats.participants', 2));
+        foreach ([[$first->assessment_id, 1, 1, 80, 50], [$second->assessment_id, 2, 2, 40, 100]] as [$id, $completed, $participants, $average, $rate]) {
+            $this->get(route('dashboard', ['show_data' => 1, 'assessment_id' => $id]))
+                ->assertInertia(fn (Assert $page) => $page
+                    ->where('selectedAssessment.id', $id)->where('stats.students', 2)
+                    ->where('stats.completedAttempts', $completed)->where('stats.participants', $participants)
+                    ->where('stats.averageScore', $average)->where('stats.participationRate', $rate)
+                    ->where('districts.2.completedAttempts', $completed)->where('districts.2.averageScore', $average)
+                    ->where('schools.0.completedAttempts', $completed)->where('schools.0.participants', $participants)
+                    ->where('rankingPreview.assessmentCount', 1)->where('rankingPreview.participantCount', $participants)
+                    ->where('rankingPreview.schools.0.averageScore', $average));
+        }
+        $this->get(route('dashboard', ['show_data' => 1, 'assessment_id' => $empty->id]))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('selectedAssessment.id', $empty->id)->where('stats.completedAttempts', 0)
+                ->where('stats.participants', 0)->where('stats.averageScore', 0)
+                ->has('rankingPreview.schools', 0));
+        $this->get($url)->assertInertia(fn (Assert $page) => $page
+            ->where('selectedAssessment', null)->where('stats.completedAttempts', 3)->where('stats.participants', 2));
+        $this->get(route('dashboard', ['show_data' => 1, 'assessment_id' => 999999]))
+            ->assertSessionHasErrors('assessment_id');
+    }
+
     public function test_operator_dashboard_exposes_school_subdistrict_and_performance(): void
     {
         $school = School::create([

@@ -31,6 +31,8 @@ class MonitoringAiAnalysisController extends Controller
             : (int) $request->user()->school_id;
         abort_unless(School::query()->whereKey($schoolId)->whereNotNull('npsn')->exists(), 404);
         $this->ensureAccessible($assessment, $schoolId);
+        abort_unless($request->user()->canReadAdminData() || $assessment->reviewIsReleased(), 403,
+            'Analisis soal tersedia setelah pembahasan dirilis.');
         $context = $analysisData->build($assessment, $schoolId);
 
         if ($context['sample_size'] < 1 || $context['difficult_questions'] === []) {

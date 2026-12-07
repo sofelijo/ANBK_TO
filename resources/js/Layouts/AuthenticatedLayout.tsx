@@ -115,6 +115,7 @@ export default function AuthenticatedLayout({
                 { label: 'Try Out Ulang', href: route('retakes.index'), active: 'retakes.*' },
                 { label: 'Pengajuan Kuota', href: route('schedules.quota.index'), active: 'schedules.quota.*' },
                 { label: 'Monitoring TO', href: route('monitoring.index'), active: 'monitoring.*' },
+                { label: 'Daftar Hadir', href: route('attendance.index'), active: 'attendance.*' },
             ],
         },
         {

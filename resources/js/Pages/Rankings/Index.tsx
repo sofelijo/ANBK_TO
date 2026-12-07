@@ -72,6 +72,8 @@ export default function Index({
     updatedAt,
 }: Props) {
     const [rankOrder, setRankOrder] = useState<RankOrder>('highest');
+    const [schoolSearch, setSchoolSearch] = useState('');
+    const [studentSearch, setStudentSearch] = useState('');
     const [schoolLimit, setSchoolLimit] = useState(PAGE_SIZE);
     const [studentLimit, setStudentLimit] = useState(PAGE_SIZE);
     const [districtLimit, setDistrictLimit] = useState(PAGE_SIZE);
@@ -83,12 +85,12 @@ export default function Index({
     }, [rankOrder, selectedAssessment?.id, selectedSubdistrict]);
 
     const orderedSchools = useMemo(
-        () => reorderRanking(schoolRankings, rankOrder),
-        [rankOrder, schoolRankings],
+        () => reorderRanking(schoolRankings.filter((row) => matchesSearch(schoolSearch, row.school.name, row.school.npsn, row.school.subdistrict)), rankOrder),
+        [rankOrder, schoolRankings, schoolSearch],
     );
     const orderedStudents = useMemo(
-        () => reorderRanking(rankings, rankOrder),
-        [rankOrder, rankings],
+        () => reorderRanking(rankings.filter((row) => matchesSearch(studentSearch, row.student.name, row.student.identifier, row.school.name, row.school.npsn, row.school.subdistrict)), rankOrder),
+        [rankOrder, rankings, studentSearch],
     );
     const orderedDistricts = useMemo(
         () => reorderRanking(districtRankings, rankOrder),
@@ -198,6 +200,9 @@ export default function Index({
                                         ? `Hasil khusus paket ${selectedAssessment.title}.`
                                         : 'Setiap paket dihitung reratanya terlebih dahulu, lalu seluruh rerata paket digabung dengan bobot yang sama.'}
                                 </p>
+                                <RankingSearch label="Cari sekolah" placeholder="Nama sekolah / NPSN" value={schoolSearch}
+                                    onChange={(value) => { setSchoolSearch(value); setSchoolLimit(PAGE_SIZE); }}
+                                    matches={orderedSchools.length} total={schoolRankings.length} unit="sekolah" />
                             </div>
                             <div className={`toa-record-region overflow-auto ${orderedSchools.length > PAGE_SIZE ? 'h-[46rem]' : ''}`}>
                                 <table role="table" className="toa-record-table toa-ranked-table min-w-full divide-y divide-slate-200 text-sm">
@@ -229,8 +234,8 @@ export default function Index({
                                                 <td role="cell" data-label="Rerata durasi" className="px-5 py-4 text-right tabular-nums text-slate-600">{formatDuration(row.averageDurationSeconds)}</td>
                                             </tr>
                                         ))}
-                                        {schoolRankings.length === 0 && (
-                                            <tr role="row"><td role="cell" colSpan={8} className="px-5 py-14 text-center text-slate-500">Belum ada sekolah pada lingkup ini.</td></tr>
+                                        {orderedSchools.length === 0 && (
+                                            <tr role="row"><td role="cell" colSpan={8} className="px-5 py-14 text-center text-slate-500">{schoolSearch.trim() ? 'Tidak ada sekolah yang cocok dengan pencarian.' : 'Belum ada sekolah pada lingkup ini.'}</td></tr>
                                         )}
                                     </tbody>
                                 </table>
@@ -248,6 +253,9 @@ export default function Index({
                                     Ranking individu {selectedSubdistrict ? `Kecamatan ${selectedSubdistrict}` : 'seluruh kecamatan'}
                                 </h2>
                                 <p className="mt-1 text-sm text-slate-500">{selectedAssessment?.title ?? `Rerata kumulatif ${cumulativeAssessmentCount} paket bersama`}</p>
+                                <RankingSearch label="Cari peserta" placeholder="Nama siswa / NISN / sekolah / NPSN" value={studentSearch}
+                                    onChange={(value) => { setStudentSearch(value); setStudentLimit(PAGE_SIZE); }}
+                                    matches={orderedStudents.length} total={rankings.length} unit="peserta" />
                             </div>
                             <div className={`toa-record-region overflow-auto ${orderedStudents.length > PAGE_SIZE ? 'h-[46rem]' : ''}`}>
                                 <table role="table" className="toa-record-table toa-ranked-table min-w-full divide-y divide-slate-200 text-sm">
@@ -282,8 +290,8 @@ export default function Index({
                                                 <td role="cell" data-label="Rerata durasi" className="px-5 py-4 text-right tabular-nums text-slate-600">{formatDuration(row.averageDurationSeconds)}</td>
                                             </tr>
                                         ))}
-                                        {rankings.length === 0 && (
-                                            <tr role="row"><td role="cell" colSpan={8} className="px-5 py-14 text-center text-slate-500">Belum ada peserta pada lingkup ini.</td></tr>
+                                        {orderedStudents.length === 0 && (
+                                            <tr role="row"><td role="cell" colSpan={8} className="px-5 py-14 text-center text-slate-500">{studentSearch.trim() ? 'Tidak ada peserta yang cocok dengan pencarian.' : 'Belum ada peserta pada lingkup ini.'}</td></tr>
                                         )}
                                     </tbody>
                                 </table>
@@ -343,6 +351,33 @@ export default function Index({
                 )}
             </div>
         </AuthenticatedLayout>
+    );
+}
+
+function matchesSearch(query: string, ...fields: (string | null)[]): boolean {
+    const text = fields.filter(Boolean).join(' ').toLocaleLowerCase('id-ID');
+    return query.trim().toLocaleLowerCase('id-ID').split(/\s+/).every((term) => text.includes(term));
+}
+
+function RankingSearch({ label, placeholder, value, onChange, matches, total, unit }: {
+    label: string;
+    placeholder: string;
+    value: string;
+    onChange: (value: string) => void;
+    matches: number;
+    total: number;
+    unit: string;
+}) {
+    return (
+        <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+            <label className="block w-full text-sm font-semibold text-slate-700 sm:max-w-md">
+                {label}
+                <input type="search" value={value} onChange={(event) => onChange(event.target.value)}
+                    placeholder={placeholder}
+                    className="mt-2 block min-h-11 w-full rounded-xl border-slate-300 bg-white text-sm focus:border-indigo-500 focus:ring-indigo-500" />
+            </label>
+            <p role="status" className="text-xs font-normal text-slate-500">{formatNumber(matches)} dari {formatNumber(total)} {unit}</p>
+        </div>
     );
 }
 

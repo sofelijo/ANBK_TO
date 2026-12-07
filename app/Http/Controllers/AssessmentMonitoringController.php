@@ -66,6 +66,9 @@ class AssessmentMonitoringController extends Controller
         $contentLocked = app(SubAdminContentAccess::class)->restricted()
             && in_array($selectedAssessmentId, app(SubAdminContentAccess::class)->lockedAssessmentIds(), true);
 
+        $reviewReleased = $isAdmin || ($selectedAssessmentId
+            && Assessment::query()->findOrFail($selectedAssessmentId)->reviewIsReleased());
+
         return Inertia::render('Monitoring/Index', [
             'contentLocked' => $contentLocked,
             'canChooseSchool' => $isAdmin,
@@ -76,14 +79,41 @@ class AssessmentMonitoringController extends Controller
             'assessments' => $assessments->map(fn (array $assessment): array => collect($assessment)->except('schedules')->all()),
             'selectedAssessmentId' => $selectedAssessmentId,
             'monitor' => $selectedAssessmentId && ! $contentLocked
-                ? app(ManualRefreshCache::class)->get("monitoring:matrix:v1:{$schoolId}:{$selectedAssessmentId}", 120,
-                    fn (): array => $this->monitor($selectedAssessmentId, $schoolId, $scorer, $snapshotService))
+                ? $this->presentMonitor(app(ManualRefreshCache::class)->get("monitoring:matrix:v1:{$schoolId}:{$selectedAssessmentId}", 120,
+                    fn (): array => $this->monitor($selectedAssessmentId, $schoolId, $scorer, $snapshotService)), $isAdmin, $reviewReleased)
                 : null,
-            'aiAnalysis' => fn () => config('assessment.monitoring_analysis_enabled') && $selectedAssessmentId && ! $contentLocked
+            'aiAnalysis' => fn () => config('assessment.monitoring_analysis_enabled') && $selectedAssessmentId && ! $contentLocked && $reviewReleased
                 ? app(ManualRefreshCache::class)->get("monitoring:analysis:v1:{$schoolId}:{$selectedAssessmentId}", 120,
                     fn (): array => $this->aiAnalysis($selectedAssessmentId, $schoolId, $analysisData))
                 : null,
         ]);
+    }
+
+    private function presentMonitor(array $monitor, bool $isAdmin, bool $reviewReleased): array
+    {
+        // Apply access rules after reading the shared cache, using the current release time.
+        $monitor['correctness_released'] = $reviewReleased;
+        $monitor['rows'] = array_map(function (array $row) use ($isAdmin, $reviewReleased): array {
+            $row['correctness_visible'] = $isAdmin || ($reviewReleased && $row['achievement_is_final']);
+            if (! $row['correctness_visible']) {
+                $row['correct_count'] = null;
+                $row['incorrect_count'] = null;
+                $row['cells'] = array_map(function (array $cell): array {
+                    $cell['status'] = $cell['answered'] ? 'answered' : 'unanswered';
+
+                    return $cell;
+                }, $row['cells']);
+            }
+            if (! $isAdmin && ! $row['achievement_is_final']) {
+                $row['score'] = null;
+                $row['max_score'] = null;
+                $row['achievement_percentage'] = null;
+            }
+
+            return $row;
+        }, $monitor['rows']);
+
+        return $monitor;
     }
 
     private function schoolAssessments(int $schoolId, string $schoolNpsn): array
