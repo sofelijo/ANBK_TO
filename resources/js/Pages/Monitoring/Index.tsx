@@ -283,6 +283,12 @@ export default function Index({
                             <p>Monitoring diperbarui manual</p>
                             {monitor && <p className="mt-1">Terakhir diperbarui · {formatTime(monitor.refreshed_at)} · Refresh manual, jeda 2 menit berlaku juga saat muat ulang halaman.</p>}
                         </div>
+                        {monitor && !contentLocked && <a href={route('monitoring.export', {
+                            assessment_id: selectedAssessmentId,
+                            ...(canChooseSchool && selectedSchoolId ? { school_id: selectedSchoolId } : {}),
+                        })} className="inline-flex min-h-10 items-center justify-center rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+                            Unduh Excel
+                        </a>}
                         <button type="button" onClick={refreshMonitoring} disabled={!selectedAssessmentId || refreshing || refreshSeconds > 0 || showDeletion || deletion.processing} className="inline-flex min-h-10 items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50">
                             {refreshing ? 'Memperbarui…' : refreshSeconds > 0 ? `Refresh (${refreshCountdown})` : 'Refresh monitoring'}
                         </button>

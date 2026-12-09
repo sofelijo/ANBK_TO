@@ -192,7 +192,7 @@ class AssessmentScheduleWorkflowTest extends TestCase
             ['07:00:00', 5400],
             ['07:15:00', 4500],
             ['07:30:00', 3600],
-            ['08:29:59', 1],
+            ['08:00:00', 1800],
             ['08:30:00', null],
         ];
     }
@@ -219,6 +219,59 @@ class AssessmentScheduleWorkflowTest extends TestCase
         $this->post(route('attempts.start', $assessment))->assertRedirect();
         $this->get(route('attempts.show', Attempt::sole()->public_id))->assertOk()
             ->assertInertia(fn (Assert $page) => $page->where('attempt.remaining_seconds', $expectedSeconds));
+    }
+
+    public function test_late_student_waits_for_next_valid_booking_of_the_same_school_and_package(): void
+    {
+        [$operator, $assessment, $student] = $this->scenario();
+        $this->travelTo(CarbonImmutable::parse('2026-08-11 08:00:01'));
+        $this->capacityBooking($assessment, $operator, '22222222', 20, ['ends_at' => '2026-08-11 08:30']);
+        $next = $this->capacityBooking($assessment, $operator, '22222222', 20, [
+            'session_number' => 2, 'starts_at' => '2026-08-11 09:00', 'ends_at' => '2026-08-11 11:00',
+        ]);
+        // Earlier bookings at other schools and for other packages are irrelevant.
+        $this->capacityBooking($assessment, $operator, '33333333', 1, [
+            'session_number' => 2, 'starts_at' => '2026-08-11 08:40', 'ends_at' => '2026-08-11 10:40',
+        ]);
+        $other = $assessment->replicate();
+        $other->save();
+        $this->capacityBooking($other, $operator, '22222222', 1, [
+            'session_number' => 2, 'starts_at' => '2026-08-11 08:35', 'ends_at' => '2026-08-11 10:35',
+        ]);
+        $this->actingAs($student)->get(route('attempts.prepare', $assessment))->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('assessment.start_window.can_start', false)
+                ->where('assessment.start_window.minimum_minutes', 30)
+                ->where('assessment.start_window.next_schedule.id', $next->id)
+                ->where('packet', null));
+        $this->get(route('assessments.index'))->assertInertia(fn (Assert $page) => $page
+            ->where('assessments', fn ($rows) => collect($rows)->firstWhere('id', $assessment->id)['start_window']['next_schedule']['id'] === $next->id));
+        $this->post(route('attempts.start', $assessment))->assertRedirect(route('attempts.prepare', $assessment));
+        $this->assertDatabaseCount('attempts', 0);
+        $this->travelTo(CarbonImmutable::parse('2026-08-11 09:00'));
+        $this->get(route('attempts.prepare', $assessment))->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->where('assessment.start_window.can_start', true));
+        $this->post(route('attempts.start', $assessment))->assertRedirect();
+        $this->assertSame($next->id, Attempt::sole()->assessment_schedule_id);
+    }
+
+    public function test_late_session_without_next_booking_has_no_countdown_and_existing_attempt_can_continue(): void
+    {
+        [$operator, $assessment, $student] = $this->scenario();
+        $this->travelTo(CarbonImmutable::parse('2026-08-11 07:00'));
+        $this->capacityBooking($assessment, $operator, '22222222', 20, ['ends_at' => '2026-08-11 08:30']);
+        $this->actingAs($student)->post(route('attempts.start', $assessment))->assertRedirect();
+        $attempt = Attempt::sole();
+        $lateStudent = $this->user($student->school, 'Peserta Terlambat', 'late@toa.local', UserRole::Student);
+        $this->travelTo(CarbonImmutable::parse('2026-08-11 08:15'));
+        $this->actingAs($lateStudent)->get(route('attempts.prepare', $assessment))->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('assessment.start_window.can_start', false)
+                ->where('assessment.start_window.next_schedule', null));
+        $this->post(route('attempts.start', $assessment))->assertRedirect(route('attempts.prepare', $assessment));
+        $this->actingAs($student)->get(route('attempts.prepare', $assessment))->assertRedirect(route('attempts.show', $attempt->public_id));
+        $this->get(route('attempts.show', $attempt->public_id))->assertOk();
+        $this->assertDatabaseCount('attempts', 1);
     }
 
     public function test_large_session_queues_starts_without_starting_the_exam_clock(): void

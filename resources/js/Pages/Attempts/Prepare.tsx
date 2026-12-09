@@ -1,3 +1,5 @@
+import SessionStartNotice from '@/Components/SessionStartNotice';
+import useAssessmentStartWindow, { type AssessmentStartWindow } from '@/Hooks/useAssessmentStartWindow';
 import Modal from '@/Components/Modal';
 import { ensureExamPacket, supportsExamPackets, type PacketDescriptor } from '@/Lib/ExamPackets';
 import { DialogDescription, DialogTitle } from '@headlessui/react';
@@ -15,14 +17,17 @@ type Assessment = {
     queued_until: string | null;
     queued_at?: string | null;
     session_limited: boolean;
+    start_window?: AssessmentStartWindow | null;
 };
 
 export default function Prepare({ assessment, packet }: { assessment: Assessment; packet?: PacketDescriptor | null }) {
+    const session = useAssessmentStartWindow(assessment.start_window);
+    const sessionBlocked = !!assessment.start_window && !session.canStart;
     const [packetReady, setPacketReady] = useState(() => !packet || !supportsExamPackets());
     const [packetFailed, setPacketFailed] = useState(false);
     const [inlinePacket, setInlinePacket] = useState(false);
     useEffect(() => {
-        if (!packet || !supportsExamPackets()) return;
+        if (!packet || !supportsExamPackets() || sessionBlocked) return;
         setPacketReady(false);
         setPacketFailed(false);
         setInlinePacket(false);
@@ -31,7 +36,7 @@ export default function Prepare({ assessment, packet }: { assessment: Assessment
             .then(() => { if (!controller.signal.aborted) setPacketReady(true); })
             .catch(() => { if (!controller.signal.aborted) setPacketFailed(true); });
         return () => controller.abort();
-    }, [packet?.hash]);
+    }, [packet?.hash, sessionBlocked]);
     const [textScale, setTextScale] = useState<90 | 100 | 115>(100);
     const [highContrast, setHighContrast] = useState(false);
     const [starting, setStarting] = useState(false);
@@ -40,7 +45,7 @@ export default function Prepare({ assessment, packet }: { assessment: Assessment
     const [now, setNow] = useState(Date.now());
     const startDeadline = assessment.start_deadline ? Date.parse(assessment.start_deadline) : Infinity;
     const queuedUntil = assessment.queued_until ? Date.parse(assessment.queued_until) : 0;
-    const canStart = now < startDeadline;
+    const canStart = now < startDeadline && !sessionBlocked;
     const waiting = canStart && now < queuedUntil;
     const queueSeconds = Math.max(0, Math.ceil((queuedUntil - now) / 1000));
     const queueCountdown = `${Math.floor(queueSeconds / 60).toString().padStart(2, '0')}:${(queueSeconds % 60).toString().padStart(2, '0')}`;
@@ -61,7 +66,7 @@ export default function Prepare({ assessment, packet }: { assessment: Assessment
     }, [highContrast]);
 
     const start = useCallback(() => {
-        if (!packetReady || Date.now() < queuedUntil || Date.now() >= startDeadline) {
+        if (sessionBlocked || !packetReady || Date.now() < queuedUntil || Date.now() >= startDeadline) {
             setNow(Date.now());
             return;
         }
@@ -73,7 +78,7 @@ export default function Prepare({ assessment, packet }: { assessment: Assessment
             onSuccess: () => setShowStart(false),
             onFinish: () => setStarting(false),
         });
-    }, [assessment.id, queuedUntil, startDeadline, packetReady, inlinePacket]);
+    }, [assessment.id, queuedUntil, startDeadline, packetReady, inlinePacket, sessionBlocked]);
 
     useEffect(() => {
         if (!queuedUntil || queuedUntil >= startDeadline) return;
@@ -88,8 +93,8 @@ export default function Prepare({ assessment, packet }: { assessment: Assessment
             <ExamHeader attempt={{ assessment }} remaining={assessment.duration_minutes * 60} preparation saveStatus="Belum dimulai" textScale={textScale} setTextScale={setTextScale} highContrast={highContrast} setHighContrast={setHighContrast} enterFullscreen={() => { void document.documentElement.requestFullscreen?.(); }} />
             <main className="mx-auto max-w-2xl px-4 py-10" style={{ fontSize: `${textScale}%` }}>
                 <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-                    <h2 className={`text-xl font-bold text-slate-900 ${waiting ? 'text-center' : ''}`}>{waiting ? 'Kamu sedang dalam antrean' : 'Siap memulai try out?'}</h2>
-                    {waiting ? <p className="mt-3 text-center leading-7 text-slate-600">Peserta masuk secara bertahap. Tempatmu sudah tersimpan, tinggal tunggu giliranmu.</p> : <>
+                    <h2 className={`text-xl font-bold text-slate-900 ${waiting ? 'text-center' : ''}`}>{sessionBlocked ? 'Menunggu sesi berikutnya' : waiting ? 'Kamu sedang dalam antrean' : 'Siap memulai try out?'}</h2>
+                    {sessionBlocked && assessment.start_window ? <SessionStartNotice window={assessment.start_window} countdown={session.countdown} awaitingSession={session.awaitingSession} /> : waiting ? <p className="mt-3 text-center leading-7 text-slate-600">Peserta masuk secara bertahap. Tempatmu sudah tersimpan, tinggal tunggu giliranmu.</p> : <>
                     <p className="mt-3 text-slate-600">{assessment.question_count} soal · Durasi paket {assessment.duration_minutes} menit.</p>
                     {assessment.session_limited
                         ? <p className="mt-3 leading-7 text-slate-600">Tekan Mulai sekali. Jika ada antrean, soal akan terbuka otomatis saat giliranmu tiba. Timer berjalan setelah ujian dimulai dan berhenti paling lambat pukul {formatTime(startDeadline)} WIB.</p>
@@ -105,13 +110,13 @@ export default function Prepare({ assessment, packet }: { assessment: Assessment
                         <p className="mt-4 text-sm leading-6 text-emerald-800">Biarkan halaman ini tetap terbuka. Kamu akan masuk otomatis saat giliranmu tiba.</p>
                         <p className="mt-2 text-xs leading-5 text-emerald-700">Waktu pengerjaan ujian belum dimulai.</p>
                     </div>}
-                    {!canStart && <p className="mt-3 text-sm font-medium text-slate-700">Waktu untuk memulai sudah habis.</p>}
-                    {packet && !packetReady && <p className="mt-3 text-sm text-slate-600" role="status">{packetFailed ? 'Persiapan soal belum berhasil.' : 'Menyiapkan soal secara bertahap. Timer ujian belum berjalan.'}</p>}
-                    {packetFailed && !packetReady && <button type="button" onClick={() => { setInlinePacket(true); setPacketReady(true); }} className="mt-3 text-sm font-semibold text-emerald-700 underline">Lanjutkan dengan pemuatan biasa</button>}
+                    {!canStart && !sessionBlocked && <p className="mt-3 text-sm font-medium text-slate-700">Waktu untuk memulai sudah habis.</p>}
+                    {!sessionBlocked && packet && !packetReady && <p className="mt-3 text-sm text-slate-600" role="status">{packetFailed ? 'Persiapan soal belum berhasil.' : 'Menyiapkan soal secara bertahap. Timer ujian belum berjalan.'}</p>}
+                    {!sessionBlocked && packetFailed && !packetReady && <button type="button" onClick={() => { setInlinePacket(true); setPacketReady(true); }} className="mt-3 text-sm font-semibold text-emerald-700 underline">Lanjutkan dengan pemuatan biasa</button>}
                     <button type="button" disabled={starting || waiting || !canStart || !packetReady} onClick={() => {
                         if (assessment.session_limited) start();
                         else { setNow(Date.now()); setError(''); setShowStart(true); }
-                    }} className="mt-6 min-h-12 w-full rounded-xl bg-emerald-600 px-6 py-3 font-bold text-white hover:bg-emerald-500 disabled:opacity-50">{!packetReady ? 'Menyiapkan soal…' : starting ? 'Menyiapkan ujian…' : waiting ? 'Dalam antrean' : 'Mulai'}</button>
+                    }} className="mt-6 min-h-12 w-full rounded-xl bg-emerald-600 px-6 py-3 font-bold text-white hover:bg-emerald-500 disabled:opacity-50">{sessionBlocked ? 'Belum dapat memulai' : !packetReady ? 'Menyiapkan soal…' : starting ? 'Menyiapkan ujian…' : waiting ? 'Dalam antrean' : 'Mulai'}</button>
                     <Link href={route('assessments.index')} className="mt-4 block text-center text-sm font-semibold text-slate-600">Kembali ke daftar try out</Link>
                 </section>
             </main>

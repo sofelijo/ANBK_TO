@@ -1,3 +1,5 @@
+import ScheduledStartAction from '@/Components/ScheduledStartAction';
+import type { AssessmentStartWindow } from '@/Hooks/useAssessmentStartWindow';
 import MobileDisclosure from '@/Components/MobileDisclosure';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import Modal from '@/Components/Modal';
@@ -32,6 +34,7 @@ type Assessment = {
     starts_at?: string;
     ends_at?: string;
     schedules_count?: number;
+    start_window?: AssessmentStartWindow | null;
     schedules?: { id: number; school_npsn: string; starts_at: string; ends_at: string; session_number: number }[];
     settings?: { type?: 'regular' | 'together'; type_label?: string; selection_mode?: string; allowed_schedule_dates?: string[] };
     attempts?: { public_id: string; status: string }[];
@@ -336,6 +339,8 @@ export default function Index({
                                         >
                                             Lanjutkan
                                         </Link>
+                                    ) : isTogether && assessment.start_window && (!assessment.ends_at || Date.parse(assessment.ends_at) > Date.now()) ? (
+                                        <ScheduledStartAction assessmentId={assessment.id} window={assessment.start_window} />
                                     ) : isTogether && !schoolSchedule ? (
                                         <button
                                             disabled

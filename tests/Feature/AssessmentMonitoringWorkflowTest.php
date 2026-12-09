@@ -31,11 +31,94 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Testing\AssertableInertia as Assert;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 use Tests\TestCase;
 
 class AssessmentMonitoringWorkflowTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_operator_exports_excel_for_own_school_with_text_identifiers_and_hidden_provisional_results(): void
+    {
+        [$operator, $student, , $otherStudent, $assessment, $question] = $this->scenario();
+        $student->update(['name' => '=1+1']);
+        $attempt = $this->attempt($assessment, $student, $question);
+        $attempt->answers()->create([
+            'question_id' => $question->id,
+            'response' => ['option_ids' => [$question->options()->where('is_correct', true)->sole()->id]],
+            'is_correct' => true,
+        ]);
+        $this->attempt($assessment, $otherStudent, $question);
+        $response = $this->actingAs($operator)->get(route('monitoring.export', [
+            'assessment_id' => $assessment->id, 'school_id' => $otherStudent->school_id,
+        ]))->assertOk()->assertDownload("toa-monitoring-10000002-{$assessment->id}.xlsx")
+            ->assertHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        $file = tempnam(sys_get_temp_dir(), 'toa-monitoring-');
+        try {
+            file_put_contents($file, $response->streamedContent());
+            $book = IOFactory::load($file);
+            $sheet = $book->getActiveSheet();
+            $this->assertSame('Sekolah Peserta', $sheet->getCell('B2')->getValue());
+            $this->assertSame('10000002', $sheet->getCell('B3')->getValue());
+            $this->assertSame(9, $sheet->getHighestDataRow());
+            $this->assertSame('=1+1', $sheet->getCell('A9')->getValue());
+            $this->assertSame(DataType::TYPE_STRING, $sheet->getCell('A9')->getDataType());
+            $this->assertSame('0010000001', $sheet->getCell('B9')->getValue());
+            $this->assertSame(1, $sheet->getCell('G9')->getValue());
+            foreach (['I9', 'J9', 'K9', 'L9', 'M9'] as $cell) {
+                $this->assertNull($sheet->getCell($cell)->getValue());
+            }
+            $this->assertSame('Terjawab', $sheet->getCell('N9')->getValue());
+            $book->disconnectWorksheets();
+        } finally {
+            unlink($file);
+        }
+    }
+
+    public function test_operator_export_hides_correctness_until_review_release_even_when_admin_populates_cache(): void
+    {
+        [$operator, $student, , , $assessment, $question] = $this->scenario();
+        $assessment->update(['settings' => ['type' => Assessment::TYPE_TOGETHER, 'review_release_at' => now()->addHours(4)->toIso8601String()]]);
+        $attempt = $this->attempt($assessment, $student, $question);
+        $attempt->update(['status' => AttemptStatus::Submitted, 'score' => 1, 'max_score' => 1, 'submitted_at' => now()]);
+        $attempt->answers()->create([
+            'question_id' => $question->id,
+            'response' => ['option_ids' => [$question->options()->where('is_correct', true)->sole()->id]],
+            'is_correct' => true,
+        ]);
+        $admin = User::where('role', UserRole::Admin)->firstOrFail();
+        $this->actingAs($admin)->get(route('monitoring.index', ['assessment_id' => $assessment->id, 'school_id' => $operator->school_id]))->assertOk();
+        foreach ([false, true] as $released) {
+            if ($released) {
+                $this->travel(5)->hours();
+            }
+            $response = $this->actingAs($operator)->get(route('monitoring.export', ['assessment_id' => $assessment->id]))->assertOk();
+            $file = tempnam(sys_get_temp_dir(), 'toa-monitoring-');
+            try {
+                file_put_contents($file, $response->streamedContent());
+                $book = IOFactory::load($file);
+                $sheet = $book->getActiveSheet();
+                $this->assertSame($released ? 'Benar' : 'Terjawab', $sheet->getCell('N9')->getValue());
+                $this->assertSame($released ? 1 : null, $sheet->getCell('I9')->getValue());
+                $this->assertSame(100, $sheet->getCell('M9')->getValue());
+                $book->disconnectWorksheets();
+            } finally {
+                unlink($file);
+            }
+        }
+    }
+
+    public function test_monitoring_export_rejects_unavailable_packages_and_unauthorized_roles(): void
+    {
+        [$operator, $student, , $otherStudent, $assessment, $question] = $this->scenario();
+        $this->attempt($assessment, $otherStudent, $question);
+        $this->actingAs($operator)->get(route('monitoring.export', ['assessment_id' => $assessment->id]))->assertNotFound();
+        $this->get(route('monitoring.export'))->assertRedirect()->assertSessionHasErrors('assessment_id');
+        $this->actingAs($student)->get(route('monitoring.export', ['assessment_id' => $assessment->id]))->assertForbidden();
+        $teacher = $this->user($operator->school, 'Guru Ekspor', 'guru-ekspor@example.com', UserRole::Teacher);
+        $this->actingAs($teacher)->get(route('monitoring.export', ['assessment_id' => $assessment->id]))->assertForbidden();
+    }
 
     public function test_monitoring_achievement_is_only_available_after_grading_finishes(): void
     {

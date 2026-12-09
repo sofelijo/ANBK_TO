@@ -13,6 +13,7 @@ use App\Models\Question;
 use App\Models\Subject;
 use App\Models\User;
 use App\Notifications\ActionNotification;
+use App\Services\AssessmentStartWindow;
 use App\Services\AuditLogger;
 use App\Services\BundleQuestionSelector;
 use App\Services\NotificationAudience;
@@ -162,6 +163,8 @@ class AssessmentController extends Controller
         return Inertia::render('Assessments/Index', [
             'assessments' => $assessments->map(fn (Assessment $a) => [
                 ...$a->toArray(),
+                'start_window' => $user->hasRole(UserRole::Student) && $a->requiresSchoolSchedule()
+                    ? app(AssessmentStartWindow::class)->forSchool($a, $schoolNpsn) : null,
                 'settings' => [
                     ...($a->settings ?? []),
                     'type' => $a->assessmentType(),

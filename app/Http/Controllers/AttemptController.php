@@ -12,6 +12,7 @@ use App\Models\Attempt;
 use App\Models\Question;
 use App\Services\AI\AiManager;
 use App\Services\AssessmentStartQueue;
+use App\Services\AssessmentStartWindow;
 use App\Services\AttemptGradingService;
 use App\Services\AttemptQuestionSelector;
 use App\Services\AttemptResultAccess;
@@ -59,18 +60,22 @@ class AttemptController extends Controller
         $queuedUntil = null;
         $queuedAt = null;
         $scheduled = $assessment->requiresSchoolSchedule();
+        $startWindow = null;
         if ($scheduled) {
+            $startWindow = app(AssessmentStartWindow::class)->forSchool($assessment, $user->school()->value('npsn'));
             $schedule = $assessment->schedules()
                 ->where('school_npsn', $user->school()->value('npsn'))
                 ->where('starts_at', '<=', now())
                 ->where('ends_at', '>', now())
                 ->first();
-            abort_if($schedule === null, 403, 'Sekolah Anda belum memiliki jadwal aktif untuk try out ini.');
-            $queuedUntil = $startQueue->readyAt($schedule, $user->id);
-            $queuedAt = $startQueue->joinedAt($schedule, $user->id);
-            $sessionStartDeadline = $schedule->ends_at;
-            if (! $startDeadline || $sessionStartDeadline->lt($startDeadline)) {
-                $startDeadline = $sessionStartDeadline;
+            abort_if($schedule === null && $startWindow['next_schedule'] === null, 403, 'Sekolah Anda belum memiliki jadwal aktif untuk try out ini.');
+            if ($schedule) {
+                $queuedUntil = $startQueue->readyAt($schedule, $user->id);
+                $queuedAt = $startQueue->joinedAt($schedule, $user->id);
+                $sessionStartDeadline = $schedule->ends_at;
+                if (! $startDeadline || $sessionStartDeadline->lt($startDeadline)) {
+                    $startDeadline = $sessionStartDeadline;
+                }
             }
         }
 
@@ -94,6 +99,7 @@ class AttemptController extends Controller
                 'queued_until' => $queuedUntil?->toISOString(),
                 'queued_at' => $queuedAt?->toISOString(),
                 'session_limited' => $scheduled,
+                'start_window' => $startWindow,
             ],
         ]);
     }
@@ -145,6 +151,10 @@ class AttemptController extends Controller
                 );
             }
 
+            if (! app(AssessmentStartWindow::class)->canStart($schedule)) {
+                return to_route('attempts.prepare', $assessment);
+            }
+
             try {
                 $readyAt = $startQueue->readyAt($schedule, $user->id);
                 if ($readyAt === null && $schedule->usesStartQueue()) {
@@ -155,7 +165,9 @@ class AttemptController extends Controller
             }
 
             $attemptStartedAt = now();
-            abort_if($attemptStartedAt->gte($schedule->ends_at), 403, 'Sesi sekolah sudah berakhir.');
+            if (! app(AssessmentStartWindow::class)->canStart($schedule)) {
+                return to_route('attempts.prepare', $assessment);
+            }
             if ($readyAt?->gt($attemptStartedAt)) {
                 return to_route('attempts.prepare', $assessment);
             }
@@ -177,6 +189,9 @@ class AttemptController extends Controller
 
             if ($attempt === null && $scheduleId !== null) {
                 $schedule = AssessmentSchedule::query()->lockForUpdate()->findOrFail($scheduleId);
+                if (! app(AssessmentStartWindow::class)->canStart($schedule)) {
+                    throw ValidationException::withMessages(['start' => 'Sisa waktu sesi kurang dari 30 menit. Tunggu jadwal berikutnya atau hubungi operator sekolah.']);
+                }
                 $participantCount = Attempt::query()
                     ->where('assessment_schedule_id', $schedule->id)
                     ->count();

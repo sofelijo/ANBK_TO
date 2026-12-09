@@ -12,6 +12,7 @@ use App\Models\Question;
 use App\Models\School;
 use App\Services\AssessmentAiAnalysisData;
 use App\Services\ManualRefreshCache;
+use App\Services\MonitoringExcelExport;
 use App\Services\QuestionScorer;
 use App\Services\QuestionSnapshotService;
 use App\Services\StudentQuestionPresenter;
@@ -23,6 +24,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class AssessmentMonitoringController extends Controller
 {
@@ -32,6 +34,31 @@ class AssessmentMonitoringController extends Controller
         QuestionSnapshotService $snapshotService,
         AssessmentAiAnalysisData $analysisData,
     ): Response {
+        return Inertia::render('Monitoring/Index', $this->pageData($request, $scorer, $snapshotService, $analysisData));
+    }
+
+    public function export(
+        Request $request,
+        QuestionScorer $scorer,
+        QuestionSnapshotService $snapshotService,
+        AssessmentAiAnalysisData $analysisData,
+        MonitoringExcelExport $export,
+    ): StreamedResponse {
+        $request->validate(['assessment_id' => ['required', 'integer', 'min:1']]);
+        $data = $this->pageData($request, $scorer, $snapshotService, $analysisData);
+        abort_unless($data['selectedAssessmentId'] === $request->integer('assessment_id'), 404);
+        abort_if($data['contentLocked'], 403);
+        abort_unless($data['monitor'], 404);
+
+        return $export->download($data['monitor'], $data['selectedSchool']);
+    }
+
+    private function pageData(
+        Request $request,
+        QuestionScorer $scorer,
+        QuestionSnapshotService $snapshotService,
+        AssessmentAiAnalysisData $analysisData,
+    ): array {
         $isAdmin = $request->user()->canReadAdminData();
         $schools = $isAdmin
             ? School::query()->whereNotNull('npsn')->orderBy('name')->get(['id', 'name', 'npsn'])
@@ -69,7 +96,7 @@ class AssessmentMonitoringController extends Controller
         $reviewReleased = $isAdmin || ($selectedAssessmentId
             && Assessment::query()->findOrFail($selectedAssessmentId)->reviewIsReleased());
 
-        return Inertia::render('Monitoring/Index', [
+        return [
             'contentLocked' => $contentLocked,
             'canChooseSchool' => $isAdmin,
             'canDeleteAttempts' => $isAdmin,
@@ -86,7 +113,7 @@ class AssessmentMonitoringController extends Controller
                 ? app(ManualRefreshCache::class)->get("monitoring:analysis:v1:{$schoolId}:{$selectedAssessmentId}", 120,
                     fn (): array => $this->aiAnalysis($selectedAssessmentId, $schoolId, $analysisData))
                 : null,
-        ]);
+        ];
     }
 
     private function presentMonitor(array $monitor, bool $isAdmin, bool $reviewReleased): array
