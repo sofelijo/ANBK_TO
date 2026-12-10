@@ -120,6 +120,26 @@ class AssessmentMonitoringWorkflowTest extends TestCase
         $this->actingAs($teacher)->get(route('monitoring.export', ['assessment_id' => $assessment->id]))->assertForbidden();
     }
 
+    public function test_school_average_uses_only_final_results_at_the_operators_school(): void
+    {
+        [$operator, $student, $pending, $otherStudent, $assessment, $question] = $this->scenario();
+        $finished = $this->attempt($assessment, $student, $question);
+        $finished->update(['status' => AttemptStatus::Submitted, 'score' => 8, 'max_score' => 29]);
+        $processing = $this->attempt($assessment, $pending, $question);
+        $processing->update(['status' => AttemptStatus::Processing, 'score' => 10, 'max_score' => 10]);
+        $other = $this->attempt($assessment, $otherStudent, $question);
+        $other->update(['status' => AttemptStatus::Submitted, 'score' => 10, 'max_score' => 10]);
+        $url = route('monitoring.index', ['assessment_id' => $assessment->id]);
+        $this->actingAs($operator)->get($url)->assertInertia(fn (Assert $page) => $page
+            ->where('monitor.school_average_count', 1)
+            ->where('monitor.school_average_percentage', 27.59));
+        $finished->update(['status' => AttemptStatus::Processing]);
+        $this->travel(121)->seconds();
+        $this->get($url)->assertInertia(fn (Assert $page) => $page
+            ->where('monitor.school_average_count', 0)
+            ->where('monitor.school_average_percentage', null));
+    }
+
     public function test_monitoring_achievement_is_only_available_after_grading_finishes(): void
     {
         [$operator, $student, $pending, , $assessment, $question] = $this->scenario();

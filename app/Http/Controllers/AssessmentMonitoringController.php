@@ -140,6 +140,15 @@ class AssessmentMonitoringController extends Controller
             return $row;
         }, $monitor['rows']);
 
+        $finalRows = collect($monitor['rows'])->where('achievement_is_final', true);
+        $monitor['school_average_count'] = $finalRows->count();
+        $monitor['school_average_percentage'] = $finalRows->isEmpty() ? null : round(
+            $finalRows->avg(fn (array $row): float => $row['max_score'] > 0
+                ? $row['score'] / $row['max_score'] * 100
+                : 0),
+            2,
+        );
+
         return $monitor;
     }
 

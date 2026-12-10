@@ -41,6 +41,8 @@ type Monitor = {
     participant_count: number;
     in_progress_count: number;
     submitted_count: number;
+    school_average_count: number;
+    school_average_percentage: number | null;
     refreshed_at: string;
     next_refresh_at?: string;
     refresh_after_seconds?: number;
@@ -370,10 +372,11 @@ export default function Index({
                     </section>
                 ) : (
                     <>
-                        <section className="toa-summary-grid grid grid-cols-2 gap-3 sm:gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                        <section className="toa-summary-grid grid grid-cols-2 gap-3 sm:gap-4 sm:grid-cols-2 xl:grid-cols-5">
                             <SummaryCard label="Peserta masuk" value={monitor.participant_count} tone="slate" />
                             <SummaryCard label="Sedang mengerjakan" value={monitor.in_progress_count} tone="amber" />
                             <SummaryCard label="Sudah selesai" value={monitor.submitted_count} tone="emerald" />
+                            <SummaryCard label="Rata-rata sekolah" value={monitor.school_average_percentage === null ? '—' : `${monitor.school_average_percentage.toLocaleString('id-ID', { maximumFractionDigits: 2 })}%`} tone="indigo" />
                             <SummaryCard label="Jumlah soal" value={monitor.question_count} tone="indigo" />
                         </section>
 
@@ -784,7 +787,7 @@ function AiAnalysisPanel({
     );
 }
 
-function SummaryCard({ label, value, tone }: { label: string; value: number; tone: 'slate' | 'amber' | 'emerald' | 'indigo' }) {
+function SummaryCard({ label, value, tone }: { label: string; value: number | string; tone: 'slate' | 'amber' | 'emerald' | 'indigo' }) {
     const tones = {
         slate: 'bg-slate-100 text-slate-700',
         amber: 'bg-amber-100 text-amber-700',
