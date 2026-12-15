@@ -380,6 +380,19 @@ export default function Index({
                             <SummaryCard label="Jumlah soal" value={monitor.question_count} tone="indigo" />
                         </section>
 
+                        {aiAnalysis ? (
+                            <AiAnalysisPanel
+                                key={`${selectedSchoolId}-${selectedAssessmentId}`}
+                                analysis={aiAnalysis}
+                            />
+                        ) : <section className="rounded-2xl border border-dashed border-indigo-200 bg-indigo-50/50 p-5 sm:p-6">
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                                <h2 className="font-bold text-slate-900">Analisis pembelajaran sekolah</h2>
+                                <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-indigo-700">Coming soon</span>
+                            </div>
+                            <p className="mt-2 text-sm text-slate-600">Statistik kompetensi, soal sulit, dan rekomendasi pembelajaran akan segera hadir.</p>
+                        </section>}
+
                         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
                             <div className="flex flex-col justify-between gap-3 border-b border-slate-200 px-5 py-4 lg:flex-row lg:items-center">
                                 <div>
@@ -535,19 +548,6 @@ export default function Index({
                                 </>
                             )}
                         </section>
-
-                        {aiAnalysis ? (
-                            <AiAnalysisPanel
-                                key={`${selectedSchoolId}-${selectedAssessmentId}`}
-                                analysis={aiAnalysis}
-                            />
-                        ) : <section className="rounded-2xl border border-dashed border-indigo-200 bg-indigo-50/50 p-5 sm:p-6">
-                            <div className="flex flex-wrap items-center justify-between gap-3">
-                                <h2 className="font-bold text-slate-900">Analisis pembelajaran sekolah</h2>
-                                <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-indigo-700">Coming soon</span>
-                            </div>
-                            <p className="mt-2 text-sm text-slate-600">Statistik kompetensi, soal sulit, dan rekomendasi pembelajaran akan segera hadir.</p>
-                        </section>}
 
                     </>
                 )}
