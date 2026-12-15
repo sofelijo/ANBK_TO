@@ -73,8 +73,8 @@ class AttemptWorkflowTest extends TestCase
             'scheduled_date' => $custom->format('Y-m-d'), 'session_number' => 1, 'student_count' => 1,
             'starts_at' => $custom, 'ends_at' => $later, 'created_by' => $assessment->created_by,
         ]);
-        $this->get($url)->assertInertia(fn (Assert $page) => $page->where('reviewRelease.locked', true)
-            ->where('reviewRelease.release_at', $later->toIso8601String()));
+        $this->get($url)->assertInertia(fn (Assert $page) => $page->where('reviewRelease.locked', false)
+            ->where('reviewRelease.release_at', $custom->toIso8601String()));
     }
 
     public function test_together_review_waits_for_full_participant_duration_beyond_package_end(): void
@@ -93,6 +93,11 @@ class AttemptWorkflowTest extends TestCase
             ->where('reviewRelease.locked', true)
             ->where('reviewRelease.release_at', $deadline->toIso8601String())
             ->has('questionReviews', 0))->assertDontSee('correct_option_ids');
+        $assessment->update(['settings' => ['type' => 'together', 'review_release_at' => $end->toIso8601String()]]);
+        $this->get($url)->assertInertia(fn (Assert $page) => $page
+            ->where('reviewRelease.locked', false)->where('reviewRelease.release_at', $end->toIso8601String())
+            ->has('questionReviews', 2));
+        $assessment->update(['settings' => ['type' => 'together']]);
         $this->travelTo($deadline->copy()->subSecond());
         $this->get($url)->assertInertia(fn (Assert $page) => $page->where('reviewRelease.locked', true));
         $this->travelTo($deadline);
@@ -135,7 +140,7 @@ class AttemptWorkflowTest extends TestCase
         $this->assertFalse($created->reviewIsReleased());
         $this->travelTo(CarbonImmutable::parse('2026-08-09T18:00'));
         $this->assertTrue($created->reviewIsReleased());
-        $this->assertNotNull($created->scheduleUnavailableReason(
+        $this->assertNull($created->scheduleUnavailableReason(
             CarbonImmutable::parse('2026-08-09 17:00'), CarbonImmutable::parse('2026-08-09 19:00'),
         ));
     }

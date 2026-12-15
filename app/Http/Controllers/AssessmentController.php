@@ -703,6 +703,22 @@ class AssessmentController extends Controller
         ]);
     }
 
+    public function releaseReviewNow(Request $request, Assessment $assessment): RedirectResponse
+    {
+        $this->ensureEditable($request, $assessment);
+        abort_unless($assessment->requiresSchoolSchedule(), 422, 'Jadwal rilis hanya berlaku untuk Try Out Bersama.');
+
+        DB::transaction(function () use ($assessment): void {
+            $locked = Assessment::query()->lockForUpdate()->findOrFail($assessment->id);
+            $locked->update(['settings' => [
+                ...($locked->settings ?? []),
+                'review_release_at' => now()->toIso8601String(),
+            ]]);
+        });
+
+        return back()->with('success', 'Pembahasan dirilis sekarang.');
+    }
+
     public function update(Request $request, Assessment $assessment, NotificationAudience $audience): RedirectResponse
     {
         $this->ensureEditable($request, $assessment);
@@ -963,14 +979,6 @@ class AssessmentController extends Controller
             'question_count.between' => 'Jumlah soal harus antara 1 sampai 100.',
             'ends_at.after' => 'Tanggal selesai harus sama dengan atau setelah tanggal mulai.',
         ]);
-
-        if ($data['assessment_type'] === Assessment::TYPE_TOGETHER && ! empty($data['review_release_at'])) {
-            $release = CarbonImmutable::parse($data['review_release_at']);
-            $existing = $request->route('assessment');
-            if ($existing instanceof Assessment && $existing->schedules()->where('ends_at', '>', $release)->exists()) {
-                throw ValidationException::withMessages(['review_release_at' => 'Masih ada sesi yang berakhir setelah jadwal rilis pembahasan. Pilih waktu setelah sesi terakhir.']);
-            }
-        }
 
         if ($data['selection_mode'] === 'competency') {
             $rows = collect($data['competency_rows']);

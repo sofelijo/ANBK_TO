@@ -69,6 +69,7 @@ type Props = {
 
 export default function Create({ questions, competencies, subjects, assessmentTypes, questionTypes, assessment }: Props) {
     const [unpublishing, setUnpublishing] = useState(false);
+    const releaseNow = useForm({});
     const emptyForm: AssessmentForm = {
         subject_id: '',
         competency_slots: [],
@@ -428,9 +429,20 @@ export default function Create({ questions, competencies, subjects, assessmentTy
                                     <input id="review-release" type="datetime-local" step={1} value={data.review_release_at}
                                         onChange={(event) => setData('review_release_at', event.target.value)}
                                         className="mt-2 block w-full rounded-lg border-slate-300 text-sm focus:border-emerald-500 focus:ring-emerald-500" />
-                                    <p className="mt-2 text-xs leading-5 text-slate-500">Kosongkan untuk membuka pembahasan otomatis setelah akhir periode paket{scheduleEnabled ? `, ${new Date(`${data.ends_at}T23:59:59+07:00`).toLocaleString('id-ID', {timeZone:'Asia/Jakarta', dateStyle:'long', timeStyle:'short'})} WIB` : ''}. Jadwal rilis boleh sebelum tanggal selesai paket, selama seluruh sesi sudah berakhir.</p>
+                                    <p className="mt-2 text-xs leading-5 text-slate-500">Kosongkan untuk membuka pembahasan otomatis setelah akhir periode paket{scheduleEnabled ? `, ${new Date(`${data.ends_at}T23:59:59+07:00`).toLocaleString('id-ID', {timeZone:'Asia/Jakarta', dateStyle:'long', timeStyle:'short'})} WIB` : ''}. Jadwal rilis yang diisi berlaku sesuai waktu pilihan Anda, meskipun periode paket atau sesi sekolah belum selesai.</p>
                                     {!scheduleEnabled && !data.review_release_at && <p className="mt-2 text-xs text-amber-800">Waktu akhir paket belum ditentukan. Pembahasan tetap terkunci sampai jadwal rilis atau akhir periode paket ditetapkan.</p>}
                                     <InputError message={errors.review_release_at} />
+                                    {assessment && <div className="mt-3">
+                                        <button type="button" disabled={processing || releaseNow.processing || unpublishing}
+                                            onClick={() => releaseNow.post(route('assessments.release-review-now', assessment.id), {
+                                                preserveScroll: true,
+                                                onSuccess: (page) => setData('review_release_at', (page.props.assessment as ExistingAssessment).review_release_at ?? ''),
+                                            })}
+                                            className="inline-flex min-h-11 items-center justify-center rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
+                                            {releaseNow.processing ? 'Merilis…' : 'Rilis pembahasan sekarang'}
+                                        </button>
+                                        <p className="mt-2 text-xs leading-5 text-slate-500">Langsung membuka pembahasan untuk siswa yang sudah selesai. Perubahan lain di formulir belum disimpan.</p>
+                                    </div>}
                                 </div>}
                             </section>
                         </div>

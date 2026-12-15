@@ -80,7 +80,10 @@ class Assessment extends Model
             return null;
         }
         $custom = data_get($this->settings, 'review_release_at');
-        $release = $custom ? CarbonImmutable::parse($custom) : $this->ends_at;
+        if ($custom) {
+            return CarbonImmutable::parse($custom);
+        }
+        $release = $this->ends_at;
 
         if (! $release) {
             return null;
@@ -114,10 +117,6 @@ class Assessment extends Model
 
     public function scheduleUnavailableReason(CarbonInterface $startsAt, CarbonInterface $endsAt): ?string
     {
-        if ($this->requiresSchoolSchedule() && ($release = data_get($this->settings, 'review_release_at'))
-            && $endsAt->gt(CarbonImmutable::parse($release))) {
-            return 'Sesi harus selesai sebelum jadwal rilis pembahasan. Perbarui jadwal rilis pembahasan jika periode paket diperpanjang.';
-        }
         if (($this->starts_at && $startsAt->lt($this->starts_at))
             || ($this->ends_at && $endsAt->gt($this->ends_at))) {
             return 'Sesi harus berada dalam periode tanggal dan jam pengerjaan paket.';

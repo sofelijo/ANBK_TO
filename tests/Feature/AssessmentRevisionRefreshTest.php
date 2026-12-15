@@ -6,9 +6,11 @@ use App\Enums\AssessmentStatus;
 use App\Enums\QuestionStatus;
 use App\Enums\UserRole;
 use App\Models\Assessment;
+use App\Models\AssessmentSchedule;
 use App\Models\Attempt;
 use App\Models\Competency;
 use App\Models\Question;
+use App\Models\School;
 use App\Models\Subject;
 use App\Models\User;
 use App\Services\QuestionSnapshotService;
@@ -178,6 +180,14 @@ class AssessmentRevisionRefreshTest extends TestCase
             ->assertOk()->viewData('page')['props']['assessment'];
         unset($payload['status']);
 
+        $school = School::create(['name' => 'Sekolah TOA', 'npsn' => '10000001']);
+        AssessmentSchedule::create([
+            'assessment_id' => $assessment->id, 'school_npsn' => $school->npsn,
+            'scheduled_date' => '2026-12-16', 'session_number' => 1, 'student_count' => 1,
+            'starts_at' => '2026-12-16 08:00:00', 'ends_at' => '2026-12-16 09:00:00',
+            'created_by' => $admin->id,
+        ]);
+
         // Set, reschedule, and clear the release date without changing publication.
         foreach (['2026-12-15T09:00', '2026-12-17T09:00', '2026-12-18T10:00', null] as $release) {
             $payload['review_release_at'] = $release;
@@ -197,6 +207,29 @@ class AssessmentRevisionRefreshTest extends TestCase
             ->assertSessionHasErrors('review_release_at');
         $this->assertNull($assessment->fresh()->settings['review_release_at']);
         $this->assertSame(AssessmentStatus::Published, $assessment->fresh()->status);
+    }
+
+    public function test_release_review_now_uses_server_time_and_preserves_package(): void
+    {
+        [$admin, $assessment, $question] = $this->scenario();
+        $assessment->questions()->attach($question->id, ['position' => 1, 'points' => 1]);
+        $assessment->update([
+            'ends_at' => now()->addWeek(),
+            'settings' => ['type' => Assessment::TYPE_TOGETHER, 'shuffle_questions' => true, 'review_release_at' => now()->addWeek()->toIso8601String()],
+        ]);
+        $this->freezeTime();
+        $url = route('assessments.release-review-now', $assessment);
+        $this->actingAs(User::factory()->create(['role' => UserRole::Student]))->post($url)->assertForbidden();
+        $this->actingAs($admin)->from(route('assessments.edit', $assessment))->post($url)
+            ->assertRedirect(route('assessments.edit', $assessment))->assertSessionHas('success', 'Pembahasan dirilis sekarang.');
+        $assessment->refresh();
+        $this->assertSame(now()->toIso8601String(), $assessment->settings['review_release_at']);
+        $this->assertTrue($assessment->reviewIsReleased());
+        $this->assertTrue($assessment->settings['shuffle_questions']);
+        $this->assertSame(AssessmentStatus::Published, $assessment->status);
+        $this->assertSame($question->id, $assessment->questions->sole()->id);
+        $assessment->update(['settings' => ['type' => Assessment::TYPE_REGULAR]]);
+        $this->post($url)->assertUnprocessable();
     }
 
     public function test_editing_schedule_dates_does_not_publish_a_draft_package(): void
