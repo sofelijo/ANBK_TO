@@ -1,3 +1,4 @@
+import QuestionPdfButton from '@/Components/QuestionPdfButton';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import FormattedText from '@/Components/FormattedText';
 import QuestionReviewCard, { type QuestionReview } from '@/Components/QuestionReviewCard';
@@ -127,7 +128,10 @@ export default function ResultPage({ attempt, questionReviews, reviewRelease, pr
                         </div>
                     </div>
                 </section> : <section>
+                    <div className="flex flex-wrap items-center justify-between gap-3">
                     <h2 className="text-lg font-semibold text-slate-900">Pembahasan soal</h2>
+                        {!preview && questionReviews.length > 0 && <QuestionPdfButton label="Download pembahasan (PDF)" load={async () => ({ title: attempt.assessment.title, questions: questionReviews, showAnswers: true })} />}
+                    </div>
                     <p className="mt-1 text-sm text-slate-500">Pilihanmu yang salah ditandai merah. Jawaban benar ditandai hijau. Urutan soal dan pilihan sama seperti saat ujian.</p>
                     <div className="mt-4 space-y-4">
                         {questionReviews.map((question) => (

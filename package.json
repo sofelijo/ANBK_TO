@@ -8,7 +8,8 @@
         "dev": "vite",
         "test:autosave": "node --test tests/frontend/answer-queue.test.mjs",
         "test:submit": "node --test tests/frontend/submit-attempt.test.mjs",
-        "test:load": "node --test tests/frontend/load-workload.test.mjs"
+        "test:load": "node --test tests/frontend/load-workload.test.mjs",
+        "test:pdf": "node --test tests/frontend/question-pdf.test.mjs"
     },
     "devDependencies": {
         "@headlessui/react": "^2.0.0",
@@ -32,6 +33,7 @@
     "dependencies": {
         "@fontsource-variable/figtree": "^5.3.0",
         "dompurify": "^3.4.16",
+        "html2canvas": "^1.4.1",
         "jspdf": "^4.2.1",
         "jspdf-autotable": "^5.0.9"
     }

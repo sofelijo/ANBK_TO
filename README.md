@@ -53,7 +53,7 @@ AI hanya digunakan untuk pembuatan konten, review, chatbot belajar, dan ringkasa
 - Paket terbit dapat dikembalikan ke draft dan diterbitkan ulang. Jadwal dan riwayat dipertahankan; pengerjaan yang sudah dimulai tetap dapat dilanjutkan.
 - AI untuk variasi soal, soal cerita, review, chatbot privat siswa, dan ringkasan hasil.
 - Paket manual, acak, komposisi per kompetensi, dan blueprint berdasarkan kompetensi, bentuk soal, serta kesulitan.
-- Set soal personal per siswa untuk mode otomatis: soal dipilih saat siswa memulai ujian dan memprioritaskan soal yang paling jarang dikerjakan siswa tersebut.
+- Try Out Bersama memakai isi soal yang tercantum dalam paket terbit untuk semua siswa, termasuk snapshot soal dan bobot nilainya. Mode otomatis/komposisi hanya menyusun paket; urutan soal dan opsi tetap dapat diacak. Try Out Reguler dalam mode otomatis memilih soal personal saat siswa memulai, dengan prioritas soal yang paling jarang dikerjakan siswa tersebut.
 - Pada Try Out Bersama, siswa dapat mulai selama sesi dan periode paket masih aktif. Waktu pengerjaan dihitung sejak siswa menekan Mulai dan berhenti saat durasi paket habis atau sesi berakhir, mana yang lebih dulu. Jika total kuota slot mencapai 1.200 peserta, siswa menekan Mulai sekali untuk masuk antrean. Ujian terbuka otomatis, dengan dua giliran mulai dijadwalkan per detik untuk slot yang sama. Minta sekolah masuk bergiliran sebelum sesi untuk menyebarkan beban login. Try Out Reguler tetap memakai durasi paket.
 - Timer, autosave server, cadangan jawaban di `localStorage`, sinkronisasi ulang, navigasi nomor, dan opsi wajib menjawab semua soal.
 - Scoring deterministik, peta kompetensi, rekomendasi latihan, event integritas, laporan, dan ekspor CSV.
@@ -93,11 +93,11 @@ Mode pemilihan soal:
 | Mode | Perilaku |
 |---|---|
 | Dipilih guru | Semua siswa menerima soal yang dipilih guru. Urutan dapat diacak. |
-| Acak sederhana | Set soal dipilih ketika masing-masing siswa mulai. |
-| Komposisi per kompetensi | Jumlah soal per kompetensi tetap, tetapi set soal dapat berbeda per siswa. |
-| Blueprint | Kompetensi, bentuk, kesulitan, dan kuota tetap; set soal dapat berbeda per siswa. |
+| Acak sederhana | Try Out Bersama memakai set soal paket; Try Out Reguler memilih set personal saat siswa mulai. |
+| Komposisi per kompetensi | Kuota kompetensi tetap. Try Out Bersama memakai set paket; set personal berlaku untuk Try Out Reguler. |
+| Blueprint | Kompetensi, bentuk, kesulitan, dan kuota tetap. Try Out Bersama memakai set paket; set personal berlaku untuk Try Out Reguler. |
 
-Untuk mode otomatis, setiap siswa memiliki set soal permanen di tabel `attempt_question`. Reload, logout, atau melanjutkan ujian tidak akan mengganti soal yang sudah diterima. Jika beberapa soal memiliki frekuensi pengerjaan sama, pemilihannya dilakukan secara acak.
+Untuk mode otomatis Try Out Reguler, setiap siswa memiliki set soal permanen di tabel `attempt_question`. Reload, logout, atau melanjutkan ujian tidak akan mengganti soal yang sudah diterima. Jika beberapa soal memiliki frekuensi pengerjaan sama, pemilihannya dilakukan secara acak.
 
 ## Menjalankan Secara Lokal
 
@@ -791,3 +791,13 @@ Menu **Pelaksanaan → Try Out Ulang** tersedia untuk operator, admin, dan sub a
 Admin atau sub admin menyetujui seluruh siswa dalam pengajuan, atau menolak dengan catatan wajib. Pengajuan ganda untuk pengerjaan yang sama diblokir selama menunggu keputusan. Notifikasi dikirim kepada admin/sub admin saat pengajuan masuk dan kepada operator sekolah setelah keputusan.
 
 Persetujuan mengarsipkan pengerjaan sebelumnya beserta jawaban, nilai, dan data terkait tanpa menghapusnya. Pengerjaan yang diarsipkan tidak masuk laporan aktif dan tidak dapat dilanjutkan melalui tautan lama. Siswa dapat memulai pengerjaan baru dengan tetap mengikuti periode paket, jadwal sekolah, dan kuota sesi yang berlaku; operator perlu memastikan jadwal tersedia. Arsip tersedia melalui model `Attempt::withoutGlobalScope('current')` dan terhubung ke pengajuan melalui `retake_request_students.attempt_id`. Migrasi `2026_12_06_000100_create_retake_requests.php` mempertahankan pengerjaan yang sudah ada; rollback ditolak jika arsip sudah terbentuk agar data tidak terhapus.
+
+### Penyelarasan kandidat Try Out Bersama
+
+Untuk instalasi lama, jalankan `php artisan assessments:sync-together-question-pools` untuk memeriksa, lalu tambahkan `--apply` setelah backup database untuk menyelaraskan daftar kandidat dengan soal paket saat ini. Perintah hanya memperbarui pengaturan kandidat Try Out Bersama, tanpa mengubah relasi soal paket, snapshot pengerjaan, jawaban, nilai, atau Try Out Reguler. Pengerjaan baru mengikuti soal paket yang diterbitkan; pengerjaan lama tetap memakai soal dan snapshot yang sudah diterimanya. Karena itu jumlah penerima tiap soal dalam analisis historis masih bisa berbeda.
+
+### Download soal dan pembahasan PDF
+
+Pada monitoring, **Download soal paket (PDF)** mengambil seluruh soal dari paket saat ini, berurutan sesuai paket, memakai snapshot terbit tanpa kunci jawaban atau pembahasan. Admin dapat mengunduh langsung; operator hanya dapat mengunduh paket terbit yang terkait sekolahnya setelah jadwal rilis pembahasan. Daftar kandidat dan soal historis dari siswa lain tidak menjadi sumber unduhan.
+
+Pada rincian hasil siswa, **Download pembahasan (PDF)** memakai soal, jawaban, kunci, dan pembahasan dari pengerjaan siswa yang sudah diizinkan tampil, dengan urutan soal serta opsi yang sama seperti di halaman hasil. Ringkasan nilai dan pembahasan yang masih terkunci tidak menyediakan tombol unduh. PDF dibuat di browser, termasuk gambar stimulus dan semua jenis soal; soal panjang dilanjutkan ke halaman berikutnya. Gambar yang gagal dimuat menghentikan ekspor agar PDF tidak tersimpan dengan gambar hilang.

@@ -17,7 +17,8 @@ class AttemptQuestionSelector
         $settings = $assessment->settings ?? [];
         $mode = data_get($settings, 'selection_mode', 'manual');
 
-        if ($mode === 'manual') {
+        // Together exams use the published package and its frozen snapshots for every student.
+        if ($assessment->requiresSchoolSchedule() || $mode === 'manual') {
             return $assessment->questions()->with('options')->get();
         }
 

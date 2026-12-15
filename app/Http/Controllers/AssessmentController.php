@@ -219,7 +219,7 @@ class AssessmentController extends Controller
     {
         $data = $this->validatedData($request);
         $questions = $this->resolveQuestions($request, $data);
-        $candidateQuestionIds = $this->candidateQuestionIds($request, $data);
+        $candidateQuestionIds = $this->candidateQuestionIds($request, $data, $questions);
 
         $assessment = DB::transaction(function () use ($data, $questions, $candidateQuestionIds, $request): Assessment {
             $assessment = Assessment::create([
@@ -744,7 +744,7 @@ class AssessmentController extends Controller
         }
 
         $questions = $this->resolveQuestions($request, $data, $assessment);
-        $candidateQuestionIds = $this->candidateQuestionIds($request, $data, $assessment);
+        $candidateQuestionIds = $this->candidateQuestionIds($request, $data, $questions, $assessment);
 
         DB::transaction(function () use ($assessment, $data, $questions, $candidateQuestionIds): void {
             $assessment->update([
@@ -879,6 +879,12 @@ class AssessmentController extends Controller
                 'Soal baru dalam paket harus berstatus terbit.',
             );
             $snapshotService->snapshotAssessment($locked);
+            if ($locked->requiresSchoolSchedule()) {
+                $locked->update(['settings' => [
+                    ...($locked->settings ?? []),
+                    'candidate_question_ids' => $locked->questions()->get()->modelKeys(),
+                ]]);
+            }
             $locked->update(['status' => AssessmentStatus::Published]);
 
             return $updatedCount;
@@ -1171,8 +1177,12 @@ class AssessmentController extends Controller
         ];
     }
 
-    private function candidateQuestionIds(Request $request, array $data, ?Assessment $assessment = null): array
+    private function candidateQuestionIds(Request $request, array $data, Collection $questions, ?Assessment $assessment = null): array
     {
+        if ($data['assessment_type'] === Assessment::TYPE_TOGETHER) {
+            return $questions->modelKeys();
+        }
+
         if ($data['selection_mode'] === 'manual') {
             return array_values(array_map('intval', $data['question_ids']));
         }

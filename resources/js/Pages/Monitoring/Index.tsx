@@ -1,3 +1,4 @@
+import QuestionPdfButton from '@/Components/QuestionPdfButton';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import FormattedText from '@/Components/FormattedText';
 import Modal from '@/Components/Modal';
@@ -285,6 +286,10 @@ export default function Index({
                             <p>Monitoring diperbarui manual</p>
                             {monitor && <p className="mt-1">Terakhir diperbarui · {formatTime(monitor.refreshed_at)} · Refresh manual, jeda 2 menit berlaku juga saat muat ulang halaman.</p>}
                         </div>
+                        {monitor && !contentLocked && (canChooseSchool || monitor.correctness_released) && <QuestionPdfButton label="Download soal paket (PDF)" load={async () => {
+                            const response = await window.axios.get(route('monitoring.package-questions', selectedAssessmentId));
+                            return response.data;
+                        }} />}
                         {monitor && !contentLocked && <a href={route('monitoring.export', {
                             assessment_id: selectedAssessmentId,
                             ...(canChooseSchool && selectedSchoolId ? { school_id: selectedSchoolId } : {}),
@@ -649,7 +654,7 @@ function AiAnalysisPanel({
                                             />
                                         </div>
                                         <p className="mt-2 text-xs text-slate-500">
-                                            {competency.incorrect_count} dari {competency.response_count} respons · {competency.question_count} soal
+                                            {competency.question_count} soal
                                         </p>
                                     </div>
                                 ))}
@@ -670,9 +675,6 @@ function AiAnalysisPanel({
                                             {question.title}
                                         </p>
                                         <p className="mt-2 text-xs text-slate-500">{question.competency_name}</p>
-                                        <p className="mt-2 font-bold text-rose-700">
-                                            {question.incorrect_count}/{question.response_count} salah
-                                        </p>
                                     </div>
                                 ))}
                             </div>

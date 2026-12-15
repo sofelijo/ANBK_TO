@@ -28,6 +28,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ExamPacketController;
 use App\Http\Controllers\ManualIndonesianBundleController;
 use App\Http\Controllers\MonitoringAiAnalysisController;
+use App\Http\Controllers\MonitoringPackageQuestionsController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\QuestionBlueprintController;
@@ -159,6 +160,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/retake-requests', [RetakeRequestController::class, 'index'])->name('retakes.index');
         Route::post('/retake-requests', [RetakeRequestController::class, 'store'])->name('retakes.store');
         Route::get('/retake-requests/{retakeRequest}/evidence', [RetakeRequestController::class, 'evidence'])->name('retakes.evidence');
+        Route::get('/monitoring/{assessment}/package-questions', MonitoringPackageQuestionsController::class)->middleware('throttle:5,1')->name('monitoring.package-questions');
         Route::get('/monitoring/export', [AssessmentMonitoringController::class, 'export'])->middleware('throttle:5,1')->name('monitoring.export');
         Route::get('/monitoring', AssessmentMonitoringController::class)->middleware('throttle:30,1,monitoring-read:')->name('monitoring.index');
         Route::post('/monitoring/{assessment}/ai-analysis', [MonitoringAiAnalysisController::class, 'store'])
