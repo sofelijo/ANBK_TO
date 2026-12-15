@@ -29,6 +29,7 @@ export async function createQuestionPdf(input: QuestionPdfDocument, progress: (c
     const host = document.createElement('div');
     // Capture a desktop-sized, light document without changing the visible page.
     host.style.cssText = 'position:fixed;left:0;top:0;width:794px;z-index:-2147483647;pointer-events:none;background:white;color:#0f172a;';
+    host.className = 'toa-question-pdf';
     host.setAttribute('aria-hidden', 'true');
     document.body.append(host);
     const root = createRoot(host);

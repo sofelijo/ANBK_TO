@@ -685,3 +685,20 @@
         border-color: #fff;
     }
 }
+
+/* PDF pages give stimulus tables the full printable width. */
+.toa-question-pdf article > .grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+}
+
+.toa-question-pdf table {
+    width: 100% !important;
+    max-width: 100% !important;
+    table-layout: fixed;
+}
+
+.toa-question-pdf :is(td, th) {
+    width: auto !important;
+    min-width: 0 !important;
+    overflow-wrap: anywhere;
+}
