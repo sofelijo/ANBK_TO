@@ -4,7 +4,7 @@ import { jsPDF } from 'jspdf';
 import html2canvas from 'html2canvas';
 import QuestionReviewCard, { type QuestionReview } from '@/Components/QuestionReviewCard';
 import type { ExamQuestion } from '@/Pages/Attempts/Show';
-import { questionPdfPageEnd } from './question-pdf-pages.mjs';
+import { groupQuestionPdfStimuli, questionPdfHasContent, questionPdfPageEnd } from './question-pdf-pages.mjs';
 
 export type QuestionPdfDocument = {
     title: string;
@@ -42,9 +42,11 @@ export async function createQuestionPdf(input: QuestionPdfDocument, progress: (c
     const top = 36;
     const height = 247;
     try {
-        for (const [index, question] of input.questions.entries()) {
-            progress(index + 1, input.questions.length);
-            flushSync(() => root.render(<QuestionReviewCard question={question as QuestionReview} showAnswers={Boolean(input.showAnswers)} />));
+        let index = 0;
+        for (const group of groupQuestionPdfStimuli(input.questions)) {
+            const endIndex = index + group.length;
+            progress(endIndex, input.questions.length);
+            flushSync(() => root.render(<div className="space-y-4">{group.map((question, offset) => <QuestionReviewCard key={question.id} question={question as QuestionReview} showAnswers={Boolean(input.showAnswers)} showStimulus={offset === 0} />)}</div>));
             for (const img of Array.from(host.querySelectorAll('img'))) {
                 img.loading = 'eager';
                 const url = img.src;
@@ -65,6 +67,7 @@ export async function createQuestionPdf(input: QuestionPdfDocument, progress: (c
             const pageHeight = Math.floor(canvas.width * height / width);
             let start = 0;
             while (start < canvas.height) {
+                if (start > 0 && !questionPdfHasContent(pixels, start)) break;
                 if (index > 0 || start > 0) pdf.addPage();
                 pdf.setTextColor(15, 23, 42);
                 pdf.setFont('helvetica', 'bold');
@@ -74,7 +77,7 @@ export async function createQuestionPdf(input: QuestionPdfDocument, progress: (c
                 pdf.setFontSize(9);
                 const title: string[] = pdf.splitTextToSize(`${label}: ${input.title}`.replace(/[\u2010-\u2015]/g, '-'), width);
                 pdf.text(title.slice(0, 2), margin, 19);
-                pdf.text(`Soal ${index + 1} dari ${input.questions.length}${start ? ' (lanjutan)' : ''}`, margin, 30);
+                pdf.text(`Soal ${index + 1}${group.length > 1 ? `-${endIndex}` : ''} dari ${input.questions.length}${start ? ' (lanjutan)' : ''}`, margin, 30);
                 const end = questionPdfPageEnd(pixels, start, pageHeight);
                 const slice = document.createElement('canvas');
                 slice.width = canvas.width;
@@ -87,6 +90,7 @@ export async function createQuestionPdf(input: QuestionPdfDocument, progress: (c
                 start = end;
             }
             canvas.width = canvas.height = 0;
+            index = endIndex;
         }
         for (let page = 1; page <= pdf.getNumberOfPages(); page++) {
             pdf.setPage(page);

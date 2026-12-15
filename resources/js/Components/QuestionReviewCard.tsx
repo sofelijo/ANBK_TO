@@ -18,10 +18,10 @@ export type QuestionReview = ExamQuestion & {
 const green = 'border-emerald-300 bg-emerald-50 text-emerald-900';
 const red = 'border-rose-300 bg-rose-50 text-rose-900';
 
-export default function QuestionReviewCard({ question: q, showAnswers = true, heading }: { question: QuestionReview; showAnswers?: boolean; heading?: string }) {
+export default function QuestionReviewCard({ question: q, showAnswers = true, showStimulus = true, heading }: { question: QuestionReview; showAnswers?: boolean; showStimulus?: boolean; heading?: string }) {
     const selected = q.response?.option_ids ?? [];
     const visuals = q.stimulus_visuals?.length ? q.stimulus_visuals : q.stimulus_visual ? [q.stimulus_visual] : [];
-    const hasStimulus = Boolean(q.stimulus || q.illustration_url || q.secondary_illustration_url || q.additional_illustration_urls?.length || visuals.length);
+    const hasStimulus = showStimulus && Boolean(q.stimulus || q.illustration_url || q.secondary_illustration_url || q.additional_illustration_urls?.length || visuals.length);
     const comparison = (label: string, given?: string, correct?: string, givenCorrect = given === correct) => <div key={label} className="rounded-xl border border-slate-200 p-3 text-sm">
         <p className="mb-2 font-medium text-slate-900"><FormattedText text={label} /></p>
         <div className={`rounded-lg border p-3 ${givenCorrect && given ? green : red}`}><span className="block text-xs font-bold">Jawabanmu</span><FormattedText text={given || 'Tidak dijawab'} className="mt-1 block" /></div>
