@@ -426,10 +426,9 @@ export default function Create({ questions, competencies, subjects, assessmentTy
                                 {data.assessment_type === 'together' && <div className="mt-5 border-t border-slate-200 pt-4">
                                     <label htmlFor="review-release" className="text-sm font-semibold text-slate-700">Jadwal rilis pembahasan (WIB)</label>
                                     <input id="review-release" type="datetime-local" step={1} value={data.review_release_at}
-                                        min={scheduleEnabled ? `${data.ends_at}T23:59:59` : undefined}
                                         onChange={(event) => setData('review_release_at', event.target.value)}
                                         className="mt-2 block w-full rounded-lg border-slate-300 text-sm focus:border-emerald-500 focus:ring-emerald-500" />
-                                    <p className="mt-2 text-xs leading-5 text-slate-500">Kosongkan untuk membuka pembahasan otomatis setelah akhir periode paket{scheduleEnabled ? `, ${new Date(`${data.ends_at}T23:59:59+07:00`).toLocaleString('id-ID', {timeZone:'Asia/Jakarta', dateStyle:'long', timeStyle:'short'})} WIB` : ''}. Pilih waktu yang lebih lambat jika diperlukan.</p>
+                                    <p className="mt-2 text-xs leading-5 text-slate-500">Kosongkan untuk membuka pembahasan otomatis setelah akhir periode paket{scheduleEnabled ? `, ${new Date(`${data.ends_at}T23:59:59+07:00`).toLocaleString('id-ID', {timeZone:'Asia/Jakarta', dateStyle:'long', timeStyle:'short'})} WIB` : ''}. Jadwal rilis boleh sebelum tanggal selesai paket, selama seluruh sesi sudah berakhir.</p>
                                     {!scheduleEnabled && !data.review_release_at && <p className="mt-2 text-xs text-amber-800">Waktu akhir paket belum ditentukan. Pembahasan tetap terkunci sampai jadwal rilis atau akhir periode paket ditetapkan.</p>}
                                     <InputError message={errors.review_release_at} />
                                 </div>}

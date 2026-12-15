@@ -114,7 +114,7 @@ class AttemptWorkflowTest extends TestCase
             ->where('reviewRelease.locked', false)->has('questionReviews', 2));
     }
 
-    public function test_review_release_can_be_saved_in_wib_but_not_before_package_end(): void
+    public function test_review_release_can_be_saved_in_wib_before_package_end(): void
     {
         [, , , , , $teacher] = $this->scenario();
         $data = [
@@ -122,17 +122,21 @@ class AttemptWorkflowTest extends TestCase
             'assessment_type' => 'together', 'selection_mode' => 'automatic', 'question_count' => 2,
             'starts_at' => '2026-08-09', 'ends_at' => '2026-08-10',
             'shuffle_questions' => true, 'shuffle_options' => true, 'show_navigation' => true, 'require_all_answers' => false,
-            'review_release_at' => '2026-08-10T18:00',
+            'review_release_at' => '2026-08-09T18:00',
         ];
-        $this->actingAs($teacher)->post(route('assessments.store'), $data)->assertSessionHasErrors('review_release_at');
-        $this->post(route('assessments.store'), [...$data, 'review_release_at' => '2026-08-11T08:30'])
+        $this->actingAs($teacher)->post(route('assessments.store'), $data)
             ->assertSessionHasNoErrors()->assertRedirect();
         $created = Assessment::where('title', $data['title'])->sole();
-        $this->assertSame('2026-08-11T08:30:00+07:00', $created->settings['review_release_at']);
+        $this->assertSame('2026-08-09T18:00:00+07:00', $created->settings['review_release_at']);
         $this->get(route('assessments.edit', $created))->assertInertia(fn (Assert $page) => $page
-            ->where('assessment.review_release_at', '2026-08-11T08:30'));
+            ->where('assessment.review_release_at', '2026-08-09T18:00'));
+        $this->assertTrue($created->reviewReleaseAt()->eq(CarbonImmutable::parse('2026-08-09T18:00')));
+        $this->travelTo(CarbonImmutable::parse('2026-08-09T17:59:59'));
+        $this->assertFalse($created->reviewIsReleased());
+        $this->travelTo(CarbonImmutable::parse('2026-08-09T18:00'));
+        $this->assertTrue($created->reviewIsReleased());
         $this->assertNotNull($created->scheduleUnavailableReason(
-            CarbonImmutable::parse('2026-08-11 08:00'), CarbonImmutable::parse('2026-08-11 10:00'),
+            CarbonImmutable::parse('2026-08-09 17:00'), CarbonImmutable::parse('2026-08-09 19:00'),
         ));
     }
 

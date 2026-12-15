@@ -89,8 +89,8 @@ class Assessment extends Model
         $latestDeadline = $latestStart
             ? CarbonImmutable::parse($latestStart)->addMinutes($this->duration_minutes)
             : null;
-        // Extending a package or retaining a later booking must not expose its keys.
-        foreach ([$this->ends_at, $this->schedules()->max('ends_at'), $this->attempts()->max('deadline_at'), $latestDeadline] as $end) {
+        // Retaining a later booking or participant deadline must not expose its keys.
+        foreach ([$this->schedules()->max('ends_at'), $this->attempts()->max('deadline_at'), $latestDeadline] as $end) {
             if (! $end) {
                 continue;
             }

@@ -179,7 +179,7 @@ class AssessmentRevisionRefreshTest extends TestCase
         unset($payload['status']);
 
         // Set, reschedule, and clear the release date without changing publication.
-        foreach (['2026-12-17T09:00', '2026-12-18T10:00', null] as $release) {
+        foreach (['2026-12-15T09:00', '2026-12-17T09:00', '2026-12-18T10:00', null] as $release) {
             $payload['review_release_at'] = $release;
             $this->put(route('assessments.update', $assessment), $payload)
                 ->assertSessionHasNoErrors()->assertSessionHas('success', 'Jadwal paket diperbarui. Paket tetap terbit.');
@@ -192,7 +192,7 @@ class AssessmentRevisionRefreshTest extends TestCase
             $this->assertSame($question->id, $assessment->questions->sole()->id);
         }
 
-        $payload['review_release_at'] = '2026-12-13T09:00';
+        $payload['review_release_at'] = 'invalid-date';
         $this->put(route('assessments.update', $assessment), $payload)
             ->assertSessionHasErrors('review_release_at');
         $this->assertNull($assessment->fresh()->settings['review_release_at']);

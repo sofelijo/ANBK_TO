@@ -966,10 +966,6 @@ class AssessmentController extends Controller
 
         if ($data['assessment_type'] === Assessment::TYPE_TOGETHER && ! empty($data['review_release_at'])) {
             $release = CarbonImmutable::parse($data['review_release_at']);
-            $end = $data['ends_at'] ?? $data['starts_at'] ?? null;
-            if ($end && $release->lt(CarbonImmutable::parse($end))) {
-                throw ValidationException::withMessages(['review_release_at' => 'Pembahasan tidak boleh dirilis sebelum akhir periode paket.']);
-            }
             $existing = $request->route('assessment');
             if ($existing instanceof Assessment && $existing->schedules()->where('ends_at', '>', $release)->exists()) {
                 throw ValidationException::withMessages(['review_release_at' => 'Masih ada sesi yang berakhir setelah jadwal rilis pembahasan. Pilih waktu setelah sesi terakhir.']);
