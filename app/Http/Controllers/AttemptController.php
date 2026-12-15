@@ -24,6 +24,7 @@ use App\Services\QuestionScorer;
 use App\Services\QuestionSnapshotService;
 use App\Services\StudentChatService;
 use App\Services\StudentQuestionPresenter;
+use App\Services\TogetherRankingService;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -592,6 +593,13 @@ class AttemptController extends Controller
             'summaryOnly' => false,
             'attempt' => $attempt,
             'questionReviews' => $questionReviews,
+            'pdfResult' => [
+                'student_name' => $attempt->student->name,
+                'school_name' => $attempt->student->school?->name,
+                'score' => (float) $attempt->score,
+                'max_score' => (float) $attempt->max_score,
+                'ranking' => app(TogetherRankingService::class)->forAttempt($attempt),
+            ],
             'reviewRelease' => ['locked' => false, 'release_at' => $releaseAt?->toIso8601String()],
         ]);
     }

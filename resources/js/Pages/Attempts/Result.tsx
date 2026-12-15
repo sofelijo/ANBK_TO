@@ -1,3 +1,4 @@
+import type { QuestionPdfResult } from '@/Lib/question-pdf';
 import QuestionPdfButton from '@/Components/QuestionPdfButton';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import FormattedText from '@/Components/FormattedText';
@@ -11,7 +12,7 @@ type Recommendation = { id: number; reason: string; competency: { code: string; 
 type Attempt = { started_at?: string | null; submitted_at?: string | null; duration_seconds?: number | null; public_id: string; score: number; max_score: number; summary: string; assessment: { title: string; duration_minutes?: number }; competency_results: Result[]; recommendations: Recommendation[] };
 
 type ReviewRelease = { locked: boolean; release_at: string | null };
-export default function ResultPage({ attempt, questionReviews, reviewRelease, preview = false, retryUrl, summaryOnly = false, detailsUrl }: { attempt: Attempt; questionReviews: QuestionReview[]; reviewRelease?: ReviewRelease; preview?: boolean; retryUrl?: string; summaryOnly?: boolean; detailsUrl?: string }) {
+export default function ResultPage({ attempt, questionReviews, reviewRelease, preview = false, retryUrl, summaryOnly = false, detailsUrl, pdfResult }: { pdfResult?: QuestionPdfResult; attempt: Attempt; questionReviews: QuestionReview[]; reviewRelease?: ReviewRelease; preview?: boolean; retryUrl?: string; summaryOnly?: boolean; detailsUrl?: string }) {
     const [unsentBackup, setUnsentBackup] = useState<string | null>(null);
     useEffect(() => {
         if (summaryOnly || !reviewRelease?.locked || !reviewRelease.release_at) return;
@@ -130,7 +131,7 @@ export default function ResultPage({ attempt, questionReviews, reviewRelease, pr
                 </section> : <section>
                     <div className="flex flex-wrap items-center justify-between gap-3">
                     <h2 className="text-lg font-semibold text-slate-900">Pembahasan soal</h2>
-                        {!preview && questionReviews.length > 0 && <QuestionPdfButton label="Download pembahasan (PDF)" load={async () => ({ title: attempt.assessment.title, questions: questionReviews, showAnswers: true })} />}
+                        {!preview && questionReviews.length > 0 && <QuestionPdfButton label="Download pembahasan (PDF)" load={async () => ({ title: attempt.assessment.title, questions: questionReviews, showAnswers: true, result: pdfResult })} />}
                     </div>
                     <p className="mt-1 text-sm text-slate-500">Pilihanmu yang salah ditandai merah. Jawaban benar ditandai hijau. Urutan soal dan pilihan sama seperti saat ujian.</p>
                     <div className="mt-4 space-y-4">

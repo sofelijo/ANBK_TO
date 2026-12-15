@@ -6,10 +6,19 @@ import QuestionReviewCard, { type QuestionReview } from '@/Components/QuestionRe
 import type { ExamQuestion } from '@/Pages/Attempts/Show';
 import { groupQuestionPdfStimuli, questionPdfHasContent, questionPdfPageEnd } from './question-pdf-pages.mjs';
 
+export type QuestionPdfResult = {
+    student_name: string;
+    school_name?: string | null;
+    score: number;
+    max_score: number;
+    ranking: { position: number; participants: number; calculated_at: string } | null;
+};
+
 export type QuestionPdfDocument = {
     title: string;
     questions: (ExamQuestion | QuestionReview)[];
     showAnswers?: boolean;
+    result?: QuestionPdfResult;
 };
 
 async function imageData(url: string): Promise<string> {
@@ -42,6 +51,38 @@ export async function createQuestionPdf(input: QuestionPdfDocument, progress: (c
     const top = 36;
     const height = 247;
     try {
+        const result = input.showAnswers ? input.result : undefined;
+        if (result) {
+            pdf.setTextColor(15, 23, 42);
+            pdf.setFont('helvetica', 'bold');
+            pdf.setFontSize(16);
+            pdf.text('TOA - Try Out Adaptif', margin, 20);
+            pdf.setFontSize(13);
+            pdf.text('Hasil dan pembahasan siswa', margin, 31);
+            pdf.setFont('helvetica', 'normal');
+            pdf.setFontSize(11);
+            let y = 45;
+            const line = (text: string) => {
+                const lines: string[] = pdf.splitTextToSize(text.replace(/[\u2010-\u2015]/g, '-'), width);
+                pdf.text(lines, margin, y);
+                y += lines.length * 6 + 5;
+            };
+            line(`Paket: ${input.title}`);
+            line(`Nama: ${result.student_name}`);
+            if (result.school_name) line(`Sekolah: ${result.school_name}`);
+            line(`Skor: ${result.score} dari ${result.max_score} poin`);
+            const percentage = result.max_score > 0 ? Math.round(result.score / result.max_score * 10000) / 100 : 0;
+            line(`Capaian: ${percentage.toLocaleString('id-ID')}%`);
+            if (result.ranking) {
+                line(`Ranking paket: ${result.ranking.position} dari ${result.ranking.participants} peserta`);
+                line('Cakupan: seluruh sekolah, peserta yang sudah selesai pada paket ini.');
+                line(`Diperbarui: ${new Date(result.ranking.calculated_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'long', timeStyle: 'short' })} WIB`);
+                line('Peringkat dapat berubah saat peserta lain selesai. Data diperbarui berkala.');
+                line('Urutan: nilai tertinggi, durasi tercepat, lalu nama siswa.');
+            } else {
+                line('Ranking paket belum tersedia. Muat ulang rincian hasil beberapa saat lagi.');
+            }
+        }
         let index = 0;
         for (const group of groupQuestionPdfStimuli(input.questions)) {
             const endIndex = index + group.length;
@@ -68,7 +109,7 @@ export async function createQuestionPdf(input: QuestionPdfDocument, progress: (c
             let start = 0;
             while (start < canvas.height) {
                 if (start > 0 && !questionPdfHasContent(pixels, start)) break;
-                if (index > 0 || start > 0) pdf.addPage();
+                if (result || index > 0 || start > 0) pdf.addPage();
                 pdf.setTextColor(15, 23, 42);
                 pdf.setFont('helvetica', 'bold');
                 pdf.setFontSize(11);

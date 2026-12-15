@@ -10,6 +10,47 @@ use Illuminate\Support\Collection;
 
 class TogetherRankingService
 {
+    /** Return only this student's position; never expose other students to the result page. */
+    public function forAttempt(Attempt $attempt): ?array
+    {
+        $resolve = function () use ($attempt): array {
+            // Read only ranking inputs, without loading answer data or school relations.
+            $rows = Attempt::query()
+                ->where('assessment_id', $attempt->assessment_id)
+                ->where('status', AttemptStatus::Submitted)
+                ->where('max_score', '>', 0)
+                ->join('users', 'users.id', '=', 'attempts.user_id')
+                ->orderBy('attempts.id')
+                ->get(['attempts.user_id', 'attempts.score', 'attempts.max_score', 'attempts.duration_seconds', 'users.name'])
+                ->map(fn ($row): array => [
+                    'student' => ['id' => $row->user_id, 'name' => $row->name],
+                    'school' => [],
+                    'assessment' => ['id' => $attempt->assessment_id, 'title' => ''],
+                    'percentage' => round(((float) $row->score / (float) $row->max_score) * 100, 2),
+                    'durationSeconds' => $row->duration_seconds,
+                ]);
+            $rankings = $this->individuals($rows);
+
+            return [
+                'positions' => $rankings->mapWithKeys(fn (array $row): array => [$row['student']['id'] => $row['rank']])->all(),
+                'participants' => $rankings->count(),
+                'calculated_at' => now()->toIso8601String(),
+            ];
+        };
+        $summary = app(AnalyticsCache::class)->remember('pdf-package-ranking:'.$attempt->assessment_id, 120, $resolve);
+        // A newly finished student may not yet exist in the shared two-minute snapshot.
+        if (! isset($summary['positions'][$attempt->user_id]) && $attempt->status === AttemptStatus::Submitted && (float) $attempt->max_score > 0) {
+            $summary = $resolve();
+        }
+        $position = $summary['positions'][$attempt->user_id] ?? null;
+
+        return $position === null ? null : [
+            'position' => $position,
+            'participants' => $summary['participants'],
+            'calculated_at' => $summary['calculated_at'],
+        ];
+    }
+
     /** @return Collection<int, Assessment> */
     public function assessments(): Collection
     {
