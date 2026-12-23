@@ -538,6 +538,8 @@ Pastikan perintah `up` tetap dijalankan jika proses deploy gagal.
 
 ## Backup dan Restore
 
+Untuk mengarsipkan VPS yang akan dihentikan dan menyalin data ke beberapa komputer, ikuti [panduan backup server TOA](docs/BACKUP_SERVER_TOA.md). Panduan tersebut juga mencakup media unggahan dan kunci aplikasi.
+
 ### Backup PostgreSQL
 
 ```bash
